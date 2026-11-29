@@ -695,6 +695,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let actual_delta =
             self.commit_combat_resource_value(actor_side, CombatResource::Agility, before + delta);
         if actual_delta > 0 {
+            if OBSERVE {
+                self.actor_mut(actor_side).diagnostic.agility_gained += actual_delta;
+            }
             // BattleCharacter.ModifyBuffValue:8589-8597. Card 391 defense is
             // resolved before PingXuYuFeng's post-gain damage.
             if has_active_base_card_in_deck(self.actor(actor_side), 391) {
@@ -1011,6 +1014,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor_mut(actor_side).fate.feng_ling_zhan_yi = 0;
             self.gain_agility(actor_side, feng_ling_zhan_yi);
         }
+        // BattleCharacter.ModifyAnima:9827. Talent 47 consumes its once-per-battle trigger
+        // on a positive gain of at least TalentConfig[47].otherParams[0].
+        if amount >= 3 && self.actor(actor_side).identity.talents.contains(&47)
+            && self.actor(actor_side).fate.swift_sword_shadow == 0
+        {
+            self.modify_extra_actions(actor_side, 1);
+            self.actor_mut(actor_side).fate.swift_sword_shadow = 1;
+        }
         if self.actor(actor_side).identity.talents.contains(&195)
             && !self.actor(actor_side).astrology.pending_anima_hexagram
         {
@@ -1069,6 +1080,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let defense = self.actor(actor_side).core.defense;
         let loss = div_ceil(defense, 2);
         if loss > 0 {
+            if OBSERVE {
+                self.actor_mut(actor_side).diagnostic.defense_decay = loss;
+            }
             self.lose_defense(actor_side, loss).applied
         } else {
             0
@@ -1082,6 +1096,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) -> i64 {
         let defense = self.actor(actor_side).core.defense;
         let loss = div_ceil(defense * percent.max(0), 100);
+        if OBSERVE {
+            self.actor_mut(actor_side).diagnostic.defense_decay = loss;
+        }
         if loss > 0 {
             self.lose_defense(actor_side, loss).applied
         } else {
@@ -1389,7 +1406,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             if self.actor(actor_side).identity.talents.contains(&184) {
                 self.gain_defense(actor_side, actual_delta.min(5));
             }
-            // ModifyTiPo:10518/10523 天衍 163 与仙魔 7042 共用 ChanXinJuLingYiChuFa 标记，每场首次体魄增加 +1 灵气。
+            // ModifyTiPo:10518/10523 天衍 163 与仙魔 7042 共用 ChanXinJuLingYiChuFa 标记，标记清除后首次增加体魄时 +1 灵气。
             if (self
                 .actor(actor_side)
                 .identity
@@ -1535,6 +1552,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let hook_delta =
             self.commit_combat_resource_value(actor_side, CombatResource::Momentum, before + delta);
         if hook_delta < 0 {
+            if OBSERVE {
+                self.actor_mut(actor_side).diagnostic.momentum_lost -= hook_delta;
+            }
             let refill =
                 super::cards_synthetic_oracle_verified_secret_misc::unceasing_momentum_refill(
                     self.actor(actor_side),
@@ -1554,6 +1574,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor_mut(actor_side)
                 .beng
                 .momentum_gain_agility_triggered = 1;
+            if OBSERVE {
+                self.actor_mut(actor_side).diagnostic.momentum_agility_trigger = true;
+            }
             self.modify_agility(actor_side, 2);
         }
         if hook_delta > 0 {

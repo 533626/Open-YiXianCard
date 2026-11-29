@@ -1524,6 +1524,39 @@ fn fate_cycle_charges_accumulate_across_casts() {
 }
 
 #[test]
+fn fate_cycle_retriggers_lava_seal_opening_without_playing_it() {
+    // ff7f33c759f04d8d rounds 13/14: DongZhuJiXian skips grids 4 and 5,
+    // including the seal whose opening activates both fire and earth.
+    let basic = original_card_definition_by_id(0).expect("missing basic attack");
+    let fate_cycle = original_card_definition_by_id(11_000_021).expect("missing 命运轮回");
+    let lava_seal = original_card_definition_by_id(10_056).expect("missing 熔岩之印");
+    let mut battle = fixture(
+        deck_with_cards(vec![
+            basic.clone(),
+            basic.clone(),
+            fate_cycle,
+            lava_seal,
+            basic.clone(),
+            basic,
+        ]),
+        deck(basic_attack()),
+    );
+    battle.players.p1.active_slot_count = 6;
+    let mut state = ReplayState::test_from_fixture(&battle);
+    for _ in 0..3 {
+        state.test_execute_one_card(PlayerSide::P1);
+    }
+    let fire = state.p1.elements.activated_fire;
+    let earth = state.p1.elements.activated_earth;
+    let target_hp = state.p2.core.hp;
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(state.p1.fate.fate_cycle, 2);
+    assert_eq!(state.p1.elements.activated_fire, fire + 1);
+    assert_eq!(state.p1.elements.activated_earth, earth + 1);
+    assert_eq!(state.p2.core.hp, target_hp - 3);
+}
+
+#[test]
 fn star_pulling_triggers_chati_opening_before_blood_calamity() {
     // 天星•牵引触发「此牌之后的 2 个开局」：察体(11000022) 应被计入
     // （TriggerOpening case 11000022 返回 true），随后才是卜命/血光之灾

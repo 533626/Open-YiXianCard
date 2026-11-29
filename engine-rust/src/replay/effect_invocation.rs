@@ -30,6 +30,7 @@ pub(super) enum EffectInvocationKind {
 pub(super) enum EffectInvocationPhase {
     BeforeBody,
     Body,
+    CaughtBodyException,
     EnterAfter,
     AfterHooks,
     Settlement,
@@ -432,7 +433,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         // 移花接木/后招等临时 invocation 在引擎里也代表一次完整出牌流程，
         // 出牌完成时同样 flush 302→644（原版 OnAfterExecuted 4743-4745）。
-        self.flush_actual_damage_carry(actor_side);
+        if completed.phase != EffectInvocationPhase::CaughtBodyException {
+            self.flush_actual_damage_carry(actor_side);
+        }
         Some(result)
     }
 
@@ -455,7 +458,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // JiLuZongJiShangZhi(644)，并清空 302 与 WoundedCount(303)。引擎的
         // 每次 effect invocation（主牌、重复源、测试直调）都对应一次完整
         // 出牌流程，故在此 flush。
-        self.flush_actual_damage_carry(actor_side);
+        if completed.phase != EffectInvocationPhase::CaughtBodyException {
+            self.flush_actual_damage_carry(actor_side);
+        }
     }
 
     /// 302 → 644 转移并清零 302/303（CardActionBase.cs:4743-4745）。

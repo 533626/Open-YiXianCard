@@ -176,6 +176,21 @@ fn cloud_sword_cat_shadow_granted_buff_attacks_after_each_cloud_sword() {
     assert_eq!(control.p2.core.hp, 30 - 11);
 }
 
+#[test]
+fn cat_shadow_attack_triggers_heaven_cycle_formation_on_a_non_attacking_card() {
+    // pa_52f9b21e, checkpoint 17: tier-two 猫影
+    // attacks for 6, then 周天剑阵 consumes one stack and attacks for 5.
+    let mut replay = state(&[8_010_008, 10_403], 2);
+    replay.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(replay.p1.formations.heaven_cycle_sword_formation, 3);
+    assert_eq!(replay.p2.core.hp, 30);
+
+    replay.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(replay.p1.sword.yun_jian_mao_ying, 6);
+    assert_eq!(replay.p1.formations.heaven_cycle_sword_formation, 2);
+    assert_eq!(replay.p2.core.hp, 19);
+}
+
 // ---- pair 2 — 407 雷闪二度：卦象+2、LeiShanErDu+1、灵气-1；雷卡双效 ----
 
 #[test]

@@ -333,6 +333,19 @@ fn original_side_with(buffs: Value) -> OriginalSideSnapshot {
 }
 
 #[test]
+fn numeric_buff_comparison_keeps_values_and_distinguishes_unobserved_ids() {
+    let mut rust = zero_snapshot();
+    rust.machine_buffs.extend([(283, 0), (323, 2), (610, 1)]);
+    let decoded = RustExtendedSnapshot::from_json(&rust.to_json(), "actor").unwrap();
+    assert_eq!(rust, decoded);
+    let compared = compare_side(Side::P2, &original_side_with(json!({"283": 3, "323": 2, "99999": 7})), &decoded, &[]);
+    assert_eq!(compared.machine_compared, 3);
+    assert_eq!(compared.machine_diffs.iter().map(|d| (d.buff_type_id,d.original,d.rust)).collect::<Vec<_>>(), vec![(283,3,0),(610,0,1)]);
+    assert_eq!(compared.unmapped.len(), 1);
+    assert_eq!(compared.unmapped[0].buff_type_id, 99999);
+}
+
+#[test]
 fn compare_side_match_produces_no_diffs() {
     let mut rust = zero_snapshot();
     rust.set("hp", 80);

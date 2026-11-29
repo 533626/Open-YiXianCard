@@ -385,18 +385,23 @@ pub fn run_original_oracle_rust_full_state(
     declarations: &[OriginalOracleContractBuffDeclaration],
     map: &RustBuffKeyMap,
 ) -> OracleResult<OriginalOracleRustFullState> {
+    let stream = events::run_replay_event_stream_extended(fixture, fixture_label)
+        .map_err(|error| error.to_string())?;
+    let last = stream
+        .events
+        .last()
+        .ok_or_else(|| format!("{case_id}: Rust replay produced no events"))?;
+    let has_buff = |id| map.rust_key_by_id(id).is_some() || last.p1.machine_buffs.contains_key(&id);
     let observable: Vec<&OriginalOracleContractBuffDeclaration> = declarations
         .iter()
-        .filter(|declaration| map.rust_key_by_id(declaration.original_id).is_some())
+        .filter(|declaration| has_buff(declaration.original_id))
         .collect();
     let mut unobserved_buff_ids: Vec<i64> = declarations
         .iter()
-        .filter(|declaration| map.rust_key_by_id(declaration.original_id).is_none())
+        .filter(|declaration| !has_buff(declaration.original_id))
         .map(|declaration| declaration.original_id)
         .collect();
     unobserved_buff_ids.sort_unstable();
-    let stream = events::run_replay_event_stream_extended(fixture, fixture_label)
-        .map_err(|error| error.to_string())?;
     let sides_of = |event: &super::buff_map::RustExtendedEvent| Sides {
         p1: side_projection(
             &event.p1,
@@ -424,10 +429,6 @@ pub fn run_original_oracle_rust_full_state(
             sides: sides_of(event),
         })
         .collect();
-    let last = stream
-        .events
-        .last()
-        .ok_or_else(|| format!("{case_id}: Rust replay produced no events"))?;
     Ok(OriginalOracleRustFullState {
         projection: FullStateCaseProjection {
             case_id: case_id.to_string(),
@@ -535,7 +536,7 @@ fn side_projection(
                                 .get(rust_key)
                                 .expect("observable declarations are in-map")
                         })
-                        .unwrap_or(0),
+                        .unwrap_or_else(|| snapshot.machine_buffs[&declaration.original_id]),
                 )
             })
             .collect(),

@@ -89,6 +89,7 @@ pub(in crate::replay) enum TurnEndPhase {
     Ronghui,
     MirageRonghui,
     Formations,
+    ThunderTune,
     DreamBeforeWater,
     WaterMomentum,
     TemporaryResources,
@@ -105,12 +106,14 @@ pub(in crate::replay) enum TurnEndPhase {
     LedgerReset,
 }
 
-pub(in crate::replay) const TURN_END_PHASES: [TurnEndPhase; 19] = [
+pub(in crate::replay) const TURN_END_PHASES: [TurnEndPhase; 20] = [
     TurnEndPhase::Talent66Defense,
     TurnEndPhase::FateStrategy84SwordIntent,
     TurnEndPhase::Ronghui,
     TurnEndPhase::MirageRonghui,
     TurnEndPhase::Formations,
+    // QinTianPiLiQu (IL_1742) follows BuDongJinGangZhen (IL_0b61).
+    TurnEndPhase::ThunderTune,
     // HuiChunQu (IL_0b61) updates the turn healing ledger before MengKuangEr
     // (IL_18c6) tests it; both still precede ordinary water damage (IL_1cd0).
     TurnEndPhase::DreamBeforeWater,

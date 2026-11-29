@@ -327,12 +327,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if actor.hp_mutation.no_hp_loss_before_next_turn > 0 {
             actor.hp_mutation.no_hp_loss_before_next_turn -= 1;
         }
-        if actor.turn.attack_applies_internal_injury_turns > 0 {
-            actor.turn.attack_applies_internal_injury_turns -= 1;
-        }
-        if actor.turn.wood_spring_turns > 0 {
-            actor.turn.wood_spring_turns -= 1;
-        }
         if actor.turn.adaptation > 0 {
             actor.turn.adaptation -= 1;
         }

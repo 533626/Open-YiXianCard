@@ -368,12 +368,14 @@ pub fn validate_rust_buff_key_map(
 /// 字段序与 [`RUST_EXTENDED_SNAPSHOT_FIELDS`] 一致。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RustExtendedSnapshot {
+    pub machine_buffs: std::collections::BTreeMap<i64, i64>,
     values: Vec<i64>,
 }
 
 impl Default for RustExtendedSnapshot {
     fn default() -> Self {
         Self {
+            machine_buffs: Default::default(),
             values: vec![0; RUST_EXTENDED_SNAPSHOT_FIELDS.len()],
         }
     }
@@ -434,6 +436,7 @@ impl RustExtendedSnapshot {
         for (index, field) in RUST_EXTENDED_SNAPSHOT_FIELDS.iter().enumerate() {
             snapshot.values[index] = snapshot_field_value(field, &es, &gap);
         }
+        snapshot.machine_buffs = side_state.machine_buffs.clone();
         snapshot
     }
 
@@ -441,6 +444,10 @@ impl RustExtendedSnapshot {
     pub fn from_json(value: &Value, label: &str) -> OracleResult<Self> {
         let row = assert_object(value, label)?;
         let mut snapshot = Self::default();
+        if let Some(buffs) = row.get("machineBuffs") {
+            snapshot.machine_buffs = serde_json::from_value(buffs.clone())
+                .map_err(|e| format!("{label}.machineBuffs: {e}"))?;
+        }
         for (index, field) in RUST_EXTENDED_SNAPSHOT_FIELDS.iter().enumerate() {
             snapshot.values[index] = json_number(
                 row.get(*field).unwrap_or(&Value::Null),
@@ -453,6 +460,9 @@ impl RustExtendedSnapshot {
     /// 序列化：字段按 `RUST_EXTENDED_SNAPSHOT_FIELDS` 常量序输出（与 TS 对象一致）。
     pub fn to_json(&self) -> Value {
         let mut map = Map::with_capacity(self.values.len());
+        if !self.machine_buffs.is_empty() {
+            map.insert("machineBuffs".into(), serde_json::json!(self.machine_buffs));
+        }
         for (field, value) in RUST_EXTENDED_SNAPSHOT_FIELDS.iter().zip(&self.values) {
             map.insert((*field).to_string(), json_i64(*value));
         }
@@ -908,8 +918,20 @@ impl UnmappedBuffEntry {
     }
 }
 
+/// A direct comparison of the same numeric BuffType on both sides.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MachineBuffDiff {
+    pub side: Side,
+    pub buff_type_id: i64,
+    pub original: i64,
+    pub rust: i64,
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct SideComparison {
+    pub machine_compared: usize,
+    pub machine_diffs: Vec<MachineBuffDiff>,
     pub core_diffs: Vec<CoreDiff>,
     pub buff_diffs: Vec<BuffDiff>,
     pub unmapped: Vec<UnmappedBuffEntry>,
@@ -935,6 +957,16 @@ impl SideComparison {
                     .collect(),
             ),
         );
+        if self.machine_compared > 0 {
+            map.insert(
+                "machineBuffsCompared".into(),
+                Value::from(self.machine_compared),
+            );
+            map.insert(
+                "machineBuffDiffs".into(),
+                serde_json::json!(self.machine_diffs),
+            );
+        }
         Value::Object(map)
     }
 }
@@ -1054,10 +1086,33 @@ pub fn compare_side(
             classification,
         });
     }
+    let mut machine_diffs = Vec::new();
+    let mut machine_compared = 0;
+    if let Some(buffs) = original.buffs.as_ref() {
+        for (&id, &value) in &rust.machine_buffs {
+            let expected = buffs
+                .get(&id.to_string())
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            machine_compared += 1;
+            if expected != value {
+                machine_diffs.push(MachineBuffDiff {
+                    side,
+                    buff_type_id: id,
+                    original: expected,
+                    rust: value,
+                });
+            }
+        }
+    }
+    let mut unmapped = unmapped_original_buff_entries(original_buffs, entries);
+    unmapped.retain(|entry| !rust.machine_buffs.contains_key(&entry.buff_type_id));
     SideComparison {
         core_diffs,
         buff_diffs,
-        unmapped: unmapped_original_buff_entries(original_buffs, entries),
+        unmapped,
+        machine_compared,
+        machine_diffs,
     }
 }
 

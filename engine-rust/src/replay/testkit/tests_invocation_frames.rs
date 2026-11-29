@@ -367,6 +367,10 @@ fn after_card_attack_does_not_inherit_main_card_attack_windows() {
     state.p1.turn.ignore_weakness_attacks = 1;
     state.p1.beng.beng_quan_chuo = 2;
     state.p1.beng.consumed_beng_quan_chuo = 2;
+    assert_eq!(
+        state.p1.detailed_side_state().machine_buffs.get(&347),
+        Some(&2)
+    );
     state.p1.beng.triggered_startled_touch = 5;
     state.modify_mirage_ronghui_value(PlayerSide::P1, MirageRonghuiValue::CrashFistStarSeize, 1);
     state.modify_mirage_ronghui_value(
@@ -391,6 +395,10 @@ fn after_card_attack_does_not_inherit_main_card_attack_windows() {
     assert_eq!(state.p1.turn.ignore_weakness_attacks, 0);
     assert_eq!(state.p1.beng.beng_quan_chuo, 0);
     assert_eq!(state.p1.beng.consumed_beng_quan_chuo, 0);
+    assert_eq!(
+        state.p1.detailed_side_state().machine_buffs.get(&347),
+        Some(&0)
+    );
     assert_eq!(
         state.mirage_ronghui_value(PlayerSide::P1, MirageRonghuiValue::CrashFistStarSeize),
         0

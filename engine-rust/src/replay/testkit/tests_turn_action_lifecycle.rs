@@ -315,11 +315,15 @@ fn talent_200_activation_runs_before_next_card_action_again_conversion() {
     );
     fixture.validate().expect("fixture valid");
     let mut state = ReplayState::test_from_fixture(&fixture);
+    let formation_charges = |player: &ReplayPlayer| player.detailed_side_state().machine_buffs[&249];
+    assert_eq!(formation_charges(&state.p1), 0);
     state.test_configure_p1(|player| {
         player.identity.talents = vec![200].into();
         player.elements.primordial_infinity_formation = 1;
         player.turn.next_card_action_again = 1;
     });
+    assert_eq!(formation_charges(&state.p1), 1);
+    assert_eq!(formation_charges(&state.p2), 0);
     state.apply_before_execute_effect_hooks(PlayerSide::P1, &card, 0, false);
     assert!(state
         .p1
@@ -327,6 +331,7 @@ fn talent_200_activation_runs_before_next_card_action_again_conversion() {
         .activated_elements
         .contains(&Element::Wood));
     assert_eq!(state.p1.elements.primordial_infinity_formation, 0);
+    assert_eq!(formation_charges(&state.p1), 0);
     assert_eq!(state.p1.turn.next_card_action_again, 0);
     assert_eq!(state.p1.turn.extra_actions, 2);
 }

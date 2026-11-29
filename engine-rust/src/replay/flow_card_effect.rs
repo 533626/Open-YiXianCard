@@ -191,9 +191,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // CardActionBase.OnBeforeExecuted IL_0a66: five-element formations
         // follow XianMo.OnPlayCard (IL_0174). See
         // apply_five_element_formation_before_card for the HuTi oracle.
-        if self.active_mechanisms.has(
-            super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::ELEMENT_FLOW,
-        ) {
+        if self
+            .active_mechanisms
+            .has(super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::ELEMENT_FLOW)
+        {
             self.apply_five_element_formation_before_card(actor_side, card);
         }
         // OnBeforeExecuted :3319 cloud-sword hooks follow XianMo.OnPlayCard.
@@ -377,7 +378,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             );
         }
         self.set_active_effect_phase(EffectInvocationPhase::Body);
-        self.apply_card_effect_body(actor_side, card, slot, was_used_before_effect);
+        if !self.apply_card_effect_body(actor_side, card, slot, was_used_before_effect) {
+            if opened_test_invocation {
+                self.end_effect_invocation(actor_side, EffectInvocationKind::Played);
+            }
+            return;
+        }
         self.apply_regular_after_card_effect_hooks(actor_side, card, slot, false);
         self.apply_card_classification_completed_hooks(actor_side, card);
         self.set_active_effect_phase(EffectInvocationPhase::Settlement);
@@ -395,7 +401,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         card: &CardDefinition,
         slot: usize,
         was_used_before_effect: bool,
-    ) {
+    ) -> bool {
         // CardItem.hadUsed belongs to this frame, not the shared temporary
         // counters cell: nested copied cards have their own use history.
         if let Some(frame) = self.effect_invocation_stack.last_mut() {
@@ -403,9 +409,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         let resolution =
             self.apply_card_effect_body_inner(actor_side, card, slot, was_used_before_effect, true);
+        if self
+            .effect_invocation_stack
+            .last()
+            .is_some_and(|frame| frame.phase == EffectInvocationPhase::CaughtBodyException)
+        {
+            return false;
+        }
         if resolution.executes_printed_follow_ups() {
             self.apply_regular_printed_card_effects(actor_side, card);
         }
+        true
     }
 
     pub(super) fn apply_temporary_card_effect(
@@ -444,12 +458,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 );
                 state.set_active_effect_phase(EffectInvocationPhase::Body);
                 state.apply_dream_mirage_before_effect_hooks(actor_side, card);
-                state.apply_card_effect_body(
+                if !state.apply_card_effect_body(
                     actor_side,
                     card,
                     spec.invocation_slot,
                     was_used_before_effect,
-                );
+                ) {
+                    return false;
+                }
                 // Dynamic action-again must be frozen after the card body but before
                 // completed-card counters (notably QinShiPai) can satisfy the card's
                 // own predicate.
@@ -760,6 +776,21 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if !is_temporary && self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
             self.apply_dream_mirage_adjacent_after_card_hooks(actor_side, slot);
         }
+        // CardActionBase.OnAfterExecuted, IL_254b: the wounded-card chase precedes
+        // clearing DanKaGongJiJiShu, including for a temporary invocation.
+        if self.actor(actor_side).identity.talents.contains(&221)
+            && self.actor(actor_side).turn.wounded_count_carry > 0
+            && self.actor(actor_side).fate.roaming_dragon_triggered == 0
+        {
+            self.actor_mut(actor_side).fate.roaming_dragon_triggered = 1;
+            self.modify_extra_actions(actor_side, 1);
+            if self.actor(actor_side).identity.talents.contains(&222)
+                && self.actor(actor_side).turn.keyin_shan_feng == 0
+            {
+                self.modify_action_again_per_round(actor_side, 1);
+                self.modify_keyin_shan_feng(actor_side, 1);
+            }
+        }
         self.clear_active_effect_attacks();
         self.actor_mut(actor_side).turn.dan_ka_gong_ji_ji_shu = 0;
     }
@@ -804,6 +835,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if self
             .active_mechanisms
+            .has(super::ActiveMechanisms::RONGHUI | super::ActiveMechanisms::SWORD_SECT)
+        {
+            self.apply_cloud_sword_follow_up_attacks(actor_side, card, slot);
+        }
+        if self
+            .active_mechanisms
             .has(super::ActiveMechanisms::FORMATION)
             || self.actor(actor_side).formations.body_observation > 0
         {
@@ -815,7 +852,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .active_mechanisms
             .has(super::ActiveMechanisms::RONGHUI | super::ActiveMechanisms::SWORD_SECT)
         {
-            self.apply_ronghui_after_card_effect(actor_side, card, slot);
+            self.apply_ling_xuan_bu_xi_after_card_effect(actor_side, slot);
         }
         if self
             .active_mechanisms

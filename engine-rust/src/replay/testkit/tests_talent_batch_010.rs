@@ -100,6 +100,22 @@ fn talents_3_26_and_33_apply_exact_opening_resources_and_zero_based_star_slot() 
 }
 
 #[test]
+fn buff_327_snapshot_tracks_pending_five_element_activation() {
+    let mut p1 = player(deck_with(vec![original_card(2000010), original_card(7000035)]));
+    p1.active_slot_count = 2;
+    p1.talents = vec![82]; // 五行印记
+    let mut state =
+        ReplayState::test_from_fixture(&fixture(p1, player(deck_with(vec![basic_attack()]))));
+
+    let pending = |state: &ReplayState| state.p1.detailed_side_state().machine_buffs[&327];
+    assert_eq!(pending(&state), 1);
+    state.test_execute_one_card(PlayerSide::P1); // 聚灵丹 does not consume it.
+    assert_eq!(pending(&state), 1);
+    state.test_execute_one_card(PlayerSide::P1); // 金灵•铁骨 consumes it.
+    assert_eq!(pending(&state), 0);
+}
+
+#[test]
 fn talent_36_rewards_each_positive_hexagram_gain_call_not_each_point() {
     let mut active = state_with_talents(vec![36]);
     active.gain_hexagram(PlayerSide::P1, 1);

@@ -248,6 +248,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             || had_shatter_formation
             || next_attack_shatter_defense;
         self.actor_mut(actor_side).turn.attack_segments_performed += 1;
+        if OBSERVE {
+            self.actor_mut(target_side).diagnostic.attacks_received += 1;
+        }
         self.add_active_effect_attacks(1);
         self.actor_mut(actor_side).turn.dan_ka_gong_ji_ji_shu += 1;
         self.actor_mut(actor_side).turn.turn_attack_segments += 1;
@@ -327,6 +330,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             + self.actor(actor_side).music.wild_dance_tune.max(0);
         if next_attack_bonus > 0 {
             self.actor_mut(actor_side).turn.next_attack_bonus = 0;
+            self.actor_mut(actor_side).diagnostic.star_forge_attack_bonus = 0;
         }
         if attack_trace_enabled() {
             eprintln!(

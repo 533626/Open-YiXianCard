@@ -58,7 +58,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     >= other_param(card, 0)
             }
             2 => actor.sword.frenzy_sword > 0,
-            54 => self.active_effect_action_again(),
+            54 | 295 => self.active_effect_action_again(),
             29 => actor.deck.queue.iter().any(|&index| {
                 index != slot
                     && actor

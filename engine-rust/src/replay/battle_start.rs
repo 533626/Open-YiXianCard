@@ -65,6 +65,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             // 时给次位留 stale 值。oracle：pa_5994d1c7
             //（首位 11000018 反射 6 点，原版 p2.Last=98，预采 104）。
             self.initialize_last_turn_start_hp(actor_side);
+            if OBSERVE {
+                self.actor_mut(actor_side).diagnostic.peak_hp = self.actor(actor_side).core.hp;
+            }
             let player_fixture = match actor_side {
                 PlayerSide::P1 => &fixture.players.p1,
                 PlayerSide::P2 => &fixture.players.p2,

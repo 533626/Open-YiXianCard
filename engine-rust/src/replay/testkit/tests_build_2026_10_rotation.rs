@@ -389,6 +389,10 @@ fn card_175_doubles_health_after_turn_start_recovery() {
     let battle = fixture(deck(five_color_stone.clone()), deck(basic_attack()));
     let mut state = ReplayState::test_from_fixture(&battle);
     state.test_apply_card_effect(PlayerSide::P1, &five_color_stone, 0);
+    assert_eq!(
+        state.p1.detailed_side_state().machine_buffs.get(&431),
+        Some(&1)
+    );
     state.p1.core.hp = 20;
     state.p1.core.max_hp = 60;
     state.p1.status.recovery = 2;
@@ -396,6 +400,10 @@ fn card_175_doubles_health_after_turn_start_recovery() {
     state.apply_turn_start_phases(PlayerSide::P1);
 
     assert_eq!(state.p1.core.hp, 44);
+    assert_eq!(
+        state.p1.detailed_side_state().machine_buffs.get(&431),
+        Some(&0)
+    );
     assert_eq!(
         state.mirage_ronghui_value(
             PlayerSide::P1,
@@ -1139,7 +1147,8 @@ fn mirage_flow_activates_both_wrapped_neighbors_on_generation() {
     state.test_apply_card_effect(PlayerSide::P1, &flow, 0);
     assert_eq!(state.p1.elements.activated_fire, 1);
     assert_eq!(state.p1.elements.activated_wood, 1);
-    assert_eq!(state.p1.turn.extra_actions, 1);
+    assert_eq!(state.p1.turn.extra_actions, 0); // Card_295 writes cardConfig.actionAgain, not Buff 315.
+    assert!(ReplayState::test_from_fixture(&battle).execute_card_transaction(PlayerSide::P1));
     assert_eq!(
         state.p1.core.defense,
         2 * other_param(&flow, 0),
@@ -1154,6 +1163,7 @@ fn mirage_flow_activates_both_wrapped_neighbors_on_generation() {
     assert_eq!(state.p1.elements.activated_fire, 0);
     assert_eq!(state.p1.elements.activated_wood, 0);
     assert_eq!(state.p1.turn.extra_actions, 0);
+    assert!(!ReplayState::test_from_fixture(&battle).execute_card_transaction(PlayerSide::P1));
     assert_eq!(state.p1.core.defense, 0);
 }
 
@@ -1790,6 +1800,25 @@ fn xian_mo_strategy_7026_grants_two_sharpness_for_water_spirit() {
     state.p1.core.anima = 2;
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.p1.sword.sharpness, 2);
+}
+
+#[test]
+fn stance_switch_keeps_attack_but_only_a_completed_body_settles_it() {
+    // Original 26965567, ranked round 18 (01a16806), checkpoints 8 and 24.
+    for (character, used, carry, settled) in [(4_000_004, 0, 12, 0), (4_000_005, 1, 0, 12)] {
+        let mut battle = fixture(deck(original(10_222)), deck(basic_attack()));
+        battle.players.p1.character_id = Some(character);
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.p1.beng.quan_stance = 0;
+        state.p1.beng.gun_stance = 1;
+        let hp = state.p2.core.hp;
+        state.test_execute_one_card(PlayerSide::P1);
+        assert_eq!(state.p2.core.hp, hp - 12);
+        assert_eq!(state.p1.beng.quan_stance, 1);
+        assert_eq!(state.p1.turn.used_card_count, used);
+        assert_eq!(state.p1.turn.actual_damage_carry, carry);
+        assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, settled);
+    }
 }
 
 #[test]

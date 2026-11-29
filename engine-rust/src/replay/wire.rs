@@ -101,6 +101,9 @@ pub struct EventRow {
 /// parity 协议本身（EventSnapshot 29 字段）不动，扩展只发生在 CLI 序列化层。
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ExtendedEventSnapshot {
+    /// Detailed battle counters keyed by original BuffType ID. Older streams may omit this field.
+    #[serde(default, rename = "machineBuffs")]
+    pub machine_buffs: std::collections::BTreeMap<i64, i64>,
     #[serde(flatten)]
     pub parity: EventSnapshot,
     #[serde(flatten)]

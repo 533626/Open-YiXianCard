@@ -349,7 +349,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         for element in previous_elements.into_iter().chain(next_elements) {
                             self.activate_element(actor_side, element);
                         }
-                        self.modify_extra_actions(actor_side, 1);
+                        self.set_active_effect_action_again(true);
                     }
                 }
                 // Card_295.cs: GetWuXingActiveNumber() * otherParams[0] defense.
@@ -430,10 +430,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let target_side = opponent_side(actor_side);
                 self.add_actor_negative_status(target_side, 105, param0(card));
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
+                let attack = card.attack.unwrap_or(0).max(0);
+                self.actor_mut(actor_side).diagnostic.chan_plus += attack;
                 self.modify_dream_mirage_value(
                     actor_side,
                     DreamMirageValue::NextBengQuanAdditionalAttack,
-                    card.attack.unwrap_or(0).max(0),
+                    attack,
                 );
                 Some(attacked)
             }
@@ -1025,13 +1027,32 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         Self::card_has_opening_effect(base_id) && !matches!(base_id, 348 | 378 | 4_000_079)
     }
 
-    pub(super) fn card_triggers_opening_on_skip(card: &CardDefinition) -> bool {
-        Self::card_triggers_opening(card) && normalized_base_id(card) != 56
-    }
-
     pub(super) fn card_has_opening_effect(base_id: i64) -> bool {
         super::card_routing::CardLifecycle::for_base_id::<OBSERVE>(base_id)
             .contains(super::card_routing::CardLifecycle::BATTLE_START)
+    }
+
+    pub(super) fn trigger_skipped_opening_effects(
+        &mut self,
+        actor_side: PlayerSide,
+        drawn: &super::DrawnCard,
+    ) {
+        for &skipped_slot in &drawn.skipped_opening_slots {
+            let Some(card) = self
+                .actor(actor_side)
+                .deck
+                .slots
+                .get(skipped_slot)
+                .map(|slot| slot.card.clone())
+            else {
+                continue;
+            };
+            // BattleExecuter calls TriggerOpening on DongZhu skips, including
+            // the Lava Seal activation (BattleCharacter.TriggerOpening case 56).
+            if Self::card_triggers_opening(&card) {
+                self.apply_opening_effect_for_card(actor_side, &card, skipped_slot);
+            }
+        }
     }
 
     pub(super) fn apply_opening_effect_for_card(

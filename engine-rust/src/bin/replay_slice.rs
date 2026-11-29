@@ -856,6 +856,7 @@ fn extended_event_snapshot(
         *field = detail_entry_value(entries, key);
     }
     ExtendedEventSnapshot {
+        machine_buffs: side_state.machine_buffs.clone(),
         parity: event_snapshot(parity),
         display_gap,
     }

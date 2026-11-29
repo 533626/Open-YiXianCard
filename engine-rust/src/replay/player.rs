@@ -7,7 +7,7 @@ use super::support::{
 use super::{
     DrawnCard, HpMutationReceipt, ReplayAstrologyState, ReplayBengQuanState, ReplayCardSlot,
     ReplayChanceState, ReplayCoreVitals, ReplayDeckState, ReplayElementState,
-    ReplayFateTalentState, ReplayFormationState, ReplayMusicState, ReplayPlayer,
+    ReplayFateTalentState, ReplayFormationState, ReplayPlayer,
     ReplayPlayerIdentity, ReplayState, ReplayStatusState, ReplaySwordState, ReplayTurnState,
 };
 pub(super) use crate::fixture::ORIGINAL_HP_MUTATION_RUNTIME_BUFF_NAMES;
@@ -188,6 +188,7 @@ impl ReplayPlayer {
         };
         let _ = side;
         Self {
+            diagnostic: Default::default(),
             prevention: super::ReplayPreventionState::default(),
             identity: ReplayPlayerIdentity {
                 level: fixture.level,
@@ -396,21 +397,7 @@ impl ReplayPlayer {
                 gun_stance: initial_gun_stance,
             }
             .into(),
-            music: ReplayMusicState {
-                music_cards_played: 0,
-                immortal_binding_tune: 0,
-                immortal_binding_vine: 0,
-                devouring_ancient_vine: 0,
-                illusory_tune: 0,
-                heartbreak_tune: 0,
-                wild_dance_tune: 0,
-                rejuvenation_tune: 0,
-                xiaoyao_tune: 0,
-                xiaoyao_guqin: 0,
-                chaotic_mind_tune: 0,
-                compassionate_tune: 0,
-            }
-            .into(),
+            music: Default::default(),
             astrology: ReplayAstrologyState {
                 hexagram: initial_hexagram,
                 lost_hexagram: 0,
@@ -489,6 +476,9 @@ impl ReplayPlayer {
                 generating_interaction_upgrade,
                 tide: 0,
                 spirit_gathering_mindset: 0,
+                swift_sword_shadow: 0,
+                mirror_shadow: 0,
+                roaming_dragon_triggered: 0,
                 five_elements_gathering_triggered: 0,
                 half_anima: 0,
                 mystic_heart_enter_profound: 0,
@@ -1804,6 +1794,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             let extra = self.actor(actor_side).core.max_hp - self.actor(actor_side).core.hp;
             self.actor_mut(actor_side).core.hp += extra;
             receipt.applied += extra;
+        }
+        if OBSERVE && !is_cost && receipt.resolved > 0 {
+            let actor = self.actor_mut(actor_side);
+            actor.diagnostic.peak_hp = actor.diagnostic.peak_hp.max(actor.core.hp);
         }
         self.apply_after_hp_modify_pipeline(actor_side, receipt.effect_delta());
         // ModifyHp:10107 precedes LingYuanWaiFang:10112. Both can re-enter

@@ -754,6 +754,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             handled = true;
         }
+        // The original runs the stance effects before casting the animator. Only
+        // 4000005 has the required subclass. ExecuteEffect catches the failed
+        // PlayAnimation call and returns before OnAfterExecuted (build 26965567).
+        if self
+            .actor(actor_side)
+            .identity
+            .character_id
+            .is_some_and(|id| id != 4_000_005)
+        {
+            self.set_active_effect_phase(
+                super::effect_invocation::EffectInvocationPhase::CaughtBodyException,
+            );
+        }
         handled
     }
 }

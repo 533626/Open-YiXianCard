@@ -220,6 +220,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         // BattleCharacter.cs:3664 OnTurnStarted increments JiLuHuiHeShu (795) and ZiShenHuiHe.
         self.actor_mut(actor_side).turn.own_turn_count += 1;
+        if OBSERVE {
+            let counters = &mut self.actor_mut(actor_side).diagnostic;
+            counters.own_turn = true;
+            counters.defense_decay = 0;
+            counters.momentum_agility_trigger = false;
+        }
         let mut water_month_sword_formation = 0;
         static_phases! { phase in TURN_START_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26] {
             match phase {
@@ -573,8 +579,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.actor(actor_side).fate.last_stand_unyielding > 0 {
             self.actor_mut(actor_side).fate.last_stand_unyielding = 0;
         }
-        let mut decayed = 0;
-        static_phases! { phase in TURN_END_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] {
+        let mut decayed = super::player::TurnEndStatusDecay::default();
+        static_phases! { phase in TURN_END_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19] {
             match phase {
                 TurnEndPhase::Talent66Defense => {
                     if self.actor(actor_side).identity.talents.contains(&66)
@@ -613,6 +619,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         if state.active_mechanisms.has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI) {
                             state.apply_mirage_ronghui_turn_end(actor_side);
                         }
+                    });
+                }
+                TurnEndPhase::ThunderTune => {
+                    self.observe_turn_end_hook(actor_side, "thunderTune", |state| {
+                        state.apply_thunder_tune_turn_end(actor_side);
                     });
                 }
                 TurnEndPhase::DreamBeforeWater => {
@@ -726,9 +737,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     // 的抑制与触发计数, 晚于水势/硬枝竹/状态衰减 (见 dream_mirage_hooks
                     // clear_dream_mystic_footwork_at_turn_end 注释与 oracle 锚点)。
                     self.clear_dream_mystic_footwork_at_turn_end(actor_side);
+                    self.actor_mut(actor_side).fate.chan_xin_ju_ling_triggered = 0;
+                    self.actor_mut(actor_side).fate.hot_blood_to_qi_triggered = 0;
                 }
                 TurnEndPhase::PendingHexagram => {
                     self.observe_turn_end_hook(actor_side, "pendingHexagram", |state| {
+                        // OnTurnEnded consumes Wood Spring and clears the five-element
+                        // gathering marker before the opponent's next card.
+                        let actor = state.actor_mut(actor_side);
+                        if actor.turn.wood_spring_turns > 0 {
+                            actor.turn.wood_spring_turns -= 1;
+                        }
+                        actor.fate.five_elements_gathering_triggered = 0;
                         if state.actor(actor_side).astrology.pending_anima_hexagram {
                             state.actor_mut(actor_side).astrology.pending_anima_hexagram = false;
                             state.gain_hexagram(actor_side, 1);
@@ -750,6 +770,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnEndPhase::ResetActionAgain => {
+                    // BattleCharacter.OnTurnEnded clears 323 beside ZaiCiXingDong.
+                    if OBSERVE {
+                        let actor = self.actor_mut(actor_side);
+                        actor.diagnostic.attacks_at_last_turn_end = actor.turn.attack_segments_performed;
+                    }
                     let before = self.actor(actor_side).turn.action_again_count;
                     self.actor_mut(actor_side).turn.action_again_count = 0;
                     self.record_counter_transition(
@@ -762,30 +787,45 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     );
                 }
                 TurnEndPhase::StatusDecay => {
-                    let decay = self.observe_turn_end_hook(actor_side, "statusDecay", |state| {
-                        state.actor_mut(actor_side).tick_turn_end_statuses()
+                    decayed = self.observe_turn_end_hook(actor_side, "statusDecay", |state| {
+                        let actor = state.actor_mut(actor_side);
+                        let decay = actor.tick_turn_end_statuses();
+                        let removed = decay.weakness + decay.flaw + decay.entangle;
+                        // OnTurnEnded uses ModifyBuffValue(-1) for each of these
+                        // Negative buffs (build 26965567, BattleCharacter.cs:6662-6673).
+                        // The same losses also fuel the FengMoPhysique phase below.
+                        if OBSERVE {
+                            actor.diagnostic.negative_status_lost += removed;
+                        }
+                        decay
                     });
-                    // 原版 OnTurnEnded 对虚弱/破绽/困缚逐层走 ModifyBuffValue(-1)
-                    // （BattleCharacter.cs:5686-5695），Negative 分类 delta != 0 会
-                    // 触发卡 415 疯魔架势被动 → ModifyTiPo（8711-8713）。
-                    decayed = decay.weakness + decay.flaw + decay.entangle;
                 }
                 TurnEndPhase::FengMoPhysique => {
                     self.observe_turn_end_hook(actor_side, "fengMoPhysique", |state| {
-                        if decayed > 0 {
-                            state.apply_feng_mo_stance_physique(actor_side, decayed);
+                        // Each original negative-status mutation dispatches its own physique and healing event.
+                        for amount in [decayed.weakness, decayed.flaw, decayed.entangle] {
+                            state.apply_feng_mo_stance_physique(actor_side, amount);
                         }
                     });
                 }
                 TurnEndPhase::LedgerReset => {
+                    if OBSERVE {
+                        self.actor_mut(actor_side).diagnostic.momentum_agility_trigger = false;
+                    }
                     self.observe_turn_end_hook(actor_side, "ledgerReset", |state| {
                         state.reset_mirage_ronghui_first_hp_loss_rewards();
                         state.clear_turn_hp_gained_ledgers(actor_side);
+                        // BattleCharacter.OnTurnEnded decrements buff 731 after turn-end effects.
+                        let turn = &mut state.actor_mut(actor_side).turn;
+                        if turn.attack_applies_internal_injury_turns > 0 {
+                            turn.attack_applies_internal_injury_turns -= 1;
+                        }
                     });
                 }
             }
         } }
         if OBSERVE {
+            self.actor_mut(actor_side).diagnostic.own_turn = false;
             self.attribution_block = None;
         }
     }
@@ -1264,7 +1304,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let should_skip = should_skip || marked_skipped_by_effect;
         let jump_distance = self.actor(actor_side).turn.jump_to_previous_card.max(0);
         if OBSERVE && self.observation.mode.is_detailed() {
-            let queue = self.actor(actor_side).detailed_side_state().card_queue;
+            let queue = self.actor(actor_side).detailed_queue();
             self.observation.card_completed_queue = Some((actor_side, queue));
         }
         if jump_distance > 0 {
@@ -1273,7 +1313,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 should_skip,
                 jump_distance,
             );
-            self.actor_mut(actor_side).turn.jump_to_previous_card = 0;
         } else {
             self.actor_mut(actor_side)
                 .complete_drawn_card(&drawn, should_skip);
@@ -1294,6 +1333,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             Some(drawn.source_slot),
             Some(&drawn.card),
         );
+        // BattleExecuter removes TiaoZhiShangZhang after awaiting CardActionBase.Execute.
+        // The card-completed observer runs before that continuation.
+        if jump_distance > 0 {
+            self.actor_mut(actor_side).turn.jump_to_previous_card = 0;
+        }
         if replay_trace_enabled() {
             eprintln!(
                 "turn={} actor={:?} slot={} card={}({}) hp={}/{} delta={} anima={}/{} def={}/{} lostDef={}/{} sword={}/{} hex={}/{} star={}/{} internal={}/{} external={}/{} weak={}/{} flaw={}/{} atkBonus={}/{} drunken={}/{} quan={}/{} gun={}/{} yinFu={}/{}",
@@ -1427,7 +1471,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .deck
                 .slots
                 .get(skipped_slot)
-                .is_some_and(|slot| Self::card_triggers_opening_on_skip(&slot.card))
+                .is_some_and(|slot| Self::card_triggers_opening(&slot.card))
         });
         if !shadow_strike_skip && !skipped_opening {
             let was_used_before_effect = player
@@ -1586,10 +1630,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // → 2 grants); 梅开→10434 first-use adjacency doubles 7/7.
         if invocation_kind == EffectInvocationKind::Repeated && !ctx.was_slot_used {
             let def = effect_card.definition();
-            self.actor_mut(actor_side).chance.repeated_settle_plays.push((
-                super::support::normalized_base_id(def),
-                super::support::card_rarity(def),
-            ));
+            self.actor_mut(actor_side)
+                .chance
+                .repeated_settle_plays
+                .push((
+                    super::support::normalized_base_id(def),
+                    super::support::card_rarity(def),
+                ));
         }
         let public_beng_for_effect = repetition == 0 && ctx.public_adjacent_beng_quan;
         // ExecuteEffect snapshots 连云 independently at each entry. A prior
@@ -1635,12 +1682,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.observation.current_attack_segment_index = 0;
                 }
                 CardEffectPhase::Body => {
-                    self.apply_card_effect_body(
+                    if !self.apply_card_effect_body(
                         actor_side,
                         effect_card,
                         ctx.source_slot,
                         was_used_for_effect,
-                    );
+                    ) {
+                        self.close_card_effect_repetition(actor_side, invocation_kind);
+                        return false;
+                    }
                 }
                 CardEffectPhase::ActionAgain => {
                     card_action_again = self.resolve_card_action_again(
@@ -1669,14 +1719,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.complete_card_effect_repetition(actor_side, effect_card, ctx.source_slot);
                 }
                 CardEffectPhase::CloseInvocation => {
-                    self.observation.current_card_event_index = None;
-                    self.set_active_effect_after_action(false);
-                    self.clear_rear_move_check(actor_side);
-                    self.end_effect_invocation(actor_side, invocation_kind);
+                    self.close_card_effect_repetition(actor_side, invocation_kind);
                 }
             }
         } }
         card_action_again
+    }
+
+    fn close_card_effect_repetition(&mut self, actor_side: PlayerSide, kind: EffectInvocationKind) {
+        self.observation.current_card_event_index = None;
+        self.set_active_effect_after_action(false);
+        self.clear_rear_move_check(actor_side);
+        self.end_effect_invocation(actor_side, kind);
     }
 
     fn complete_card_effect_repetition(
@@ -1723,28 +1777,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return;
         }
         self.modify_actor_hp(actor_side, -hp_cost, true, true);
-    }
-
-    fn trigger_skipped_opening_effects(
-        &mut self,
-        actor_side: PlayerSide,
-        drawn: &super::DrawnCard,
-    ) {
-        for &skipped_slot in &drawn.skipped_opening_slots {
-            let Some(card) = self
-                .actor(actor_side)
-                .deck
-                .slots
-                .get(skipped_slot)
-                .map(|slot| slot.card.clone())
-            else {
-                continue;
-            };
-            if !Self::card_triggers_opening_on_skip(&card) {
-                continue;
-            }
-            self.apply_opening_effect_for_card(actor_side, &card, skipped_slot);
-        }
     }
 
     fn apply_generating_interaction_upgrade(

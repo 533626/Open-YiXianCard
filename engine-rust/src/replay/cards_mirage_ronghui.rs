@@ -1102,6 +1102,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     0
                 };
                 self.actor_mut(actor_side).turn.next_attack_bonus += bonus;
+                self.actor_mut(actor_side).diagnostic.star_forge_attack_bonus += bonus;
                 Some(false)
             }
             156 => {

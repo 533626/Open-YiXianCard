@@ -132,6 +132,22 @@ fn endless_collapse_temporary_cards_skip_first_slot_and_swift_burn_hooks() {
     assert_eq!(state.p1.core.physique, 1);
     assert_eq!(state.p1.sword.water_month_sword_formation, 1);
     assert_eq!(state.p1.elements.swift_burn_seal, 1);
+    assert_eq!(state.p1.detailed_side_state().machine_buffs[&342], 1);
+}
+
+#[test]
+fn swift_burn_seal_snapshot_tracks_pending_charge_until_a_seal_card() {
+    let mut fixture = fixture(&[0, 7_000_006], 2);
+    fixture.players.p1.talents = vec![140];
+    let mut state = ReplayState::test_from_fixture(&fixture);
+    let pending = |player: &ReplayPlayer| player.detailed_side_state().machine_buffs[&342];
+
+    assert_eq!(pending(&state.p1), 1);
+    assert_eq!(pending(&state.p2), 0);
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(pending(&state.p1), 1);
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(pending(&state.p1), 0);
 }
 
 #[test]
@@ -305,6 +321,10 @@ fn return_to_simplicity_freezes_post_gain_physique_for_basic_attacks() {
     state.apply_physique_amount(PlayerSide::P1, 5);
     state.test_execute_one_card(PlayerSide::P1);
 
+    assert_eq!(
+        state.p1.detailed_side_state().machine_buffs.get(&346),
+        Some(&3)
+    );
     assert_eq!(state.p1.turn.agility, 3);
     assert_eq!(state.p2.core.hp, 94);
 }

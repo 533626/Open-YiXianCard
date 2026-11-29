@@ -96,6 +96,14 @@ fn temporary_semantics_mirage_copy_reads_physical_had_used_and_completes_before_
     apply_body(&mut first_use, 173, 0);
     assert_eq!(first_use.p1.turn.extra_actions, 0);
     assert!(first_use.p1.deck.slots[0].used);
+    let buffs = first_use.p1.detailed_side_state().machine_buffs;
+    assert_eq!(buffs.get(&462), Some(&1));
+    assert_eq!(buffs.get(&9900002), Some(&0));
+    first_use.apply_turn_end_phases(PlayerSide::P1);
+    assert_eq!(
+        first_use.p1.detailed_side_state().machine_buffs.get(&462),
+        Some(&0)
+    );
 
     let mut repeated = state(&[173, 12], 2, 0);
     repeated.p1.deck.slots[0].used = true;

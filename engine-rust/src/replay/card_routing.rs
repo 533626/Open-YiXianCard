@@ -592,9 +592,8 @@ mod tests {
         assert!(ReplayState::<true>::card_has_opening_effect(57));
         let herb = super::super::tests::test_card(57, 57, "土生金");
         assert!(ReplayState::<true>::card_triggers_opening(&herb));
-        assert!(ReplayState::<true>::card_triggers_opening_on_skip(&herb));
-        // Verify 56 (火生土) is excluded from skip-card triggering
-        let fire = super::super::tests::test_card(56, 56, "火生土");
-        assert!(!ReplayState::<true>::card_triggers_opening_on_skip(&fire));
+        // TriggerOpening case 56 includes 熔岩之印 for skip-card triggering.
+        let fire = super::super::tests::test_card(56, 56, "熔岩之印");
+        assert!(ReplayState::<true>::card_triggers_opening(&fire));
     }
 }

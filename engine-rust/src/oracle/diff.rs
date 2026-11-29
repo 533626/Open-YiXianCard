@@ -4,6 +4,8 @@
 //! case 比较（originalMatchesFixture / engineMatchesOriginal / checkpointsMatch
 //! / baseline）。错误文案与 TS 抛错逐字一致。
 
+pub mod headless;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

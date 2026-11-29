@@ -24,14 +24,19 @@ fn extra_action_again_consumes_all_stacks_when_used() {
         player(deck_with(basic_attack())),
         player(deck_with(basic_attack())),
     ));
+    let pending = |actor: &ReplayPlayer| actor.detailed_side_state().machine_buffs[&315];
+    assert_eq!(pending(&state.p1), 0);
     state.test_configure_p1(|player| {
         player.turn.extra_actions = 2;
     });
     let card = state.test_actor_card(PlayerSide::P1, 0);
+    assert_eq!(pending(&state.p1), 2);
+    assert_eq!(pending(&state.p2), 0);
 
     assert!(state.test_consume_action_again(PlayerSide::P1, &card, 0));
     assert_eq!(state.test_snapshot(PlayerSide::P1).action_again_count, 1);
     assert_eq!(state.p1.turn.extra_actions, 0);
+    assert_eq!(pending(&state.p1), 0);
 }
 
 #[test]
@@ -164,10 +169,38 @@ fn first_frenzy_sword_does_not_gain_action_again_from_its_completed_stack() {
         player(deck_with(basic_attack())),
     ));
 
+    assert_eq!(
+        state.p1.detailed_side_state().machine_buffs.get(&305),
+        Some(&0)
+    );
     assert!(!state.test_execute_one_card(PlayerSide::P1));
     assert_eq!(state.p2.core.hp, 46);
     assert_eq!(state.p1.sword.frenzy_sword, 1);
+    assert_eq!(
+        state.p1.detailed_side_state().machine_buffs.get(&305),
+        Some(&1)
+    );
     assert_eq!(state.p1.turn.action_again_count, 0);
+}
+
+#[test]
+fn buff_703_snapshot_counts_completed_snake_cards_for_their_actor() {
+    // CardActionBase.OnAfterExecuted increments SnakeCardUsed on src when
+    // the card name contains 蛇, regardless of the card's effect.
+    let mut p1 = player(deck_with(
+        original_config::original_card_definition(6_000_004).unwrap(),
+    ));
+    p1.cards[2] = original_config::original_card_definition(6_010_006).unwrap();
+    p1.active_slot_count = 3;
+    let mut state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(basic_attack()))));
+
+    let count = |player: &ReplayPlayer| player.detailed_side_state().machine_buffs[&703];
+    assert_eq!(count(&state.p1), 0);
+    for expected in [1, 1, 2] {
+        state.test_execute_one_card(PlayerSide::P1);
+        assert_eq!(count(&state.p1), expected);
+        assert_eq!(count(&state.p2), 0);
+    }
 }
 
 #[test]

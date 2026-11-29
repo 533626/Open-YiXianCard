@@ -5,7 +5,7 @@
 //! - 对照字段集：hp / maxHp / def / anima（逐帧四元）+ buffs 字典逐键；
 //! - buffs 逐键经 buff-id-rust-key-map 映射后四分类
 //!   （only-original / only-rust / value-mismatch / match），
-//!   未映射原版 buff 走 unmapped 显式归类（引擎覆盖缺口，只报告不判败）；
+//!   未映射原版 buff 走 unmapped 显式归类（--all-buffs 时判败）；
 //! - winner / actorTurn / hpDelta 保持 exact；终局三元 + 终局全量状态与
 //!   checkpoint 对称 fail-closed；
 //! - `--json <path>` 写 CaseReport（schemaVersion 1，顶层键序与 TS 逐字一致，
@@ -33,7 +33,7 @@ use yixian_engine::oracle::buff_map::{
     compare_side, load_rust_buff_key_map, original_buff_archive_anchor, BuffDiff, CoreDiff, Side,
     UnmappedBuffEntry,
 };
-use yixian_engine::oracle::diff::parse_original_oracle_run;
+use yixian_engine::oracle::diff::{headless, parse_original_oracle_run};
 use yixian_engine::oracle::events::run_replay_event_stream_extended;
 
 /// `$HOME` 之后的 traceRoot 段（TS gameRoot/BepInEx/TraceLogs）。
@@ -48,6 +48,8 @@ const TRACE_ROOT_PARTS: [&str; 7] = [
 ];
 
 struct Options {
+    headless: bool,
+    all_buffs: bool,
     case_id: String,
     from: i64,
     to: i64,
@@ -111,14 +113,46 @@ fn run() -> Result<(), String> {
         }
     };
 
-    let run = parse_original_oracle_run(
-        &trace_text,
-        options.batch_id.as_deref(),
-        options.run_id.as_deref(),
-    )?;
-    let obs = run
-        .observation(&options.case_id)
-        .ok_or_else(|| format!("trace has no observation for {}", options.case_id))?;
+    let (obs, batch, run_id) = if options.headless {
+        let fixture_bytes = std::fs::read(&fixture_path).map_err(|e| e.to_string())?;
+        let fixture: Value = serde_json::from_slice(&fixture_bytes).map_err(|e| e.to_string())?;
+        let build = fixture["source"]["steamBuild"]
+            .as_str()
+            .ok_or("missing fixture build")?;
+        if build.is_empty() || !build.bytes().all(|b| b.is_ascii_digit()) {
+            return Err("invalid fixture build".into());
+        }
+        let path = repo_root
+            .join("research/original-game/headless-oracle/qualification")
+            .join(format!("{build}.receipt.json"));
+        let witness = serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        let receipt = serde_json::from_str(&trace_text).map_err(|e| e.to_string())?;
+        (
+            headless::observation(
+                &receipt,
+                &options.case_id,
+                &sha256_hex(&fixture_bytes),
+                build,
+                &witness,
+            )?,
+            None,
+            None,
+        )
+    } else {
+        let run = parse_original_oracle_run(
+            &trace_text,
+            options.batch_id.as_deref(),
+            options.run_id.as_deref(),
+        )?;
+        let obs = run
+            .observations
+            .into_iter()
+            .find(|(id, _)| id == &options.case_id)
+            .ok_or_else(|| format!("trace has no observation for {}", options.case_id))?
+            .1;
+        (obs, Some(run.batch_id), run.run_id)
+    };
     let map_path = repo_root.join("battle-evaluator/generated/buff-id-rust-key-map.json");
     let archive_path = repo_root.join("battle-evaluator/generated/buff-category-archive.json");
     let map = load_rust_buff_key_map(&map_path, &archive_path)?;
@@ -128,10 +162,32 @@ fn run() -> Result<(), String> {
     )
     .map_err(|error| format!("buff-category-archive JSON error: {error}"))?;
 
-    let fixture = yixian_engine::load_fixture_file(&fixture_path)
-        .map_err(|error| format!("Rust extended event replay failed (1): Error: {error}"))?;
-    let stream = run_replay_event_stream_extended(&fixture, &fixture_path.to_string_lossy())
-        .map_err(|error| format!("Rust extended event replay failed (1): Error: {error}"))?;
+    let replay = yixian_engine::load_fixture_file(&fixture_path).and_then(|fixture| {
+        run_replay_event_stream_extended(&fixture, &fixture_path.to_string_lossy())
+    });
+    let stream = match replay {
+        Ok(stream) => stream,
+        Err(error) => {
+            let message = format!("Rust extended event replay failed (1): Error: {error}");
+            if options.headless
+                && matches!(
+                    error,
+                    yixian_engine::EngineError::Battle(_)
+                        | yixian_engine::EngineError::InvalidFixture(_)
+                )
+            {
+                if let Some(path) = &options.json_path {
+                    let report = serde_json::json!({
+                        "schemaVersion": 1, "caseId": options.case_id, "failed": true,
+                        "status": "engine-blocked", "error": message,
+                        "source": {"producer": headless::PRODUCER, "traceSha256": trace_sha256}
+                    });
+                    std::fs::write(path, report.to_string()).map_err(|e| e.to_string())?;
+                }
+            }
+            return Err(message);
+        }
+    };
     let rust_checkpoints: Vec<&yixian_engine::oracle::buff_map::RustExtendedEvent> = stream
         .events
         .iter()
@@ -152,6 +208,9 @@ fn run() -> Result<(), String> {
     let mut buff_diffs_all: Vec<BuffDiff> = Vec::new();
     let mut checkpoint_reports: Vec<Value> = Vec::new();
     let mut unmapped_ids: Vec<i64> = Vec::new();
+    let mut machine_expected = 0;
+    let mut machine_compared = 0;
+    let mut machine_mismatches = 0;
     let mut compared_checkpoints = 0usize;
     let mut identity_mismatch_count = 0usize;
     let start = options.from.max(0);
@@ -199,6 +258,7 @@ fn run() -> Result<(), String> {
         if identity_diverged {
             identity_mismatch_count += 1;
         }
+        let mut machine_diffs = Vec::new();
         let mut side_diffs: Vec<CoreDiff> = Vec::new();
         let mut buff_side_diffs: Vec<BuffDiff> = Vec::new();
         let mut unmapped_side: Vec<(Side, UnmappedBuffEntry)> = Vec::new();
@@ -210,6 +270,9 @@ fn run() -> Result<(), String> {
             ] {
                 let original_snapshot = original_side_snapshot(original_state);
                 let compared = compare_side(side, &original_snapshot, rust_state, &map.entries);
+                machine_expected += rust_state.machine_buffs.len();
+                machine_compared += compared.machine_compared;
+                machine_diffs.extend(compared.machine_diffs);
                 side_diffs.extend(compared.core_diffs);
                 buff_side_diffs.extend(compared.buff_diffs);
                 unmapped_side.extend(compared.unmapped.into_iter().map(|entry| (side, entry)));
@@ -219,7 +282,7 @@ fn run() -> Result<(), String> {
         buff_diffs_all.extend(buff_side_diffs.iter().cloned());
         let mark = if identity_diverged || !side_diffs.is_empty() {
             " *"
-        } else if !buff_side_diffs.is_empty() {
+        } else if !buff_side_diffs.is_empty() || !machine_diffs.is_empty() {
             " ~"
         } else if !unmapped_side.is_empty() {
             " +"
@@ -277,17 +340,26 @@ fn run() -> Result<(), String> {
                 unmapped_ids.push(unmapped.buff_type_id);
             }
         }
-        checkpoint_reports.push(checkpoint_report_json(
-            i,
-            &side_diffs,
-            &buff_side_diffs,
-            &unmapped_side,
-        ));
+        machine_mismatches += machine_diffs.len();
+        let mut checkpoint =
+            checkpoint_report_json(i, &side_diffs, &buff_side_diffs, &unmapped_side);
+        if !machine_diffs.is_empty() {
+            println!(
+                "       machine BuffType differences {}",
+                serde_json::json!(machine_diffs)
+            );
+            checkpoint["machineBuffDiffs"] = serde_json::json!(machine_diffs);
+        }
+        checkpoint_reports.push(checkpoint);
         i += 1;
     }
 
     // 终局三元 exact + 终局全量状态对照。
+    let mut terminal_unmapped = Vec::new();
     let mut terminal_exact = false;
+    let mut terminal_machine_expected = 0;
+    let mut terminal_machine_compared = 0;
+    let mut terminal_machine_diffs = Vec::new();
     let mut terminal_core_diffs: Vec<CoreDiff> = Vec::new();
     let mut terminal_buff_diffs: Vec<BuffDiff> = Vec::new();
     if let Some(terminal) = &obs.terminal {
@@ -311,15 +383,29 @@ fn run() -> Result<(), String> {
                 (Side::P1, terminal.p1_state.as_ref(), &end.p1),
                 (Side::P2, terminal.p2_state.as_ref(), &end.p2),
             ] {
+                terminal_machine_expected += rust_state.machine_buffs.len();
                 let Some(original_state) = original_state else {
                     continue;
                 };
                 let original_snapshot = original_side_snapshot(original_state);
                 let compared = compare_side(side, &original_snapshot, rust_state, &map.entries);
+                for entry in compared.unmapped {
+                    if !unmapped_ids.contains(&entry.buff_type_id) {
+                        unmapped_ids.push(entry.buff_type_id);
+                    }
+                    let mut row = entry.to_json();
+                    row["side"] = Value::from(side.as_str());
+                    terminal_unmapped.push(row);
+                }
+                terminal_machine_compared += compared.machine_compared;
+                terminal_machine_diffs.extend(compared.machine_diffs);
                 terminal_core_diffs.extend(compared.core_diffs);
                 terminal_buff_diffs.extend(compared.buff_diffs);
             }
         }
+        terminal_exact &= (!options.all_buffs || terminal_unmapped.is_empty())
+            && terminal_machine_compared == terminal_machine_expected
+            && terminal_machine_diffs.is_empty();
         println!(
             "terminal | winner={} actorTurn={} hpDelta={} rustWinner={} rustTurn={} exact={}",
             terminal.winner_side.as_str(),
@@ -382,9 +468,14 @@ fn run() -> Result<(), String> {
         terminal_exact
     );
 
+    println!("machine BuffType | checkpoint differences={machine_mismatches}/{machine_compared} terminal differences={}/{}", terminal_machine_diffs.len(), terminal_machine_compared);
     let failed = obs.checkpoints.len() != rust_checkpoints.len()
+        || (options.all_buffs && !unmapped_ids.is_empty())
         || identity_mismatch_count > 0
         || !core_diffs_all.is_empty()
+        || machine_compared != machine_expected
+        || machine_mismatches > 0
+        || !terminal_machine_diffs.is_empty()
         || !terminal_core_diffs.is_empty()
         || !terminal_buff_diffs.is_empty()
         || only_original > 0
@@ -393,13 +484,14 @@ fn run() -> Result<(), String> {
         || !terminal_exact;
 
     if let Some(json_path) = &options.json_path {
-        let report = case_report_json(
+        let mut report = case_report_json(
             &options,
             &trace_path,
             &trace_sha256,
-            &run,
+            batch.as_deref(),
+            run_id.as_deref(),
             &fixture_path,
-            obs,
+            &obs,
             &archive,
             rust_checkpoints.len(),
             compared_checkpoints,
@@ -410,6 +502,12 @@ fn run() -> Result<(), String> {
             &checkpoint_reports,
             failed,
         )?;
+        report["allBuffsRequired"] = Value::Bool(options.all_buffs);
+        report["terminal"]["unmappedOriginal"] = Value::Array(terminal_unmapped);
+        report["machineBuffs"] = serde_json::json!({
+            "checkpointValuesCompared": machine_compared, "checkpointValuesMissing": machine_expected - machine_compared, "checkpointMismatches": machine_mismatches,
+            "terminalValuesCompared": terminal_machine_compared, "terminalValuesMissing": terminal_machine_expected - terminal_machine_compared, "terminalDiffs": terminal_machine_diffs,
+        });
         let text = serde_json::to_string_pretty(&report).expect("report serializes");
         std::fs::write(json_path, format!("{text}\n"))
             .map_err(|error| format!("write report {}: {error}", json_path.display()))?;
@@ -420,7 +518,10 @@ fn run() -> Result<(), String> {
         println!("FAILED: full-state comparison is not exact");
         std::process::exit(1);
     }
-    println!("OK: full-state comparison exact (unmapped original buffs are engine coverage gaps)");
+    println!(
+        "OK: full-state comparison passed (allBuffsRequired={})",
+        options.all_buffs
+    );
     Ok(())
 }
 
@@ -428,6 +529,8 @@ fn parse_args(trace_root: &Path) -> Result<Options, String> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut positionals: Vec<String> = Vec::new();
     let mut manifest_path: Option<String> = None;
+    let mut headless = false;
+    let mut all_buffs = false;
     let mut trace_path: Option<String> = None;
     let mut json_path: Option<String> = None;
     let mut batch_id: Option<String> = None;
@@ -443,6 +546,8 @@ fn parse_args(trace_root: &Path) -> Result<Options, String> {
                     manifest_path = Some(argv[index].clone());
                 }
             }
+            "--all-buffs" => all_buffs = true,
+            "--headless" => headless = true,
             "--trace" => {
                 index += 1;
                 if index < argv.len() {
@@ -482,15 +587,34 @@ fn parse_args(trace_root: &Path) -> Result<Options, String> {
     let Some(case_id) = case_id else {
         return Err("usage: oracle_full_state_diff <caseId> [fromIdx] [toIdx] \
              [--manifest <path>] [--trace <path>] [--json <report.json>] \
-             [--batch <batchId>] [--run <runId>] [--fixture <fixture.json>]"
+             [--all-buffs] [--batch <batchId>] [--run <runId>] [--fixture <fixture.json>]"
             .to_string());
     };
+    if all_buffs && positionals.len() > 0 {
+        return Err("--all-buffs requires the entire checkpoint sequence".into());
+    }
     let from = parse_index_arg(positionals.next(), "fromIdx", 0)?;
-    let to = parse_index_arg(positionals.next(), "toIdx", 9999)?;
+    let to = parse_index_arg(
+        positionals.next(),
+        "toIdx",
+        if all_buffs { i64::MAX } else { 9999 },
+    )?;
     let default_manifest = trace_root
         .join("original-oracle-cases")
         .join("oracle-manifest.json");
+    if headless
+        && (trace_path.is_none()
+            || fixture_path.is_none()
+            || batch_id.is_some()
+            || run_id.is_some())
+    {
+        return Err(
+            "--headless requires --trace and --fixture and takes one standalone receipt".into(),
+        );
+    }
     Ok(Options {
+        all_buffs,
+        headless,
         case_id,
         from,
         to,
@@ -705,7 +829,8 @@ fn case_report_json(
     options: &Options,
     trace_path: &Path,
     trace_sha256: &str,
-    run: &yixian_engine::oracle::diff::OriginalOracleRun,
+    batch: Option<&str>,
+    run_id: Option<&str>,
     fixture_path: &Path,
     obs: &yixian_engine::oracle::diff::OriginalOracleObservation,
     archive: &Value,
@@ -732,11 +857,16 @@ fn case_report_json(
         "traceSha256".into(),
         Value::String(trace_sha256.to_string()),
     );
+    if options.headless {
+        source.insert("producer".into(), Value::from(headless::PRODUCER));
+    }
     report.insert("source".into(), Value::Object(source));
     let mut run_json = Map::new();
-    run_json.insert("batchId".into(), Value::String(run.batch_id.clone()));
-    if let Some(run_id) = &run.run_id {
-        run_json.insert("runId".into(), Value::String(run_id.clone()));
+    if let Some(batch) = batch {
+        run_json.insert("batchId".into(), Value::from(batch));
+    }
+    if let Some(run_id) = run_id {
+        run_json.insert("runId".into(), Value::from(run_id));
     }
     run_json.insert(
         "fixture".into(),

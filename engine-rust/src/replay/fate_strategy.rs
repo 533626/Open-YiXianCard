@@ -231,6 +231,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if !was_used_before_effect {
                     self.modify_sword_intent(actor_side, other_param(card, 0).max(0));
                 }
+                if self.actor(actor_side).sword.sword_intent > 0 {
+                    self.modify_extra_actions(actor_side, 1);
+                }
             }
             1_000_095 => {
                 attacked |= self.attack_by_config(actor_side, card, 0, slot);
@@ -316,6 +319,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     defense_gain
                 };
                 self.gain_defense(actor_side, capped);
+                if self.actor(actor_side).core.defense >= other_param(card, 2) {
+                    self.modify_extra_actions(actor_side, 1);
+                }
             }
             4_000_096 => {
                 self.actor_mut(actor_side)

@@ -615,6 +615,7 @@ mod tests {
             "ronghui",
             "mirageRonghui",
             "formations",
+            "thunderTune",
             "dreamBeforeWater",
             "waterMomentum",
             "temporaryResources",

@@ -140,27 +140,32 @@ impl ReplayPlayer {
     }
 
     pub(super) fn detailed_side_state(&self) -> ReplayDetailedSideState {
-        let queued = |index: usize| {
-            self.deck.slots.get(index).map(|slot| ReplayQueuedCard {
-                id: slot.card.id,
-                grid: index,
-                skip: slot.skipped,
-                had_used: slot.used,
-            })
-        };
         ReplayDetailedSideState {
+            machine_buffs: self.machine_buffs(),
             action_again_per_round: self.dream_mirage.action_again_limit,
             active_slot_count: self.deck.active_slot_count,
             physical_deck: (0..self.deck.active_slot_count)
-                .filter_map(queued)
+                .filter_map(|i| self.queued_card(i))
                 .collect(),
-            card_queue: self
-                .deck
-                .queue
-                .iter()
-                .filter_map(|&index| queued(index))
-                .collect(),
+            card_queue: self.detailed_queue(),
         }
+    }
+
+    pub(super) fn detailed_queue(&self) -> Vec<ReplayQueuedCard> {
+        self.deck
+            .queue
+            .iter()
+            .filter_map(|&i| self.queued_card(i))
+            .collect()
+    }
+
+    fn queued_card(&self, index: usize) -> Option<ReplayQueuedCard> {
+        self.deck.slots.get(index).map(|slot| ReplayQueuedCard {
+            id: slot.card.id,
+            grid: index,
+            skip: slot.skipped,
+            had_used: slot.used,
+        })
     }
 
     pub(super) fn detail_entries(&self) -> Vec<ReplayDetailEntry> {

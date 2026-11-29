@@ -772,6 +772,22 @@ fn fate_strategy_340_grants_max_hp_and_heals_after_action_again() {
 }
 
 #[test]
+fn attack_internal_injury_duration_ticks_at_owner_turn_end() {
+    let mut state = ReplayState::test_from_fixture(&fixture(player(), player()));
+    state.p2.turn.attack_applies_internal_injury_turns = 2;
+
+    state.apply_turn_end_phases(PlayerSide::P2);
+    assert_eq!(state.p2.turn.attack_applies_internal_injury_turns, 1);
+    state.apply_turn_end_phases(PlayerSide::P1);
+    state.apply_turn_start_buff_decrements(PlayerSide::P2);
+    assert_eq!(state.p2.turn.attack_applies_internal_injury_turns, 1);
+    state.apply_turn_end_phases(PlayerSide::P2);
+    assert_eq!(state.p2.turn.attack_applies_internal_injury_turns, 0);
+    state.apply_turn_end_phases(PlayerSide::P2);
+    assert_eq!(state.p2.turn.attack_applies_internal_injury_turns, 0);
+}
+
+#[test]
 fn fate_strategy_163_grants_anima_once_per_turn_after_physique_gain() {
     let mut p1 = player();
     p1.fate_strategies = vec![163];
@@ -785,7 +801,10 @@ fn fate_strategy_163_grants_anima_once_per_turn_after_physique_gain() {
     assert_eq!(state.p1.core.anima, 1);
     assert_eq!(state.p1.fate.chan_xin_ju_ling_triggered, 1);
 
-    state.p1.fate.chan_xin_ju_ling_triggered = 0;
+    state.apply_turn_end_phases(PlayerSide::P2);
+    assert_eq!(state.p1.fate.chan_xin_ju_ling_triggered, 1);
+    state.apply_turn_end_phases(PlayerSide::P1);
+    assert_eq!(state.p1.fate.chan_xin_ju_ling_triggered, 0);
     state.apply_physique_amount(PlayerSide::P1, 1);
 
     assert_eq!(state.p1.core.anima, 2);

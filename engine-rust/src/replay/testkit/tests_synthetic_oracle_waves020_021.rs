@@ -176,26 +176,46 @@ fn thunder_tune_uses_a_seeded_turn_roll_and_preserves_recorded_decisions() {
     apply_body(&mut battle, 192, 0, false);
     battle.actor_turn = 7;
     battle.synthetic_decision_fallback_seed = Some(11);
-    battle.apply_ronghui_turn_end(PlayerSide::P1); // seeded roll 5
+    battle.apply_thunder_tune_turn_end(PlayerSide::P1); // seeded roll 5
     assert_eq!(battle.p2.core.hp, 490);
-    battle.apply_ronghui_turn_end(PlayerSide::P2); // same seed, other side: 86
+    battle.apply_thunder_tune_turn_end(PlayerSide::P2); // same seed, other side: 86
     assert_eq!(battle.p1.core.hp, 510);
     battle.actor_turn = 8;
-    battle.apply_ronghui_turn_end(PlayerSide::P1); // next turn: 69
+    battle.apply_thunder_tune_turn_end(PlayerSide::P1); // next turn: 69
     assert_eq!(battle.p2.core.hp, 490);
 
     battle.decision_tape = vec![10, 9];
-    battle.apply_ronghui_turn_end(PlayerSide::P1);
+    battle.apply_thunder_tune_turn_end(PlayerSide::P1);
     assert_eq!(battle.p2.core.hp, 490);
-    battle.apply_ronghui_turn_end(PlayerSide::P1);
+    battle.apply_thunder_tune_turn_end(PlayerSide::P1);
     assert_eq!(battle.p2.core.hp, 480);
     assert!(battle.decision_tape.is_empty());
 
     battle.p1.astrology.hexagram = 1;
-    battle.apply_ronghui_turn_end(PlayerSide::P1);
+    battle.apply_thunder_tune_turn_end(PlayerSide::P1);
     assert_eq!(battle.p2.core.hp, 470);
     assert_eq!(battle.p1.astrology.hexagram, 0);
     assert_eq!(battle.p1.astrology.hexagram_effective_count, 1);
+}
+
+#[test]
+fn thunder_tune_reflection_hits_defense_gained_from_immovable_formation() {
+    // pa_5e901a88, turn 13: formation adds 7 defense
+    // before Spring Thunder Tune deals 10 damage into Earth Cliff.
+    let mut battle = state(&[192, 8_010_016], 2);
+    apply_body(&mut battle, 192, 0, false);
+    battle.p1.formations.immovable_formation = 2;
+    battle.p1.formations.immovable_formation_value = 7;
+    battle.p1.core.defense = 4;
+    battle.p2.core.defense = 15;
+    battle.p2.elements.earth_cliff_counter = 1;
+    battle.decision_tape = vec![0];
+    let hp = battle.p1.core.hp;
+    battle.apply_turn_end_phases(PlayerSide::P1);
+    assert_eq!(battle.p1.core.hp, hp + 7);
+    assert_eq!(battle.p1.core.defense, 1);
+    assert_eq!(battle.p2.core.defense, 5);
+    assert_eq!(battle.p2.elements.earth_cliff_counter, 0);
 }
 
 #[test]
@@ -204,7 +224,7 @@ fn turn_hooks_cover_thunder_two_polarity_and_momentum_formation() {
     thunder.p1.core.hp = 400;
     apply_body(&mut thunder, 20_192, 0, false);
     assert_eq!((thunder.p1.core.hp, thunder.p1.core.max_hp), (420, 520));
-    thunder.apply_ronghui_turn_end(PlayerSide::P1);
+    thunder.apply_thunder_tune_turn_end(PlayerSide::P1);
     assert_eq!(thunder.p2.core.hp, 486);
 
     let mut polarity = state(&[20_194], 1);

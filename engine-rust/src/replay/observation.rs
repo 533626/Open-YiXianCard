@@ -28,6 +28,7 @@ pub struct ReplayDetailedEvent {
 /// 与原版稳定 checkpoint 边界一致。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReplayDetailedSideState {
+    pub machine_buffs: std::collections::BTreeMap<i64, i64>,
     pub action_again_per_round: i64,
     pub active_slot_count: usize,
     pub card_queue: Vec<ReplayQueuedCard>,

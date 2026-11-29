@@ -257,6 +257,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // meditation heals character 4000003.
                 self.apply_meditation_hp_delta(actor_side, -removed);
             }
+            // ModifyBuffValue records the clamped Negative delta in buff 691
+            // (build 26965567, BattleCharacter.cs:8897-8901,9356-9359).
+            if OBSERVE {
+                self.actor_mut(actor_side).diagnostic.negative_status_lost += removed;
+            }
         }
         let after = self.negative_status_stack_value(actor_side, status);
         NegativeStatusMutationReceipt {
@@ -323,6 +328,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 amount += star_erosion;
                 self.actor_mut(actor_side).astrology.star_erosion = 0;
             }
+        }
+        // BattleCharacter.ModifyBuffValue:8747, after star erosion and before resistance.
+        // Mark the reflection before calling the opponent, who may also have talent 256.
+        if status != 367 && self.actor(actor_side).identity.talents.contains(&256)
+            && self.actor(actor_side).fate.mirror_shadow == 0
+        {
+            let reflected = amount.min(2);
+            self.actor_mut(actor_side).fate.mirror_shadow = reflected;
+            self.add_actor_negative_status(opponent_side(actor_side), status, reflected);
         }
         if status == 100 && self.actor(actor_side).status.flame_heart_urging > 0 {
             self.actor_mut(actor_side).status.flame_heart_urging -= 1;

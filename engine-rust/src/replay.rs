@@ -105,6 +105,7 @@ mod mechanic_cards_extra;
 mod player;
 mod resources;
 mod snapshot;
+mod machine_buffs;
 mod state_impl;
 mod support;
 mod swords;
@@ -538,6 +539,7 @@ pub(crate) struct ReplayPlayer {
     turn: ReplayTurnState,
     deck: ReplayDeckState,
     prevention: ReplayPreventionState,
+    diagnostic: machine_buffs::BuffCounters,
 }
 
 /// Derived telemetry, not battle state: excluded from the 29-field oracle parity
@@ -923,9 +925,7 @@ struct ReplayStatusState {
 
 /// Outcome-relevant BuffType state owned by BattleCharacter.ModifyHp.
 ///
-/// Intentionally absent: `JiLuZhanDouZuiGaoShengMing` is a write-only
-/// diagnostic high-water mark in the current build, while the `fengRui`
-/// ModifyHp argument controls floating text/FX only.
+/// The write-only HP high-water mark lives in the diagnostic counters.
 #[derive(Debug, Clone, Default)]
 struct ReplayHpMutationState {
     /// Original `AddHpCount`: post-modifier, pre-max-HP-clamp positive delta
@@ -948,6 +948,9 @@ struct ReplayFateTalentState {
     generating_interaction_upgrade: i64,
     tide: i64,
     spirit_gathering_mindset: i64,
+    swift_sword_shadow: i64,
+    mirror_shadow: i64,
+    roaming_dragon_triggered: i64,
     five_elements_gathering_triggered: i64,
     half_anima: i64,
     mystic_heart_enter_profound: i64,

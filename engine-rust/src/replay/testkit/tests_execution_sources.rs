@@ -267,6 +267,10 @@ fn hp_cost_post_payment_hooks_include_one_shot_refund_and_full_combo() {
         0,
     );
     assert_eq!(state.p1.fate.hot_blood_to_qi_triggered, 1);
+    state.apply_turn_end_phases(PlayerSide::P2);
+    assert_eq!(state.p1.fate.hot_blood_to_qi_triggered, 1);
+    state.apply_turn_end_phases(PlayerSide::P1);
+    assert_eq!(state.p1.fate.hot_blood_to_qi_triggered, 0);
 }
 
 #[test]

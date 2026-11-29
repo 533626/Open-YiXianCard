@@ -129,6 +129,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.actor_mut(actor_side)
                     .turn
                     .spirit_control_anima_gain_defense += param0(card);
+                self.actor_mut(actor_side).diagnostic.spirit_control_tune += param0(card);
                 self.actor_mut(actor_side).music.music_cards_played += 1;
                 Some(false)
             }
@@ -652,14 +653,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         .max(0)
     }
 
-    pub(super) fn apply_ronghui_after_card_effect(
+    pub(super) fn apply_cloud_sword_follow_up_attacks(
         &mut self,
         actor_side: PlayerSide,
         card: &CardDefinition,
         slot: usize,
     ) {
         let cloud_attack = self.actor(actor_side).sword.cloud_sword_heaven_cycle.max(0);
-        if cloud_attack > 0 && card.career_name.as_deref() == Some("ZhenFaShi") {
+        if cloud_attack > 0 && super::support::is_cloud_sword(self.actor(actor_side), card) {
             self.apply_attack_with_options(
                 actor_side,
                 cloud_attack,
@@ -670,10 +671,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some("buff:cloudSwordHeavenCycle"),
             );
         }
-        // 云剑•猫影（卡 403，buff 757 YunJianMaoYing）OnAfterExecuted 追加
-        // 攻击（CardActionBase.cs:4413-4427，synthetic batch-027 pair 1）：
-        // 每次使用云剑后按 buff 层数追加攻击，紧跟云剑周天（IL_0415→
-        // IL_0513 原版顺序）。
+        // CardActionBase.OnAfterExecuted IL_0479 → IL_057a → IL_067b:
+        // 云剑周天 and 云剑•猫影 (403, buff 757) attack before 周天剑阵
+        // tests the per-card attack counter, even if the card body did not attack.
         let mao_ying = self.actor(actor_side).sword.yun_jian_mao_ying.max(0);
         if mao_ying > 0 && super::support::is_cloud_sword(self.actor(actor_side), card) {
             self.apply_attack_with_options(
@@ -686,6 +686,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some("buff:yunJianMaoYing"),
             );
         }
+    }
+
+    pub(super) fn apply_ling_xuan_bu_xi_after_card_effect(
+        &mut self,
+        actor_side: PlayerSide,
+        slot: usize,
+    ) {
         // CardActionBase.OnAfterExecuted IL_0f82：灵玄不息（LingXuanBuXi）在云剑猫影与五行共鸣 132 追加攻击之后，
         // 追加 buff 层数 + 自身负面状态层数/2 点攻击。
         let ling_xuan = self.actor(actor_side).ronghui.ling_xuan_bu_xi.max(0);
@@ -795,7 +802,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_hp(actor_side, amount, false, false);
             self.actor_mut(actor_side).ronghui.two_polarity_vajra -= 1;
         }
+    }
 
+    pub(super) fn apply_thunder_tune_turn_end(&mut self, actor_side: PlayerSide) {
         let thunder = self.actor(actor_side).ronghui.thunder_tune.max(0);
         if thunder > 0 {
             let roll = self.thunder_tune_percent_roll(actor_side);
