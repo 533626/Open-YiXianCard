@@ -8,7 +8,7 @@
       "label": "Catalog 预检",
       "location": {
         "path": "src/replay/flow_card_effect.rs",
-        "line": 43,
+        "line": 47,
         "function": "resolve_card_effect_before_execution"
       }
     },
@@ -17,7 +17,7 @@
       "label": "出牌前钩子",
       "location": {
         "path": "src/replay/flow_card_effect.rs",
-        "line": 100,
+        "line": 104,
         "function": "apply_before_execute_effect_hooks"
       }
     },
@@ -26,7 +26,7 @@
       "label": "卡牌主体 dispatch",
       "location": {
         "path": "src/replay/flow_card_effect.rs",
-        "line": 398,
+        "line": 435,
         "function": "apply_card_effect_body"
       }
     },
@@ -35,7 +35,7 @@
       "label": "配置印刷字段",
       "location": {
         "path": "src/replay/flow_card_effect.rs",
-        "line": 694,
+        "line": 731,
         "function": "apply_regular_printed_card_effects"
       }
     },
@@ -53,7 +53,7 @@
       "label": "牌后钩子",
       "location": {
         "path": "src/replay/flow_card_effect.rs",
-        "line": 733,
+        "line": 770,
         "function": "apply_regular_after_card_effect_hooks"
       }
     },
@@ -71,7 +71,7 @@
       "label": "完成态结算",
       "location": {
         "path": "src/replay/flow.rs",
-        "line": 1736,
+        "line": 1038,
         "function": "complete_card_effect_repetition"
       }
     }
@@ -6446,7 +6446,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -6617,7 +6617,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7085,7 +7085,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7096,7 +7096,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7107,7 +7107,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7118,7 +7118,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7129,7 +7129,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7146,7 +7146,7 @@
         },
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7157,7 +7157,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7168,7 +7168,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7185,7 +7185,7 @@
         },
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7196,7 +7196,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7207,7 +7207,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7229,7 +7229,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7240,7 +7240,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -7251,7 +7251,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -8527,7 +8527,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -8538,7 +8538,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }
@@ -8670,7 +8670,7 @@
       "routes": [
         {
           "path": "src/replay/formations.rs",
-          "line": 41,
+          "line": 39,
           "function": "apply_formation_card_effect",
           "kind": "typed"
         }

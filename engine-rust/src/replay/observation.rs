@@ -212,8 +212,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             });
         }
         if OBSERVE && self.observation.mode.is_detailed() {
-            let mut p1_state = self.p1.detailed_side_state();
-            let mut p2_state = self.p2.detailed_side_state();
+            let mut p1_state = self.detailed_side_state(PlayerSide::P1);
+            let mut p2_state = self.detailed_side_state(PlayerSide::P2);
             if kind == ReplayEventKind::CardCompleted {
                 if let Some((side, queue)) = self.observation.card_completed_queue.take() {
                     match side {

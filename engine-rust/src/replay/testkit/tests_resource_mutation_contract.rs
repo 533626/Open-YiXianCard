@@ -254,19 +254,19 @@ fn buff_691_counts_applied_negative_status_losses_on_the_affected_side() {
     state.add_actor_negative_status(side, 102, 1);
     state.add_actor_negative_status(side, 104, 1);
     state.modify_blood_calamity(side, 1);
-    let lost = |actor: &ReplayPlayer| actor.detailed_side_state().machine_buffs[&691];
-    assert_eq!(lost(&state.p2), 0);
+    let lost = |state: &ReplayState, side| state.detailed_side_state(side).machine_buffs[&691];
+    assert_eq!(lost(&state, PlayerSide::P2), 0);
 
     state.remove_actor_negative_status(side, 100, 5);
     state.remove_actor_negative_status(side, 100, 1);
     state.modify_blood_calamity(side, -1); // Neutral, not Negative.
-    assert_eq!(lost(&state.p2), 3);
+    assert_eq!(lost(&state, PlayerSide::P2), 3);
 
     state.apply_turn_end_phases(side);
-    assert_eq!(lost(&state.p2), 6);
+    assert_eq!(lost(&state, PlayerSide::P2), 6);
     state.apply_turn_end_phases(side);
-    assert_eq!(lost(&state.p2), 7);
-    assert_eq!(lost(&state.p1), 0);
+    assert_eq!(lost(&state, PlayerSide::P2), 7);
+    assert_eq!(lost(&state, PlayerSide::P1), 0);
 }
 
 #[test]

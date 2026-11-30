@@ -523,7 +523,7 @@ fn eswmbqw_round19_wan_mo_shi_xin_qu_before_frenzy_sword_zero_lifesteal_is_exact
     let fixture = load_fixture_file("tests/data-driven/eswmbqw_round-19.json")
         .expect("offline pa_43f28c44/round-19 fixture");
     let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
     assert!(
         summary.matches_fixture(&fixture),
         "pa_43f28c44/round-19 exact mismatch — expected winner={:?} actorTurn={} hpDelta={}, \

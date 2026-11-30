@@ -266,7 +266,7 @@ fn shared_seed17_fixture_locks_decision_and_terminal_state() {
     let fixture = load_fixture_file(path).expect("shared decision fixture loads");
     let mut state = ReplayState::test_from_fixture(&fixture);
 
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
 
     assert!(summary.matches_fixture(&fixture));
     assert_eq!(
@@ -314,7 +314,7 @@ fn battle_start_opening_gets_its_own_execution_before_seeded_decision() {
     fixture.players.p2.cards[7] = test_card(55, 55, "五行开局牌");
     let mut state = ReplayState::test_from_fixture(&fixture);
 
-    state.test_run();
+    state.test_run(&fixture);
 
     assert_eq!(state.decision_events.len(), 1);
     let event = &state.decision_events[0];

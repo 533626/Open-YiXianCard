@@ -855,7 +855,9 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         // （26125017 删除龙威震慑转移：3001 改为开局直接给对手减攻，见 battle-start。）
     }
 
-    pub(super) fn apply_verified_xian_mo_on_play_card(
+    /// The opening OnPlayCard branches run before grid/enchantment effects:
+    /// notably 13017 counts the debuffs already applied by 5011.
+    pub(super) fn apply_xian_mo_normal_attack_before_enchantments(
         &mut self,
         actor_side: crate::model::PlayerSide,
         card: &crate::model::CardDefinition,
@@ -911,6 +913,15 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 }
             }
         }
+    }
+
+    pub(super) fn apply_verified_xian_mo_on_play_card(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        card: &crate::model::CardDefinition,
+        slot: usize,
+        is_temporary: bool,
+    ) {
         // OnPlayCard follows FateStrategyFunctions.OnPlayCard. Both can
         // consume the shared 剑阵护体 buff, once each, in that source order.
         if self.actor(actor_side).fate.sword_formation_guard > 0

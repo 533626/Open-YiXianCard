@@ -263,7 +263,7 @@ fn turn_end_water_momentum_lethal_has_distinct_termination_cause() {
     let mut state = ReplayState::test_from_fixture(&fixture);
     state.p1.elements.water_momentum = 40;
 
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
 
     assert_eq!(summary.winner_side, PlayerSide::P1);
     assert_eq!(state.test_final_hp(), (30, -13));
@@ -291,7 +291,7 @@ fn turn_start_internal_injury_lethal_has_distinct_termination_cause() {
     let mut state = ReplayState::test_from_fixture(&fixture);
     state.p1.status.internal_injury = 40;
 
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
 
     assert_eq!(summary.winner_side, PlayerSide::P2);
     assert_eq!(state.test_final_hp(), (-10, 30));

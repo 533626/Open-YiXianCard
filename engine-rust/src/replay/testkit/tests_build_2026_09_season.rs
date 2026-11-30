@@ -6,6 +6,12 @@ use super::*;
 use crate::fixture::{BattleFixture, FixturePlayer};
 use crate::model::{CardDefinition, PlayerSide};
 
+#[path = "tests_build_2026_09_season/held_strategies.rs"]
+mod held_strategies;
+
+#[path = "tests_build_2026_09_season/zongzi.rs"]
+mod zongzi;
+
 fn card(id: i64, base_id: i64, name: &str) -> CardDefinition {
     super::test_support::test_card(id, base_id, name)
 }
@@ -82,15 +88,33 @@ fn xian_mo_5011_consumes_next_pu_gong_for_weakness_and_attack_reduction() {
     battle.players.p1.xian_mo_strategies = vec![5011];
     let mut state = ReplayState::test_from_fixture(&battle);
     assert_eq!(state.p1.fate.xian_mo_5011_pending_pu_gong, 1);
-    state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &basic_attack(), 0, false);
+    state.apply_before_execute_effect_hooks(PlayerSide::P1, &basic_attack(), 0, false);
     assert_eq!(state.p1.fate.xian_mo_5011_pending_pu_gong, 0);
     assert_eq!(state.p2.status.weakness, 3);
     assert_eq!(state.p2.status.attack_reduction, 1);
     assert!(state.p1.deck.slots[0].skipped);
-    state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &basic_attack(), 1, false);
+    state.apply_before_execute_effect_hooks(PlayerSide::P1, &basic_attack(), 1, false);
     assert_eq!(state.p2.status.weakness, 3);
     assert_eq!(state.p2.status.attack_reduction, 1);
     assert!(!state.p1.deck.slots[1].skipped);
+}
+
+#[test]
+fn xian_mo_5011_debuffs_count_for_13017_defense_on_the_same_card() {
+    // Build 26965567, XianMoStrategyFunctions.OnPlayCard: 5011 applies
+    // 3 weakness + 1 attack reduction before 13017 adds 1 injury and counts.
+    // Oracle: pa_855032ec cp[8], round-14 cp[12] (+4 defense).
+    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
+    battle.players.p1.xian_mo_strategies = vec![5011, 13017];
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.apply_before_execute_effect_hooks(PlayerSide::P1, &basic_attack(), 0, false);
+    assert_eq!(state.p2.status.internal_injury, 1);
+    assert_eq!(state.p2.status.weakness, 3);
+    assert_eq!(state.p2.status.attack_reduction, 1);
+    assert_eq!(state.p1.core.defense, 5);
+    assert_eq!(state.p1.dream_mirage.defense_ledger, 5);
+    assert_eq!(state.p1.fate.xian_mo_5011_pending_pu_gong, 0);
+    assert!(state.p1.deck.slots[0].skipped);
 }
 
 #[test]
@@ -445,7 +469,7 @@ fn run_normal_attack_exhaust_case(case: &TemporaryAttackCase) {
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies = vec![5004, 5007, 5008, 13012];
     let mut state = ReplayState::test_from_fixture(&battle);
-    state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &basic_attack(), 0, temporary);
+    state.apply_before_execute_effect_hooks(PlayerSide::P1, &basic_attack(), 0, temporary);
     assert_eq!(
         (
             state.p1.core.guard,
@@ -460,7 +484,7 @@ fn run_normal_attack_exhaust_case(case: &TemporaryAttackCase) {
         if temporary { 0 } else { 3 }
     );
     state.p1.deck.slots[0].used = true;
-    state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &basic_attack(), 0, temporary);
+    state.apply_before_execute_effect_hooks(PlayerSide::P1, &basic_attack(), 0, temporary);
     assert_eq!(
         (
             state.p1.core.guard,
@@ -1252,136 +1276,6 @@ fn card_22_grants_hexagram_before_star_power_so_talent_61_stacks_with_the_card()
 }
 
 #[test]
-fn zongzi_94_heals_and_grants_xian_guo_bao_zong() {
-    let card = original_card_definition_by_id(94).unwrap();
-    assert_eq!((card.id, card.other_params.to_vec()), (94, vec![8, 1]));
-    let mut state =
-        ReplayState::test_from_fixture(&fixture(deck(card.clone()), deck(basic_attack())));
-    state.p1.core.hp = 10;
-    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
-    assert_eq!(state.p1.core.hp, 18);
-    assert_eq!(state.p1.fate.xian_guo_bao_zong, 1);
-    assert_eq!(state.evaluation_error, None);
-}
-
-#[test]
-fn zongzi_100_purges_selected_negative_status() {
-    let card = original_card_definition_by_id(100).unwrap();
-    assert_eq!((card.id, card.other_params.to_vec()), (100, vec![6, 1]));
-    let mut battle = fixture(deck(card.clone()), deck(basic_attack()));
-    battle.decision_tape = vec![100];
-    let mut state = ReplayState::test_from_fixture(&battle);
-    state.p1.core.hp = 10;
-    state.p1.status.internal_injury = 3;
-    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
-    assert_eq!(state.p1.core.hp, 16);
-    assert_eq!(state.p1.status.internal_injury, 2);
-    assert!(state.decision_tape.is_empty());
-    assert_eq!(state.evaluation_error, None);
-}
-
-#[test]
-fn zongzi_100_minus_one_param_is_heal_only() {
-    let card = original_card_definition_by_id(100).unwrap();
-    let mut battle = fixture(deck(card.clone()), deck(basic_attack()));
-    battle.decision_tape = vec![-1];
-    let mut state = ReplayState::test_from_fixture(&battle);
-    state.p1.core.hp = 10;
-    state.p1.status.internal_injury = 3;
-    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
-    assert_eq!(state.p1.core.hp, 16);
-    assert_eq!(state.p1.status.internal_injury, 3);
-    assert_eq!(state.evaluation_error, None);
-}
-
-#[test]
-fn zongzi_102_double_heal_then_anima_bonus_heal() {
-    let card = original_card_definition_by_id(102).unwrap();
-    assert_eq!((card.id, card.other_params.to_vec()), (102, vec![1, 5, 4]));
-    let mut state =
-        ReplayState::test_from_fixture(&fixture(deck(card.clone()), deck(basic_attack())));
-    state.p1.core.hp = 10;
-    state.p1.core.anima = 5;
-    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
-    assert_eq!(state.p1.status.internal_injury, 1);
-    assert_eq!(state.p1.core.anima, 4);
-    assert_eq!(state.p1.core.hp, 10 + 5 + 5 + 4);
-    assert_eq!(state.evaluation_error, None);
-}
-
-#[test]
-fn zongzi_102_without_anima_skips_bonus_heal() {
-    let card = original_card_definition_by_id(102).unwrap();
-    let mut state =
-        ReplayState::test_from_fixture(&fixture(deck(card.clone()), deck(basic_attack())));
-    state.p1.core.hp = 10;
-    state.p1.core.anima = 0;
-    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
-    assert_eq!(state.p1.core.hp, 10 + 5 + 5);
-    assert_eq!(state.evaluation_error, None);
-}
-
-#[test]
-fn zongzi_103_grants_anima_hp_and_bixie() {
-    let card = original_card_definition_by_id(103).unwrap();
-    assert_eq!((card.id, card.other_params.to_vec()), (103, vec![3, 1]));
-    assert_eq!(card.anima, Some(1));
-    let mut state =
-        ReplayState::test_from_fixture(&fixture(deck(card.clone()), deck(basic_attack())));
-    state.p1.core.hp = 10;
-    state.p1.core.anima = 0;
-    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
-    assert_eq!(state.p1.core.anima, 1);
-    assert_eq!(state.p1.core.hp, 13);
-    assert_eq!(state.p1.fate.exorcism, 1);
-    assert_eq!(state.evaluation_error, None);
-}
-
-#[test]
-fn xian_guo_bao_zong_converts_negative_gain_to_recovery() {
-    let mut state =
-        ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
-    state.p1.fate.xian_guo_bao_zong = 1;
-    state.p1.fate.exorcism = 2;
-    let receipt = state.add_actor_negative_status(PlayerSide::P1, 100, 2);
-    assert_eq!(receipt.applied, 0);
-    assert_eq!(state.p1.status.internal_injury, 0);
-    assert_eq!(state.p1.status.recovery, 2);
-    assert_eq!(state.p1.fate.xian_guo_bao_zong, 0);
-    // 转换 return 在辟邪之前：辟邪层数不动。
-    assert_eq!(state.p1.fate.exorcism, 2);
-}
-
-#[test]
-fn xian_mo_2011_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 2011 广结善缘：全树唯一调用点 BattleExecuter.CalLifeDamage:2800（战后命元
-    // -otherParams[0]，下限 1），不进 winner/actorTurn/hpDelta 三元；同址 fate 21
-    // 亦不建模。P1 probe turkey R5 选中（season-xianmo-probe-turkey），P3 未再选中。
-    // 持有 2011 的 fixture 必须正常跑完且三元与无策略完全一致。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![2011];
-    battle.players.p2.xian_mo_strategies = vec![2011];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
 fn xian_mo_2015_raises_max_hp_then_heals_on_sustain_and_consume() {
     let sustain = original_card_definition_by_id(23).unwrap();
     let consume = original_card_definition_by_id(2_010_008).unwrap();
@@ -1437,248 +1331,6 @@ fn xian_mo_7110_only_upgrades_the_second_players_next_two_eligible_cards() {
     );
 }
 
-#[test]
-fn xian_mo_3005_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 3005：全树零客户端代码引用；R5b 两局九轮实战（G2-p64 R9–R15 七轮、
-    // W5-p1 R13/R15 两轮，L4–L5，4 轮带磁带，多轮因对手温敏仙魔过滤，
-    // xianmo_battle_prove 剔除重放）三元全 exact → 战斗惰性。持有 3005
-    // 的 fixture 必须正常跑完且三元与无策略完全一致。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![3005];
-    battle.players.p2.xian_mo_strategies = vec![3005];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_3013_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 3013：全树零客户端代码引用；R5a 两局十二轮实战（V2-p4 R9–R15、
-    // V4-p4 R8–R15，4 轮因对手温敏仙魔过滤，xianmo_battle_prove 剔除重放）
-    // 三元全 exact → 战斗惰性。持有 3013 的 fixture 必须正常跑完且三元
-    // 与无策略完全一致。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![3013];
-    battle.players.p2.xian_mo_strategies = vec![3013];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_7121_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 7121：全树零客户端代码引用；R4a zhang R10–R19 十轮实战（L4–L5，
-    // 2 轮带磁带，xianmo_battle_prove 剔除重放）三元全 exact → 战斗惰性。
-    // 持有 7121 的 fixture 必须正常跑完且三元与无策略完全一致。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7121];
-    battle.players.p2.xian_mo_strategies = vec![7121];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_7011_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 7011：全树零引用；R12 H1-p0-zhang R8–R14 七轮实战持/剔全 exact → 战斗惰性。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7011];
-    battle.players.p2.xian_mo_strategies = vec![7011];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_7134_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 7134：全树零引用；R12 H1-p2-zhang R9–R10 两轮实战持/剔全 exact → 战斗惰性。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7134];
-    battle.players.p2.xian_mo_strategies = vec![7134];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_7038_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 7038：全树零引用；R12 H2-p2-turkey R8–R18 十轮实战持/剔全 exact → 战斗惰性。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7038];
-    battle.players.p2.xian_mo_strategies = vec![7038];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_7062_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 7062：全树零引用；R12 H3-p0-turkey R7–R11 四轮实战持/剔全 exact → 战斗惰性。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7062];
-    battle.players.p2.xian_mo_strategies = vec![7062];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_7012_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 7012：全树零引用；R13 V1-p0-turkey R7–R13 七轮实战持/剔全 exact → 战斗惰性。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7012];
-    battle.players.p2.xian_mo_strategies = vec![7012];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
-#[test]
-fn xian_mo_7114_held_runs_with_exact_triple_and_no_battle_effect() {
-    // 7114：全树零引用；R12 H4 双局二十轮实战持/剔全 exact → 战斗惰性。
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7114];
-    battle.players.p2.xian_mo_strategies = vec![7114];
-    let with = run_replay_fixture(&battle).unwrap();
-    let plain = fixture(deck(basic_attack()), deck(basic_attack()));
-    let without = run_replay_fixture(&plain).unwrap();
-    assert_eq!(
-        (
-            with.winner_side,
-            with.actor_turn_count,
-            with.hp_delta_p1_minus_p2
-        ),
-        (
-            without.winner_side,
-            without.actor_turn_count,
-            without.hp_delta_p1_minus_p2
-        )
-    );
-    assert_eq!(with.winner_side, PlayerSide::P1);
-    assert_eq!(with.actor_turn_count, 1);
-    assert_eq!(with.hp_delta_p1_minus_p2, 3);
-}
-
 const XIAN_MO_DEAD_REF_CASES: &[StrategyCase] = &[
     StrategyCase { strategy: 30003 },
     StrategyCase { strategy: 30005 },
@@ -1728,16 +1380,4 @@ crate::data_driven_cases! {
         xian_mo_dead_refs_fail_closed_5014 => 9,
         xian_mo_dead_refs_fail_closed_7139 => 10,
     ]
-}
-
-#[test]
-fn xian_guo_bao_zong_skips_meditation() {
-    let mut state =
-        ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
-    state.p1.fate.xian_guo_bao_zong = 1;
-    let receipt = state.add_actor_negative_status(PlayerSide::P1, 367, 2);
-    assert_eq!(receipt.applied, 2);
-    assert_eq!(state.p1.status.meditation, 2);
-    assert_eq!(state.p1.status.recovery, 0);
-    assert_eq!(state.p1.fate.xian_guo_bao_zong, 1);
 }

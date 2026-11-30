@@ -515,7 +515,7 @@ fn shared_percent_roll_fixture_locks_decision_and_terminal_state() {
     let fixture = load_fixture_file(path).expect("shared percent-roll fixture loads");
     let mut state = ReplayState::test_from_fixture(&fixture);
 
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
 
     assert!(summary.matches_fixture(&fixture));
     assert_eq!(
@@ -605,7 +605,7 @@ fn replay_g326_round_13_exact_contract() {
     let path = g326_round_13_fixture_path();
     let fixture = load_fixture_file(&path).expect("g326 round 13 fixture loads");
     let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
 
     assert!(summary.matches_fixture(&fixture));
     assert_eq!(summary.winner_side, PlayerSide::P2);

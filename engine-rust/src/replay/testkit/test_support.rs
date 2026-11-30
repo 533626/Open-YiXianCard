@@ -107,8 +107,8 @@ impl ReplayState {
         configure(&mut self.p2);
     }
 
-    pub(crate) fn test_run(&mut self) -> ReplaySummary {
-        self.run()
+    pub(crate) fn test_run(&mut self, fixture: &BattleFixture) -> ReplaySummary {
+        self.run(&crate::fixture::BattleFixtureView::new(fixture))
     }
 
     pub(crate) fn test_final_hp(&self) -> (i64, i64) {

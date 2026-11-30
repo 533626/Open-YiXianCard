@@ -616,6 +616,7 @@ mod tests {
             "mirageRonghui",
             "formations",
             "thunderTune",
+            "flowerMaze",
             "dreamBeforeWater",
             "waterMomentum",
             "temporaryResources",

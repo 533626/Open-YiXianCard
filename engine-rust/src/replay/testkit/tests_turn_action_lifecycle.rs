@@ -102,7 +102,7 @@ fn rejuvenation_tune_opens_healing_cap_before_flower_maze_drain() {
     // max-HP gain must precede the larger flower-maze heal or Talent 120
     // loses three healing to the old cap.
     let fixture = minimal_fixture(
-        filler_cards(basic_attack_test_card()),
+        filler_cards(crate::original_card_definition_by_id(8_000_013).unwrap()),
         filler_cards(basic_attack_test_card()),
         FixtureExpected {
             winner_side: PlayerSide::P1,
@@ -125,7 +125,7 @@ fn rejuvenation_tune_opens_healing_cap_before_flower_maze_drain() {
     state.p2.core.max_hp = 290;
     state.p2.status.attack_reduction = 17;
 
-    state.trigger_turn_end_formations(PlayerSide::P1);
+    state.apply_turn_end_phases(PlayerSide::P1);
 
     assert_eq!((state.p1.core.hp, state.p1.core.max_hp), (285, 285));
     assert_eq!(state.p2.core.hp, 149);
@@ -1135,26 +1135,15 @@ fn turn_end_phase_table_keeps_documented_hook_order() {
     // statusDecay 产出被紧随的 fengMoPhysique 消费。
     assert!(index(TurnEndPhase::Ronghui) < index(TurnEndPhase::MirageRonghui));
     assert!(index(TurnEndPhase::MirageRonghui) < index(TurnEndPhase::Formations));
-    assert!(index(TurnEndPhase::Formations) < index(TurnEndPhase::WaterMomentum));
+    // Rejuvenation Tune remains within Formations so it opens the cap
+    // before Flower Maze as well (pa_df775d8d turn35).
+    assert!(index(TurnEndPhase::Formations) < index(TurnEndPhase::ThunderTune));
+    assert!(index(TurnEndPhase::ThunderTune) < index(TurnEndPhase::FlowerMaze));
+    assert!(index(TurnEndPhase::FlowerMaze) < index(TurnEndPhase::DreamBeforeWater));
+    assert!(index(TurnEndPhase::DreamBeforeWater) < index(TurnEndPhase::WaterMomentum));
     assert!(index(TurnEndPhase::WaterMomentum) < index(TurnEndPhase::StatusDecay));
     assert!(index(TurnEndPhase::StatusDecay) < index(TurnEndPhase::FengMoPhysique));
     assert!(index(TurnEndPhase::FengMoPhysique) < index(TurnEndPhase::LedgerReset));
-}
-
-#[test]
-fn turn_end_formation_phase_table_keeps_documented_order() {
-    use super::formations::{TurnEndFormationPhase, TURN_END_FORMATION_PHASES};
-    let index = |phase: TurnEndFormationPhase| {
-        TURN_END_FORMATION_PHASES
-            .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
-    };
-    // 回春曲先把上限撑开，再让迷魂阵的大段治疗结算（oracle：
-    // pa_df775d8d turn35）。
-    assert!(
-        index(TurnEndFormationPhase::RejuvenationTune) < index(TurnEndFormationPhase::FlowerMaze)
-    );
 }
 
 #[test]
@@ -1189,6 +1178,72 @@ fn card_effect_phase_table_keeps_documented_order() {
     assert!(index(CardEffectPhase::Body) < index(CardEffectPhase::ActionAgain));
     assert!(index(CardEffectPhase::ActionAgain) < index(CardEffectPhase::AfterCardHooks));
     assert!(index(CardEffectPhase::AfterCardHooks) < index(CardEffectPhase::CloseInvocation));
+}
+
+#[test]
+fn before_execute_phase_table_keeps_documented_hook_order() {
+    use super::flow::{BeforeExecutePhase, BEFORE_EXECUTE_PHASES};
+    let index = |phase: BeforeExecutePhase| {
+        BEFORE_EXECUTE_PHASES
+            .iter()
+            .position(|candidate| *candidate == phase)
+            .expect("phase must be present in the table")
+    };
+    assert!(
+        index(BeforeExecutePhase::XianMoBeforeStarHooks)
+            < index(BeforeExecutePhase::XianMoFirstUseBeforeStarHooks)
+    );
+    assert!(
+        index(BeforeExecutePhase::XianMoFirstUseBeforeStarHooks)
+            < index(BeforeExecutePhase::PendingNextBengQuanPhysique)
+    );
+    assert!(
+        index(BeforeExecutePhase::PendingNextBengQuanPhysique)
+            < index(BeforeExecutePhase::XingYiLian)
+    );
+    assert!(
+        index(BeforeExecutePhase::XianMoOnPlayCard)
+            < index(BeforeExecutePhase::FiveElementFormationBeforeCard)
+    );
+    assert!(
+        index(BeforeExecutePhase::XianMoOnPlayCard) < index(BeforeExecutePhase::BengMeiMindset)
+    );
+    assert!(index(BeforeExecutePhase::XingYuan) < index(BeforeExecutePhase::MuLingSanZhiYe));
+    assert!(
+        index(BeforeExecutePhase::MuLingSanZhiYe)
+            < index(BeforeExecutePhase::ClearActualDamageBeforeExecute)
+    );
+}
+
+#[test]
+fn after_card_phase_tables_keep_documented_hook_order() {
+    use super::flow::{
+        AfterCardPhase, OrdinaryAfterCardPhase, AFTER_CARD_PHASES, ORDINARY_AFTER_CARD_PHASES,
+    };
+    let after_index = |phase: AfterCardPhase| {
+        AFTER_CARD_PHASES
+            .iter()
+            .position(|candidate| *candidate == phase)
+            .expect("phase must be present in the table")
+    };
+    assert!(after_index(AfterCardPhase::EarlyCleanup) < after_index(AfterCardPhase::WanShiRuYiConversion));
+    assert!(after_index(AfterCardPhase::WanShiRuYiConversion) < after_index(AfterCardPhase::MarkAfterHooksPhase));
+    assert!(after_index(AfterCardPhase::MarkAfterHooksPhase) < after_index(AfterCardPhase::OrdinaryOnlyHooks));
+    assert!(after_index(AfterCardPhase::CommonAfterCardHooks) < after_index(AfterCardPhase::CuJuFeiXi));
+    assert!(after_index(AfterCardPhase::CuJuFeiXi) < after_index(AfterCardPhase::DreamMirageAdjacentHooks));
+    assert!(after_index(AfterCardPhase::DreamMirageAdjacentHooks) < after_index(AfterCardPhase::WoundedCardChase));
+    assert!(after_index(AfterCardPhase::WoundedCardChase) < after_index(AfterCardPhase::ClearAfterCardState));
+
+    let ordinary_index = |phase: OrdinaryAfterCardPhase| {
+        ORDINARY_AFTER_CARD_PHASES
+            .iter()
+            .position(|candidate| *candidate == phase)
+            .expect("phase must be present in the table")
+    };
+    assert!(
+        ordinary_index(OrdinaryAfterCardPhase::AfterAttackFormations)
+            < ordinary_index(OrdinaryAfterCardPhase::LingXuanBuXi)
+    );
 }
 
 fn xiaoyao_single_card_loop_fixture() -> BattleFixture {

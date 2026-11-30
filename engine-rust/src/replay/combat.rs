@@ -259,9 +259,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             // ModifyBuffValue records the clamped Negative delta in buff 691
             // (build 26965567, BattleCharacter.cs:8897-8901,9356-9359).
-            if OBSERVE {
-                self.actor_mut(actor_side).diagnostic.negative_status_lost += removed;
-            }
+            self.record_diagnostic(actor_side, |d| d.negative_status_lost += removed);
         }
         let after = self.negative_status_stack_value(actor_side, status);
         NegativeStatusMutationReceipt {

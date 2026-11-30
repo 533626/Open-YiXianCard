@@ -410,7 +410,7 @@ fn shared_random_range_fixture_locks_decision_and_terminal_state() {
     let fixture = load_fixture_file(path).expect("shared random-range fixture loads");
     let mut state = ReplayState::test_from_fixture(&fixture);
 
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
 
     assert!(summary.matches_fixture(&fixture));
     assert_eq!(

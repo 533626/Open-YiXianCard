@@ -1,9 +1,9 @@
 //! Numeric original BuffType values at detailed replay boundaries.
 //! Diagnostic counters are observed by the replay tooling only.
-use super::{Element, ReplayPlayer};
+use super::{Element, PlayerSide, ReplayDetailedSideState, ReplayPlayer, ReplayState};
 use std::collections::BTreeMap;
 
-#[derive(Default, Clone, Debug)]
+#[derive(Default, Clone, Copy, Debug)]
 pub(super) struct BuffCounters {
     pub(super) attacks_at_last_turn_end: i64,
     pub(super) momentum_agility_trigger: bool,
@@ -21,8 +21,60 @@ pub(super) struct BuffCounters {
     pub(super) chan_plus_triggered: i64,
 }
 
+pub(super) const ZERO_BUFF_COUNTERS: BuffCounters = BuffCounters {
+    attacks_at_last_turn_end: 0,
+    momentum_agility_trigger: false,
+    attacks_received: 0,
+    agility_gained: 0,
+    momentum_lost: 0,
+    negative_status_lost: 0,
+    hexagram_gained: 0,
+    peak_hp: 0,
+    defense_decay: 0,
+    own_turn: false,
+    spirit_control_tune: 0,
+    star_forge_attack_bonus: 0,
+    chan_plus: 0,
+    chan_plus_triggered: 0,
+};
+
+impl<const OBSERVE: bool> ReplayState<OBSERVE> {
+    #[inline(always)]
+    pub(super) fn record_diagnostic(
+        &mut self,
+        side: PlayerSide,
+        f: impl FnOnce(&mut BuffCounters),
+    ) {
+        if OBSERVE {
+            let pair = self
+                .observation
+                .diagnostic_buffs
+                .get_or_insert_with(Default::default);
+            let index = match side {
+                PlayerSide::P1 => 0,
+                PlayerSide::P2 => 1,
+            };
+            f(&mut pair[index]);
+        }
+    }
+
+    pub(super) fn detailed_side_state(&self, side: PlayerSide) -> ReplayDetailedSideState {
+        let index = match side {
+            PlayerSide::P1 => 0,
+            PlayerSide::P2 => 1,
+        };
+        let diagnostic = self
+            .observation
+            .diagnostic_buffs
+            .as_deref()
+            .map_or(&ZERO_BUFF_COUNTERS, |pair| &pair[index]);
+        self.actor(side).detailed_side_state_with(diagnostic)
+    }
+}
+
 impl ReplayPlayer {
-    pub(super) fn machine_buffs(&self) -> BTreeMap<i64, i64> {
+    #[inline(always)]
+    fn machine_buff_entries(&self, diagnostic: &BuffCounters) -> [(i64, i64); 308] {
         let star_mask = self
             .astrology
             .star_slots
@@ -36,7 +88,7 @@ impl ReplayPlayer {
             Some(Element::Earth) => 241,
             None => 0,
         };
-        BTreeMap::from([
+        [
             (200, self.sword.cloud_sword_soft_heart),  // YunJianRouXin
             (201, self.fate.spirit_gathering_mindset), // JuLingXinFa
             (205, self.fate.plum_blossom_twice),       // MeiKaiErDu
@@ -98,11 +150,11 @@ impl ReplayPlayer {
             (321, self.status.cannot_act),  // WuFaXingDong
             (
                 323,
-                self.turn.attack_segments_performed - self.diagnostic.attacks_at_last_turn_end,
+                self.turn.attack_segments_performed - diagnostic.attacks_at_last_turn_end,
             ),
             (324, self.turn.lost_defense_count),
             (325, self.core.lost_max_hp_count),
-            (326, self.diagnostic.attacks_received),
+            (326, diagnostic.attacks_received),
             (327, self.elements.next_card_activate_element), // XiaZhangPaiJiHuoWuXing
             (328, self.elements.metal_cauldron_drop),        // JuDingLuo
             (329, self.sword.frenzy_sword_double_effect),    // ShuangLong
@@ -161,7 +213,7 @@ impl ReplayPlayer {
             (417, self.mirage_ronghui.first_hp_loss_reward), // MingYeMiZongBu
             (419, self.mirage_ronghui.first_hp_loss_reward_triggered), // MingYeMiZongBuShengXiao
             (420, self.mirage_ronghui.crash_fist_star_seize), // BengQuanDuoXing
-            (422, self.diagnostic.star_forge_attack_bonus), // XingChengDuanGuJue
+            (422, diagnostic.star_forge_attack_bonus), // XingChengDuanGuJue
             (423, self.mirage_ronghui.counter_element_defense), // HunYuanNiKeZhenJiaFang
             (426, self.mirage_ronghui.last_turn_start_hp),
             (427, self.mirage_ronghui.this_turn_start_hp),
@@ -174,7 +226,7 @@ impl ReplayPlayer {
             (440, self.status.yin_fu),                 // YinFuYuJian
             (441, self.status.back_solitude),          // BeiGu
             (442, self.status.strike_void),            // JiXu
-            (445, self.diagnostic.spirit_control_tune), // YuLingQu
+            (445, diagnostic.spirit_control_tune), // YuLingQu
             (446, self.sword.cloud_sword_heaven_cycle), // YunJianZhouTian
             (447, self.ronghui.earth_fiend_defense),   // TianJiDiSha
             (448, self.ronghui.spirit_sparrow_behind), // LingQueZaiHou
@@ -200,7 +252,7 @@ impl ReplayPlayer {
             (490, self.mirage_ronghui.mirage_anima_attack_cards), // QiChenDanTianPlus
             (492, self.sword.all_purpose_sword),       // WanNengJian
             (493, self.turn.attack_segments_performed),
-            (494, self.diagnostic.chan_plus), // ChanPlus
+            (494, diagnostic.chan_plus), // ChanPlus
             (495, self.dream_mirage.turn_hp_gained),
             (496, self.fate.five_elements_gathering_triggered), // WuXingJuLingYiChuFa
             (
@@ -208,10 +260,10 @@ impl ReplayPlayer {
                 self.mirage_ronghui.mirage_internal_injury_amplifier_turns,
             ), // LuoHuaYouYiPlus
             (521, self.astrology.anima_to_star_power),          // LingQiGaiWeiXingLi
-            (522, self.diagnostic.hexagram_gained),
+            (522, diagnostic.hexagram_gained),
             (
                 523,
-                self.turn.next_attack_bonus - self.diagnostic.star_forge_attack_bonus,
+                self.turn.next_attack_bonus - diagnostic.star_forge_attack_bonus,
             ), // XiaCiGongJiDuoGong
             (543, self.fate.next_anima_gain_bonus), // XiaCiJiaLingQiDuoJia
             (544, self.fate.next_damage_internal_injury), // XiaCiGongJiShiJiaNeiShang
@@ -224,11 +276,11 @@ impl ReplayPlayer {
             (574, self.fate.ke_yin_jing_lei),            // KeYinJingLei
             (578, self.turn.blood_shadow),               // KeYinXueYing
             (580, self.sword.sword_formation_count),
-            (586, self.diagnostic.chan_plus_triggered), // ChanPlusChuFa
+            (586, diagnostic.chan_plus_triggered), // ChanPlusChuFa
             (590, self.mirage_ronghui.internal_injury_extra_triggers), // NeiShangDuoChuFa
             (591, self.mirage_ronghui.ordinary_sword_action_again_cards), // HuanQinZhuoJianZaiCiXingDong
             (595, self.fate.mirage_vitality_bloom_heal),                  // HuanShengJiZhanFang
-            (610, i64::from(self.diagnostic.momentum_agility_trigger)),
+            (610, i64::from(diagnostic.momentum_agility_trigger)),
             (612, self.chance.cannot_revive), // JinZhiFuHuo
             (628, self.dream_mirage.anima_gain_defense), // JiaLingQiShiJiaFang
             (629, self.dream_mirage.defense_ledger),
@@ -253,8 +305,8 @@ impl ReplayPlayer {
             (653, self.dream_mirage.five_elements_marrow), // MengTianSuiDiJingJie
             (654, self.dream_mirage.dream_mystic_footwork_blocked), // MengLingXuanBuChuFa
             (655, self.dream_mirage.dream_mystic_footwork_triggered), // MengLingXuanChuFaCiShu
-            (660, self.diagnostic.peak_hp),
-            (661, self.diagnostic.momentum_lost),
+            (660, diagnostic.peak_hp),
+            (661, diagnostic.momentum_lost),
             (663, self.dream_mirage.consume_next_card), // ShiYongXiaZhangPaiHouXiaoHao
             (664, self.dream_mirage.withered_tree_used_count), // MengKuMuJiShu
             (668, self.elements.attack_life_drain),     // GongJiXiQuShengMing
@@ -280,16 +332,16 @@ impl ReplayPlayer {
             (686, self.dream_mirage.dream_star_board_triggered), // MengXingLuoHuaShenChuFaCiShu
             (
                 687,
-                self.dream_mirage.next_beng_quan_additional_attack - self.diagnostic.chan_plus,
+                self.dream_mirage.next_beng_quan_additional_attack - diagnostic.chan_plus,
             ), // XiaZhangBengQuanZhuiJiaGongJi
             (
                 688,
                 self.dream_mirage.next_beng_quan_additional_attack_triggered
-                    - self.diagnostic.chan_plus_triggered,
+                    - diagnostic.chan_plus_triggered,
             ), // XiaZhangBengQuanZhuiJiaGongJiYiChuFa
             (689, self.dream_mirage.sword_energy_on_sword),    // MengWanFa
             (690, self.dream_mirage.dream_fire_formation),     // MengHuoZhen
-            (691, self.diagnostic.negative_status_lost),       // JiLuSHiQuFuMian
+            (691, diagnostic.negative_status_lost),       // JiLuSHiQuFuMian
             (692, self.dream_mirage.sword_intent_gain_defense), // JiaJianYiJiaFang
             (695, self.fate.mirror_shadow), // JingZhongXuanYing
             (696, self.fate.roaming_dragon_triggered), // WanRuoYouLongShengXiao
@@ -316,7 +368,7 @@ impl ReplayPlayer {
             (724, self.turn.wind_spirit_body_forge_count), // FengLingDuanQuJiShu
             (
                 727,
-                self.turn.spirit_control_anima_gain_defense - self.diagnostic.spirit_control_tune,
+                self.turn.spirit_control_anima_gain_defense - diagnostic.spirit_control_tune,
             ), // YuLingXinFaJiaLingQiShiJiaFang
             (728, self.turn.spirit_control_anima_loss_defense), // YuLingXinFaHaoLingQiShiJiaFang
             (730, self.formations.soul_injury_curse_formation), // ShangHunZhouZhenShiJiaNeiShangCiShu
@@ -355,7 +407,6 @@ impl ReplayPlayer {
             (771, self.fate.tian_yan_feng_ling_duan_qu), // TianYanFengLingDuanQu
             (772, self.fate.qi_xing_jie_ming),  // QiXingJieMing
             (773, self.astrology.zi_mang_xing_bao), // ZiMangXingBao
-            (778, self.fate.xing_yi_lian),      // XingYiLian
             (780, self.beng.beng_quan_fei_zhou), // BengQuanFeiZhou
             (781, self.fate.normal_attack_copy_previous), // PuGongFuZhiShangYiZhangPai
             (
@@ -371,12 +422,133 @@ impl ReplayPlayer {
             (793, self.fate.xian_mo_5011_pending_pu_gong),            // XiaCiPuGongXiaoHao
             (794, self.fate.xian_mo_13006_triggered),                 // ZhuiJiKeWenYiChuFa
             (795, self.turn.own_turn_count),
-            (806, self.diagnostic.defense_decay),
-            (810, self.diagnostic.agility_gained),
-            (9997, i64::from(self.diagnostic.own_turn)),
+            (806, diagnostic.defense_decay),
+            (810, diagnostic.agility_gained),
+            (9997, i64::from(diagnostic.own_turn)),
             (9900002, self.mirage_ronghui.temporary_copy_depth), // KunLunJingTimes
             (9900003, self.ronghui.dong_huang_copy_guard), // DongHuangZhongTimes
             (9900007, self.ronghui.five_elements_dream_copy_guard), // WuXingWangYouMengCiShu
-        ])
+        ]
+    }
+
+    pub(super) fn machine_buffs_with(&self, diagnostic: &BuffCounters) -> BTreeMap<i64, i64> {
+        BTreeMap::from(self.machine_buff_entries(diagnostic))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::FixtureExpected;
+    use crate::replay::tests::{basic_attack_test_card, filler_cards, minimal_fixture};
+    use std::collections::HashSet;
+
+    fn machine_buff_ids() -> Vec<i64> {
+        let fixture = minimal_fixture(
+            filler_cards(basic_attack_test_card()),
+            filler_cards(basic_attack_test_card()),
+            FixtureExpected {
+                winner_side: PlayerSide::P1,
+                actor_turn_count: 1,
+                hp_delta_p1_minus_p2: 0,
+                final_hp: None,
+                final_life: None,
+                life_damage: None,
+            },
+        );
+        let state = ReplayState::test_from_fixture(&fixture);
+        let entries = state
+            .actor(PlayerSide::P1)
+            .machine_buff_entries(&ZERO_BUFF_COUNTERS);
+
+        entries.into_iter().map(|(buff_id, _)| buff_id).collect()
+    }
+
+    #[test]
+    fn machine_buff_ids_are_unique() {
+        let mut seen_ids = HashSet::new();
+        for buff_id in machine_buff_ids() {
+            assert!(
+                seen_ids.insert(buff_id),
+                "duplicate machine_buffs entry for BuffType ID {buff_id}"
+            );
+        }
+    }
+
+    #[cfg(feature = "private-fixtures")]
+    #[test]
+    fn machine_buff_ids_match_archive_without_key_map_overlap() {
+        use serde_json::Value;
+
+        /// Real original BuffType IDs introduced after the `steamBuild 25796222`
+        /// `buff-category-archive.json` snapshot (verified present in
+        /// `research/original-game/extracted/current/BuffConfig.json`).
+        const POST_ARCHIVE_ORIGINAL_BUFF_IDS: [i64; 6] = [792, 793, 794, 795, 806, 810];
+
+        let seen_ids: HashSet<_> = machine_buff_ids().into_iter().collect();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .expect("engine-rust has repo root parent");
+        let key_map: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("battle-evaluator/generated/buff-id-rust-key-map.json"))
+                .expect("read buff-id-rust-key-map.json"),
+        )
+        .expect("parse buff-id-rust-key-map.json");
+        let mapped_ids: HashSet<i64> = key_map["entries"]
+            .as_array()
+            .expect("buff-id-rust-key-map.entries array")
+            .iter()
+            .map(|entry| entry["buffTypeId"].as_i64().expect("entry.buffTypeId"))
+            .collect();
+        let overlaps: Vec<i64> = seen_ids
+            .iter()
+            .copied()
+            .filter(|id| mapped_ids.contains(id))
+            .collect();
+        assert!(
+            overlaps.is_empty(),
+            "machine_buffs overlaps buff-id-rust-key-map.json IDs: {overlaps:?}"
+        );
+
+        let archive: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("battle-evaluator/generated/buff-category-archive.json"))
+                .expect("read buff-category-archive.json"),
+        )
+        .expect("parse buff-category-archive.json");
+        let archive_ids: HashSet<i64> = archive["buffs"]
+            .as_object()
+            .expect("buff-category-archive.buffs object")
+            .values()
+            .map(|entry| entry["id"].as_i64().expect("archive entry id"))
+            .collect();
+
+        let current_buff_config: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("research/original-game/extracted/current/BuffConfig.json"))
+                .expect("read extracted/current/BuffConfig.json"),
+        )
+        .expect("parse extracted/current/BuffConfig.json");
+        let current_config_ids: HashSet<i64> = current_buff_config["records"]
+            .as_array()
+            .expect("BuffConfig.records array")
+            .iter()
+            .filter_map(|record| record.get("type")?.get("value")?.as_i64())
+            .collect();
+
+        let allowlist: HashSet<i64> = POST_ARCHIVE_ORIGINAL_BUFF_IDS.into_iter().collect();
+        for &buff_id in &seen_ids {
+            if archive_ids.contains(&buff_id) {
+                continue;
+            }
+            assert!(
+                allowlist.contains(&buff_id) && current_config_ids.contains(&buff_id),
+                "machine_buffs ID {buff_id} missing from buff-category-archive.json and not an allowlisted current BuffConfig.json ID"
+            );
+        }
+        for &allowed_id in &POST_ARCHIVE_ORIGINAL_BUFF_IDS {
+            assert!(
+                seen_ids.contains(&allowed_id),
+                "stale POST_ARCHIVE_ORIGINAL_BUFF_IDS allowlist entry {allowed_id}"
+            );
+        }
     }
 }

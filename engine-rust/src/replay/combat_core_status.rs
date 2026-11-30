@@ -240,9 +240,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && self.actor(actor_side).astrology.star_power == 0;
         let before = self.actor(actor_side).astrology.hexagram;
         self.actor_mut(actor_side).astrology.hexagram += amount;
-        if OBSERVE {
-            self.actor_mut(actor_side).diagnostic.hexagram_gained += amount;
-        }
+        self.record_diagnostic(actor_side, |d| d.hexagram_gained += amount);
         let after = self.actor(actor_side).astrology.hexagram;
         self.record_mutation_receipt(
             actor_side,

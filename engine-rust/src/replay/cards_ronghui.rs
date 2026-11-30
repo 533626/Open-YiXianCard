@@ -126,10 +126,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             185 => {
+                let delta = param0(card);
                 self.actor_mut(actor_side)
                     .turn
-                    .spirit_control_anima_gain_defense += param0(card);
-                self.actor_mut(actor_side).diagnostic.spirit_control_tune += param0(card);
+                    .spirit_control_anima_gain_defense += delta;
+                self.record_diagnostic(actor_side, |d| d.spirit_control_tune += delta);
                 self.actor_mut(actor_side).music.music_cards_played += 1;
                 Some(false)
             }

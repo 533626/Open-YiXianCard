@@ -2,8 +2,12 @@ use super::{ReplayPlayer, ReplayState, ReplaySummary, ReviveKind, ReviveReceipt}
 use crate::model::PlayerSide;
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    pub(super) fn summary(&self, winner_side: PlayerSide) -> ReplaySummary {
-        let settled = self.settle_battle_life(winner_side);
+    pub(super) fn summary(
+        &self,
+        winner_side: PlayerSide,
+        fixture: &crate::fixture::BattleFixtureView<'_>,
+    ) -> ReplaySummary {
+        let settled = self.settle_battle_life(winner_side, fixture);
         ReplaySummary {
             winner_side,
             actor_turn_count: self.actor_turn,
@@ -52,9 +56,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     fn settle_battle_life(
         &self,
         winner_side: PlayerSide,
+        fixture: &crate::fixture::BattleFixtureView<'_>,
     ) -> Option<super::life_settle::LifeSettleOutcome> {
         let side_inputs = |index: usize| {
-            let ctx = &self.life_settle_sides[index];
+            let ctx = if index == 0 {
+                &fixture.players.p1
+            } else {
+                &fixture.players.p2
+            };
             let actor = if index == 0 { &self.p1 } else { &self.p2 };
             super::life_settle::LifeSettleSideInputs {
                 talents: &ctx.talents,
@@ -63,7 +72,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 xian_mo_strategies: &ctx.xian_mo_strategies,
                 permanent_buff_temp_datas: &ctx.permanent_buff_temp_datas,
                 is_mirror: ctx.is_mirror,
-                pre_battle_life: ctx.pre_battle_life,
+                pre_battle_life: ctx.last_round_life,
                 talent_resonance_id: ctx.talent_resonance_id,
                 resonance_talent_flags: &ctx.resonance_talent_flags,
                 battle_end_temp_life: actor.core.temp_life,
@@ -73,7 +82,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         };
         super::life_settle::settle_battle_life(&super::life_settle::LifeSettleInputs {
             round: self.battle_round,
-            game_mode: self.life_settle_game_mode,
+            game_mode: fixture.source.as_ref().and_then(|s| s.game_mode),
             winner_side,
             p1: side_inputs(0),
             p2: side_inputs(1),

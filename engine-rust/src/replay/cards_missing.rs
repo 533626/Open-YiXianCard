@@ -431,7 +431,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.add_actor_negative_status(target_side, 105, param0(card));
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 let attack = card.attack.unwrap_or(0).max(0);
-                self.actor_mut(actor_side).diagnostic.chan_plus += attack;
+                self.record_diagnostic(actor_side, |d| d.chan_plus += attack);
                 self.modify_dream_mirage_value(
                     actor_side,
                     DreamMirageValue::NextBengQuanAdditionalAttack,

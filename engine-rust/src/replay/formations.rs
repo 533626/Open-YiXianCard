@@ -15,16 +15,14 @@ pub(super) enum TurnEndFormationPhase {
     RejuvenationTune,
     MirageVitalityBloom,
     Immovable,
-    FlowerMaze,
 }
 
-pub(super) const TURN_END_FORMATION_PHASES: [TurnEndFormationPhase; 6] = [
+pub(super) const TURN_END_FORMATION_PHASES: [TurnEndFormationPhase; 5] = [
     TurnEndFormationPhase::Thunder,
     TurnEndFormationPhase::Turtle,
     TurnEndFormationPhase::RejuvenationTune,
     TurnEndFormationPhase::MirageVitalityBloom,
     TurnEndFormationPhase::Immovable,
-    TurnEndFormationPhase::FlowerMaze,
 ];
 
 /// Base ids handled by `apply_formation_card_effect` (kept in sync with
@@ -420,7 +418,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn trigger_turn_end_formations(&mut self, actor_side: PlayerSide) {
-        static_phases! { phase in TURN_END_FORMATION_PHASES [0, 1, 2, 3, 4, 5] {
+        static_phases! { phase in TURN_END_FORMATION_PHASES [0, 1, 2, 3, 4] {
             match phase {
                 TurnEndFormationPhase::Thunder => {
                     if self.actor(actor_side).formations.thunder_formation > 0 {
@@ -448,19 +446,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     if rejuvenation_tune > 0 {
                         self.modify_actor_max_hp(actor_side, rejuvenation_tune);
                         self.modify_actor_hp(actor_side, rejuvenation_tune, false, false);
-                    }
-                }
-                TurnEndFormationPhase::FlowerMaze => {
-                    if self.actor(actor_side).formations.flower_maze_formation > 0 {
-                        let target_side = opponent_side(actor_side);
-                        self.add_actor_negative_status(target_side, 103, 1);
-                        let drain = self.actor(target_side).status.attack_reduction;
-                        self.actor_mut(actor_side).formations.flower_maze_drain = drain;
-                        if drain > 0 {
-                            self.modify_actor_hp(target_side, -drain, false, false);
-                            self.modify_actor_hp(actor_side, drain, false, false);
-                        }
-                        self.actor_mut(actor_side).formations.flower_maze_formation -= 1;
                     }
                 }
                 TurnEndFormationPhase::Immovable => {
@@ -499,6 +484,20 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
         } }
+    }
+
+    pub(super) fn apply_flower_maze_turn_end(&mut self, actor_side: PlayerSide) {
+        if self.actor(actor_side).formations.flower_maze_formation > 0 {
+            let target_side = opponent_side(actor_side);
+            self.add_actor_negative_status(target_side, 103, 1);
+            self.actor_mut(actor_side).formations.flower_maze_formation -= 1;
+            let drain = self.actor(target_side).status.attack_reduction;
+            self.actor_mut(actor_side).formations.flower_maze_drain = drain;
+            if drain > 0 {
+                self.modify_actor_hp(target_side, -drain, false, false);
+                self.modify_actor_hp(actor_side, drain, false, false);
+            }
+        }
     }
 
     pub(super) fn apply_eight_gates_action_again_damage(&mut self, actor_side: PlayerSide) {

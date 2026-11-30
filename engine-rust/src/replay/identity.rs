@@ -46,6 +46,21 @@ impl std::fmt::Debug for RuntimeIdentity {
 mod tests {
     use super::*;
 
+    #[test]
+    fn high_id_filter_keeps_exact_membership_after_collisions_and_clear() {
+        let mut ids = super::super::RuntimeIds::from(vec![-1, 63, 511, 512, 7_001]);
+        for id in [-1, 63, 511, 512, 7_001] {
+            assert!(ids.contains(&id));
+        }
+        for id in [575, 576, 7_065, i64::MAX] {
+            assert!(!ids.contains(&id));
+        }
+        ids.clear();
+        ids.push(7_065);
+        assert!(ids.contains(&7_065));
+        assert!(!ids.contains(&7_001));
+    }
+
     fn check(identity: &RuntimeIdentity) {
         assert_eq!(
             identity.mechanisms(),

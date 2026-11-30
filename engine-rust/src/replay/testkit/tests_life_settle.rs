@@ -58,7 +58,7 @@ fn full_battle_quad_is_internally_consistent() {
     let mut fixture = super::test_support::default_fixture(p1, p2);
     fixture.source = Some(quad_source(12, 2));
     let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
     let final_life = summary.final_life.clone().expect("quad computable");
     let dealt = summary.life_damage.expect("quad computable");
     assert!(summary.life_detail.is_some());
@@ -140,7 +140,7 @@ fn battle_end_intents_report_plays_and_pet_counters() {
         64,
     );
     let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
     assert!(
         state.evaluation_error.is_none(),
         "{:?}",
@@ -188,7 +188,7 @@ fn mei_kai_er_du_marks_next_settle_card_doubled() {
         64,
     );
     let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
     assert!(
         state.evaluation_error.is_none(),
         "{:?}",
@@ -210,7 +210,7 @@ fn mei_kai_er_du_marks_next_settle_card_doubled() {
 fn quad_absent_without_inputs_and_triple_still_matches() {
     let mut fixture: BattleFixture = super::test_support::default_fixture(player(), player());
     let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
     assert_eq!(summary.final_life, None);
     assert_eq!(summary.life_damage, None);
     assert_eq!(summary.life_detail, None);
@@ -253,7 +253,7 @@ fn matches_fixture_enforces_quad_when_expected() {
     let mut fixture = super::test_support::default_fixture(p1, p2);
     fixture.source = Some(quad_source(12, 2));
     let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run();
+    let summary = state.test_run(&fixture);
     fixture.expected.winner_side = summary.winner_side;
     fixture.expected.actor_turn_count = summary.actor_turn_count;
     fixture.expected.hp_delta_p1_minus_p2 = summary.hp_delta_p1_minus_p2;

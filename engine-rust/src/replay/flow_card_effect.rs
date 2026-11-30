@@ -1,4 +1,8 @@
 use super::card_effect_catalog::{resolve_card_effect, CardEffectResolution};
+use super::flow::{
+    AfterCardPhase, BeforeExecutePhase, OrdinaryAfterCardPhase, AFTER_CARD_PHASES,
+    BEFORE_EXECUTE_PHASES, ORDINARY_AFTER_CARD_PHASES,
+};
 #[cfg(test)]
 use super::effect_invocation::EffectInvocationKind;
 use super::effect_invocation::{EffectInvocationPhase, TemporaryInvocationSpec};
@@ -108,168 +112,201 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
         #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
         let _timer = crate::performance::Timer::new(3);
-        // OnBeforeExecuted first opens temporary sword-identity windows, then
-        // runs its private adjacent-card helper. The counter-element branch
-        // occurs later in that same method, after the shared selected hooks.
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::SWORD_SECT)
-        {
-            self.start_dream_mirage_selected_card(actor_side);
-        }
-        if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
-            self.apply_dream_mirage_before_card_hooks(actor_side, card, slot);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FATE_STRATEGY)
-        {
-            self.apply_qi_xing_lian_zhu(actor_side, card, slot);
-        }
-        // 7022 七星伤魂先于 13017（XianMo OnPlayCard :1304 先于 :1386），且二者
-        // 皆先于星弈连（CardActionBase :3300 先于 :3676）。13017 数负面须包含
-        // 7022 的 +2（55900b/round-15 首张 11 grid7 首用：p2 内伤 3→5→6，
-        // 防+6；旧顺序先数后加得防+4）。7022 无首用/临时限制，每次用 7 号槽皆触发。
-        if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
-            self.apply_xian_mo_2015_before_star_hooks(actor_side, card);
-            self.apply_xian_mo_7022_before_star_hooks(actor_side, slot);
-        }
-        // 伏魔 13017 数负面前于星弈连转内伤（CardActionBase
-        // .OnBeforeExecuted :3300 先于 :3676），与 OnPlayCard 其余
-        // 附魔的相对顺序见 apply_verified_xian_mo_on_play_card；
-        // 与 7022 的相对顺序见上（7022 先于 13017）。
-        // 7057（卦牌首用虚弱）与 13017 同在 OnPlayCard 内，执行序
-        // 7057 先于 13017（见 apply_xian_mo_7057_before_13017），故
-        // 此处先调 7057 再调 13017，二者皆先于星弈连。
-        // 13014 同在 IL_119a 段，序在 13017 之前；OnPlayCard 整体先于
-        // 707 体魄（:3300 < :3365 < :3676），故 13014 紧随 7057、
-        // 707 消费紧随 OnPlayCard 早调段、星弈连之前。
-        if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO)
-            && !is_temporary
-            && self
-                .actor(actor_side)
-                .deck
-                .slots
-                .get(slot)
-                .is_some_and(|s| !s.used)
-        {
-            self.apply_xian_mo_7057_before_13017(actor_side, card);
-            self.apply_fumo_13014_before_star_hooks(actor_side, slot);
-            self.apply_fumo_13017_before_star_hooks(actor_side, slot);
-        }
-        // 707 下张崩拳加体魄：OnPlayCard 之后、星弈连之前（:3365）。
-        // 保持原 MIRAGE 门控（标记只由梦•锻拳设置）。
-        if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
-            self.consume_pending_next_beng_quan_physique(actor_side);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::ASTROLOGY)
-            || self.actor(actor_side).fate.xing_yi_lian > 0
-        {
-            self.apply_xing_yi_lian(actor_side, card, slot);
-        }
-        self.apply_selected_card_hooks_after_start(actor_side, card, slot, is_temporary);
-        // FateStrategy 380 御云结阵 is an OnPlayCard hook: a sword-formation
-        // card first adds one 云海 marker.  The shared post-body cloud-chain
-        // path then consumes that marker and applies its +2 defense bonus.
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FATE_STRATEGY)
-            && (self
-                .actor(actor_side)
-                .identity
-                .fate_strategies
-                .contains(&380))
-            && is_sword_formation_card(self.actor(actor_side), card)
-        {
-            self.actor_mut(actor_side).sword.cloud_sea += 1;
-        }
-        if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
-            self.apply_verified_xian_mo_on_play_card(actor_side, card, slot, is_temporary);
-        }
-        // CardActionBase.OnBeforeExecuted IL_0a66: five-element formations
-        // follow XianMo.OnPlayCard (IL_0174). See
-        // apply_five_element_formation_before_card for the HuTi oracle.
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::ELEMENT_FLOW)
-        {
-            self.apply_five_element_formation_before_card(actor_side, card);
-        }
-        // OnBeforeExecuted :3319 cloud-sword hooks follow XianMo.OnPlayCard.
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::SWORD_SECT)
-            && is_cloud_sword(self.actor(actor_side), card)
-        {
-            let healing = self.actor(actor_side).sword.cloud_sword_soft_heart;
-            if healing > 0 {
-                self.modify_actor_hp(actor_side, healing, false, false);
+        static_phases! { phase in BEFORE_EXECUTE_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] {
+            match phase {
+                BeforeExecutePhase::DreamMirageSelectedCard => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::SWORD_SECT)
+                    {
+                        self.start_dream_mirage_selected_card(actor_side);
+                    }
+                }
+                BeforeExecutePhase::DreamMirageBeforeCard => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
+                        self.apply_dream_mirage_before_card_hooks(actor_side, card, slot);
+                    }
+                }
+                BeforeExecutePhase::QiXingLianZhu => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FATE_STRATEGY)
+                    {
+                        self.apply_qi_xing_lian_zhu(actor_side, card, slot);
+                    }
+                }
+                BeforeExecutePhase::XianMoBeforeStarHooks => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
+                        self.apply_xian_mo_normal_attack_before_enchantments(
+                            actor_side,
+                            card,
+                            slot,
+                            is_temporary,
+                        );
+                        self.apply_xian_mo_2015_before_star_hooks(actor_side, card);
+                        self.apply_xian_mo_7022_before_star_hooks(actor_side, slot);
+                    }
+                }
+                BeforeExecutePhase::XianMoFirstUseBeforeStarHooks => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO)
+                        && !is_temporary
+                        && self
+                            .actor(actor_side)
+                            .deck
+                            .slots
+                            .get(slot)
+                            .is_some_and(|s| !s.used)
+                    {
+                        self.apply_xian_mo_7057_before_13017(actor_side, card);
+                        self.apply_fumo_13014_before_star_hooks(actor_side, slot);
+                        self.apply_fumo_13017_before_star_hooks(actor_side, slot);
+                    }
+                }
+                BeforeExecutePhase::PendingNextBengQuanPhysique => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
+                        self.consume_pending_next_beng_quan_physique(actor_side);
+                    }
+                }
+                BeforeExecutePhase::XingYiLian => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::ASTROLOGY)
+                        || self.actor(actor_side).fate.xing_yi_lian > 0
+                    {
+                        self.apply_xing_yi_lian(actor_side, card, slot);
+                    }
+                }
+                BeforeExecutePhase::SelectedCardHooksAfterStart => {
+                    self.apply_selected_card_hooks_after_start(
+                        actor_side,
+                        card,
+                        slot,
+                        is_temporary,
+                    );
+                }
+                BeforeExecutePhase::FateStrategy380CloudSea => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FATE_STRATEGY)
+                        && self
+                            .actor(actor_side)
+                            .identity
+                            .fate_strategies
+                            .contains(&380)
+                        && is_sword_formation_card(self.actor(actor_side), card)
+                    {
+                        self.actor_mut(actor_side).sword.cloud_sea += 1;
+                    }
+                }
+                BeforeExecutePhase::XianMoOnPlayCard => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
+                        self.apply_verified_xian_mo_on_play_card(
+                            actor_side,
+                            card,
+                            slot,
+                            is_temporary,
+                        );
+                    }
+                }
+                BeforeExecutePhase::FiveElementFormationBeforeCard => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::ELEMENT_FLOW)
+                    {
+                        self.apply_five_element_formation_before_card(actor_side, card);
+                    }
+                }
+                BeforeExecutePhase::CloudSwordSoftHeartAndHeart => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::SWORD_SECT)
+                        && is_cloud_sword(self.actor(actor_side), card)
+                    {
+                        let healing = self.actor(actor_side).sword.cloud_sword_soft_heart;
+                        if healing > 0 {
+                            self.modify_actor_hp(actor_side, healing, false, false);
+                        }
+                        if self.actor(actor_side).identity.talents.contains(&15) {
+                            self.gain_anima(actor_side, 1);
+                        }
+                        if self.actor(actor_side).sword.cloud_sword_heart > 0 {
+                            self.actor_mut(actor_side).sword.cloud_sword_heart -= 1;
+                            self.modify_extra_actions(actor_side, 1);
+                        }
+                    }
+                }
+                BeforeExecutePhase::BengMeiMindset => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::BENG_QUAN)
+                        && !is_temporary
+                        && card.hp_cost.unwrap_or(0) > 0
+                    {
+                        let momentum = self.actor(actor_side).beng.beng_mei_mindset;
+                        if momentum > 0 {
+                            self.modify_momentum(actor_side, momentum);
+                        }
+                    }
+                }
+                BeforeExecutePhase::MulingHealingFormation => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::ELEMENT_FLOW)
+                    {
+                        self.apply_muling_healing_formation_on_play_card(actor_side, card);
+                    }
+                }
+                BeforeExecutePhase::TianSuiNiKeJue => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::RONGHUI) {
+                        self.apply_tian_sui_ni_ke_jue_before_card(actor_side, card);
+                    }
+                }
+                BeforeExecutePhase::SelectedCardTalentLoop => {
+                    self.apply_selected_card_talent_loop_hooks(
+                        actor_side,
+                        card,
+                        slot,
+                        is_temporary,
+                    );
+                }
+                BeforeExecutePhase::NextCardActionAgainConversion => {
+                    self.apply_next_card_action_again_conversion(actor_side);
+                }
+                BeforeExecutePhase::CounterElementBeforeCard => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI)
+                    {
+                        self.apply_counter_element_before_card(actor_side, card, slot);
+                    }
+                }
+                BeforeExecutePhase::XingYuan => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FATE_STRATEGY)
+                    {
+                        self.apply_xing_yuan_before_card_hook(actor_side, slot);
+                    }
+                }
+                BeforeExecutePhase::MuLingSanZhiYe => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::ELEMENT_FLOW)
+                        && self.actor(actor_side).elements.wood_scattered_branches > 0
+                    {
+                        // CardActionBase.OnBeforeExecuted MuLingSanZhiYe (BuffType 777):
+                        // reads base Card_7000112.otherParams[1] (1), not played rarity.
+                        let amount = 1 + self.actor(actor_side).core.attack_bonus;
+                        self.modify_actor_hp(opponent_side(actor_side), -amount, false, false);
+                        self.modify_actor_hp(actor_side, amount, false, false);
+                        self.actor_mut(actor_side).elements.wood_scattered_branches -= 1;
+                    }
+                }
+                BeforeExecutePhase::ClearActualDamageBeforeExecute => {
+                    self.clear_actual_damage_before_execute(actor_side);
+                }
             }
-            if self.actor(actor_side).identity.talents.contains(&15) {
-                self.gain_anima(actor_side, 1);
-            }
-            if self.actor(actor_side).sword.cloud_sword_heart > 0 {
-                self.actor_mut(actor_side).sword.cloud_sword_heart -= 1;
-                self.modify_extra_actions(actor_side, 1);
-            }
-        }
-        // OnBeforeExecuted: XianMo.OnPlayCard (:3300) precedes 崩灭心法 (:3369).
-        // Damage from the former can consume defense-loss hooks before QiShi overflows.
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::BENG_QUAN)
-            && !is_temporary
-            && card.hp_cost.unwrap_or(0) > 0
-        {
-            let momentum = self.actor(actor_side).beng.beng_mei_mindset;
-            if momentum > 0 {
-                self.modify_momentum(actor_side, momentum);
-            }
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::ELEMENT_FLOW)
-        {
-            self.apply_muling_healing_formation_on_play_card(actor_side, card);
-        }
-        if self.active_mechanisms.has(super::ActiveMechanisms::RONGHUI) {
-            self.apply_tian_sui_ni_ke_jue_before_card(actor_side, card);
-        }
-        self.apply_selected_card_talent_loop_hooks(actor_side, card, slot, is_temporary);
-        self.apply_next_card_action_again_conversion(actor_side);
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI)
-        {
-            self.apply_counter_element_before_card(actor_side, card, slot);
-        }
-        // 26125017 moved 惊雷 (KeYinJingLei) from OnBeforeExecuted to
-        // BattleCharacter.CalculateAttack: it now triggers per attack segment
-        // (see apply_jing_lei_on_attack_segment), not before the card.
-        // 星缘 FateStrategy 402（CardActionBase.OnBeforeExecuted IL_245a）
-        // 必须在牌体执行前检查星位；例如天元心法会在牌体内把全槽变星，
-        // 但原版不会因此把该张牌自身追认为星位牌。
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FATE_STRATEGY)
-        {
-            self.apply_xing_yuan_before_card_hook(actor_side, slot);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::ELEMENT_FLOW)
-            && self.actor(actor_side).elements.wood_scattered_branches > 0
-        {
-            // CardActionBase.OnBeforeExecuted MuLingSanZhiYe (BuffType 777):
-            // reads base Card_7000112.otherParams[1] (1), not played rarity.
-            let amount = 1 + self.actor(actor_side).core.attack_bonus;
-            self.modify_actor_hp(opponent_side(actor_side), -amount, false, false);
-            self.modify_actor_hp(actor_side, amount, false, false);
-            self.actor_mut(actor_side).elements.wood_scattered_branches -= 1;
-        }
-        self.clear_actual_damage_before_execute(actor_side);
+        }}
     }
 
     /// CardActionBase.OnBeforeExecuted 末尾（:3221-3222，刻印出牌前
@@ -741,58 +778,84 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
         #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
         let _timer = crate::performance::Timer::new(4);
-        self.set_active_effect_phase(EffectInvocationPhase::EnterAfter);
-        self.apply_after_card_effect_early_cleanup(actor_side, card);
-        // 万世如意转灵（387/7071 + id 19）：原版 OnAfterExecuted :4354-4365，
-        // 紧随清理块、先于全部 after 钩子。梦•相邻被动等采样的是转后灵气。
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FATE_STRATEGY | super::ActiveMechanisms::XIAN_MO)
-        {
-            self.convert_wan_shi_ru_yi_anima_to_sword_energy(actor_side, card);
-        }
-        self.set_active_effect_after_action(true);
-        self.set_active_effect_phase(EffectInvocationPhase::AfterHooks);
-        if !is_temporary {
-            self.apply_ordinary_only_after_card_effect_hooks(actor_side, card, slot);
-            if self
-                .active_mechanisms
-                .has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI)
-            {
-                self.complete_mirage_ronghui_anima_attack_card(actor_side);
+        static_phases! { phase in AFTER_CARD_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] {
+            match phase {
+                AfterCardPhase::EnterAfterPhase => {
+                    self.set_active_effect_phase(EffectInvocationPhase::EnterAfter);
+                }
+                AfterCardPhase::EarlyCleanup => {
+                    self.apply_after_card_effect_early_cleanup(actor_side, card);
+                }
+                AfterCardPhase::WanShiRuYiConversion => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FATE_STRATEGY | super::ActiveMechanisms::XIAN_MO)
+                    {
+                        self.convert_wan_shi_ru_yi_anima_to_sword_energy(actor_side, card);
+                    }
+                }
+                AfterCardPhase::MarkAfterHooksPhase => {
+                    self.set_active_effect_after_action(true);
+                    self.set_active_effect_phase(EffectInvocationPhase::AfterHooks);
+                }
+                AfterCardPhase::OrdinaryOnlyHooks => {
+                    if !is_temporary {
+                        self.apply_ordinary_only_after_card_effect_hooks(actor_side, card, slot);
+                    }
+                }
+                AfterCardPhase::MirageRonghuiAnimaAttackCard => {
+                    if !is_temporary
+                        && self
+                            .active_mechanisms
+                            .has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI)
+                    {
+                        self.complete_mirage_ronghui_anima_attack_card(actor_side);
+                    }
+                }
+                AfterCardPhase::XianMoAfterCard => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
+                        self.apply_verified_xian_mo_after_card(actor_side, slot);
+                    }
+                }
+                AfterCardPhase::CommonAfterCardHooks => {
+                    self.apply_common_after_card_effect_hooks(actor_side, slot);
+                }
+                AfterCardPhase::CuJuFeiXi => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FATE_STRATEGY)
+                    {
+                        self.apply_cu_ju_fei_xi_after_card_hook(actor_side, card, slot);
+                    }
+                }
+                AfterCardPhase::DreamMirageAdjacentHooks => {
+                    if !is_temporary
+                        && self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE)
+                    {
+                        self.apply_dream_mirage_adjacent_after_card_hooks(actor_side, slot);
+                    }
+                }
+                AfterCardPhase::WoundedCardChase => {
+                    if self.actor(actor_side).identity.talents.contains(&221)
+                        && self.actor(actor_side).turn.wounded_count_carry > 0
+                        && self.actor(actor_side).fate.roaming_dragon_triggered == 0
+                    {
+                        self.actor_mut(actor_side).fate.roaming_dragon_triggered = 1;
+                        self.modify_extra_actions(actor_side, 1);
+                        if self.actor(actor_side).identity.talents.contains(&222)
+                            && self.actor(actor_side).turn.keyin_shan_feng == 0
+                        {
+                            self.modify_action_again_per_round(actor_side, 1);
+                            self.modify_keyin_shan_feng(actor_side, 1);
+                        }
+                    }
+                }
+                AfterCardPhase::ClearAfterCardState => {
+                    self.clear_active_effect_attacks();
+                    self.actor_mut(actor_side).turn.dan_ka_gong_ji_ji_shu = 0;
+                }
             }
-        }
-        if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
-            self.apply_verified_xian_mo_after_card(actor_side, slot);
-        }
-        self.apply_common_after_card_effect_hooks(actor_side, slot);
-        // Execute IL_1abe -> 1be0/common -> 213c/CuJuFeiXi -> adjacent.
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FATE_STRATEGY)
-        {
-            self.apply_cu_ju_fei_xi_after_card_hook(actor_side, card, slot);
-        }
-        if !is_temporary && self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
-            self.apply_dream_mirage_adjacent_after_card_hooks(actor_side, slot);
-        }
-        // CardActionBase.OnAfterExecuted, IL_254b: the wounded-card chase precedes
-        // clearing DanKaGongJiJiShu, including for a temporary invocation.
-        if self.actor(actor_side).identity.talents.contains(&221)
-            && self.actor(actor_side).turn.wounded_count_carry > 0
-            && self.actor(actor_side).fate.roaming_dragon_triggered == 0
-        {
-            self.actor_mut(actor_side).fate.roaming_dragon_triggered = 1;
-            self.modify_extra_actions(actor_side, 1);
-            if self.actor(actor_side).identity.talents.contains(&222)
-                && self.actor(actor_side).turn.keyin_shan_feng == 0
-            {
-                self.modify_action_again_per_round(actor_side, 1);
-                self.modify_keyin_shan_feng(actor_side, 1);
-            }
-        }
-        self.clear_active_effect_attacks();
-        self.actor_mut(actor_side).turn.dan_ka_gong_ji_ji_shu = 0;
+        }}
     }
 
     /// CardActionBase.OnAfterExecuted's unconditional cleanup block. These
@@ -824,74 +887,100 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         card: &CardDefinition,
         slot: usize,
     ) {
-        // CardActionBase.OnAfterExecuted !isTempCard branch, in exact source
-        // order. Keep each source dynamic: an earlier hook may change the
-        // state read by a later one.
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::SWORD_SECT)
-        {
-            self.apply_secret_sword_formation_follow_up(actor_side, card, slot, false);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::RONGHUI | super::ActiveMechanisms::SWORD_SECT)
-        {
-            self.apply_cloud_sword_follow_up_attacks(actor_side, card, slot);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FORMATION)
-            || self.actor(actor_side).formations.body_observation > 0
-        {
-            // CardActionBase.cs IL_066f (周天剑阵) / IL_078b (察体) 先于 IL_0f82 (灵玄不息)：
-            // 阵法追加攻击检查当前单卡攻击计数，非攻击牌（如 416 灵玄不息持续牌）出牌时不应因后续融汇追击而触发。
-            self.apply_after_attack_formation_hooks(actor_side, slot);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::RONGHUI | super::ActiveMechanisms::SWORD_SECT)
-        {
-            self.apply_ling_xuan_bu_xi_after_card_effect(actor_side, slot);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FORMATION)
-            || self.actor(actor_side).formations.body_observation > 0
-        {
-            self.apply_hundred_beast_spirit_sword_formation_after_card(actor_side, card);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::SWORD_SECT)
-        {
-            self.apply_sword_energy_after_card_hook(actor_side, card);
-        }
-        self.apply_physique_173_after_card_hook(actor_side, card, slot);
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::ASTROLOGY)
-        {
-            self.apply_after_card_fortune_hooks(actor_side, card);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::FORMATION)
-        {
-            self.apply_after_card_sustain_hooks(actor_side, card, slot);
-        }
-        if self
-            .active_mechanisms
-            .has(super::ActiveMechanisms::ASTROLOGY | super::ActiveMechanisms::FATE_STRATEGY)
-        {
-            self.apply_yellow_bird_after_card_hook(actor_side, slot);
-        }
-        if self.active_mechanisms.has(super::ActiveMechanisms::RONGHUI) {
-            self.apply_ronghui_spirit_sparrow_after_card(actor_side, slot);
-        }
-        if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
-            self.apply_dream_mirage_ordinary_after_effect_hooks(actor_side, card, slot);
-        }
+        static_phases! { phase in ORDINARY_AFTER_CARD_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] {
+            match phase {
+                OrdinaryAfterCardPhase::SecretSwordFormation => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FORMATION | super::ActiveMechanisms::SWORD_SECT)
+                    {
+                        self.apply_secret_sword_formation_follow_up(actor_side, card, slot, false);
+                    }
+                }
+                OrdinaryAfterCardPhase::CloudSwordFollowUp => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::RONGHUI | super::ActiveMechanisms::SWORD_SECT)
+                    {
+                        self.apply_cloud_sword_follow_up_attacks(actor_side, card, slot);
+                    }
+                }
+                OrdinaryAfterCardPhase::AfterAttackFormations => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FORMATION)
+                        || self.actor(actor_side).formations.body_observation > 0
+                    {
+                        self.apply_after_attack_formation_hooks(actor_side, slot);
+                    }
+                }
+                OrdinaryAfterCardPhase::LingXuanBuXi => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::RONGHUI | super::ActiveMechanisms::SWORD_SECT)
+                    {
+                        self.apply_ling_xuan_bu_xi_after_card_effect(actor_side, slot);
+                    }
+                }
+                OrdinaryAfterCardPhase::HundredBeastSpiritSwordFormation => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FORMATION)
+                        || self.actor(actor_side).formations.body_observation > 0
+                    {
+                        self.apply_hundred_beast_spirit_sword_formation_after_card(
+                            actor_side,
+                            card,
+                        );
+                    }
+                }
+                OrdinaryAfterCardPhase::SwordEnergyAfterCard => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::SWORD_SECT)
+                    {
+                        self.apply_sword_energy_after_card_hook(actor_side, card);
+                    }
+                }
+                OrdinaryAfterCardPhase::Physique173 => {
+                    self.apply_physique_173_after_card_hook(actor_side, card, slot);
+                }
+                OrdinaryAfterCardPhase::AfterCardFortune => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::ASTROLOGY)
+                    {
+                        self.apply_after_card_fortune_hooks(actor_side, card);
+                    }
+                }
+                OrdinaryAfterCardPhase::AfterCardSustain => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::FORMATION)
+                    {
+                        self.apply_after_card_sustain_hooks(actor_side, card, slot);
+                    }
+                }
+                OrdinaryAfterCardPhase::YellowBird => {
+                    if self
+                        .active_mechanisms
+                        .has(super::ActiveMechanisms::ASTROLOGY | super::ActiveMechanisms::FATE_STRATEGY)
+                    {
+                        self.apply_yellow_bird_after_card_hook(actor_side, slot);
+                    }
+                }
+                OrdinaryAfterCardPhase::RonghuiSpiritSparrow => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::RONGHUI) {
+                        self.apply_ronghui_spirit_sparrow_after_card(actor_side, slot);
+                    }
+                }
+                OrdinaryAfterCardPhase::DreamMirageOrdinaryAfter => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
+                        self.apply_dream_mirage_ordinary_after_effect_hooks(actor_side, card, slot);
+                    }
+                }
+            }
+        }}
     }
 
     /// 星缘 FateStrategy 402（原版 BuffType XingYuan 765）：

@@ -285,8 +285,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .dream_mirage_value(actor_side, DreamMirageValue::NextBengQuanAdditionalAttack)
             .max(0);
         if pending > 0 && self.active_effect_is_beng_quan() {
-            let chan_plus = self.actor(actor_side).diagnostic.chan_plus;
-            self.actor_mut(actor_side).diagnostic.chan_plus_triggered += chan_plus;
+            self.record_diagnostic(actor_side, |d| d.chan_plus_triggered += d.chan_plus);
             self.modify_dream_mirage_value(
                 actor_side,
                 DreamMirageValue::TriggeredBengQuanAdditionalAttack,
@@ -305,7 +304,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     DreamMirageValue::NextBengQuanAdditionalAttack,
                     -pending,
                 );
-                self.actor_mut(actor_side).diagnostic.chan_plus = 0;
+                self.record_diagnostic(actor_side, |d| d.chan_plus = 0);
             }
         }
     }
@@ -473,7 +472,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 DreamMirageValue::TriggeredBengQuanAdditionalAttack,
                 -appended,
             );
-            self.actor_mut(actor_side).diagnostic.chan_plus_triggered = 0;
+            self.record_diagnostic(actor_side, |d| d.chan_plus_triggered = 0);
         }
     }
 

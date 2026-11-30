@@ -71,8 +71,22 @@ struct OriginalCardMeta {
 }
 
 #[derive(Debug)]
+pub(super) struct CatalogCard {
+    pub(super) definition: CardDefinition,
+    mechanisms: OnceLock<super::ActiveMechanisms>,
+}
+
+impl CatalogCard {
+    pub(super) fn mechanisms(&self) -> super::ActiveMechanisms {
+        *self.mechanisms.get_or_init(|| {
+            super::active_mechanisms::card_active_mechanisms(&self.definition)
+        })
+    }
+}
+
+#[derive(Debug)]
 struct OriginalCardCatalog {
-    cards: IdMap<CardDefinition>,
+    cards: IdMap<CatalogCard>,
     meta: IdMap<OriginalCardMeta>,
     anima_desc_card_ids: IdSet,
     anima_desc_base_ids: IdSet,
@@ -87,12 +101,12 @@ fn catalog() -> &'static OriginalCardCatalog {
     ORIGINAL_CARD_CATALOG.get_or_init(load_original_card_catalog)
 }
 
-pub(super) fn original_card_definition_ref(card_id: i64) -> Option<&'static CardDefinition> {
+pub(super) fn catalog_card(card_id: i64) -> Option<&'static CatalogCard> {
     catalog().cards.get(&card_id)
 }
 
 pub(super) fn original_card_definition(card_id: i64) -> Option<CardDefinition> {
-    catalog().cards.get(&card_id).cloned()
+    catalog_card(card_id).map(|card| card.definition.clone())
 }
 
 /// 弯弓射虎三档在 effective-since-build 起的新 otherParams（见 catalog
@@ -107,7 +121,8 @@ pub(super) fn original_config_rarity(card_id: i64) -> i64 {
 #[cfg(test)]
 pub(super) fn original_base_card_definitions() -> Vec<CardDefinition> {
     let mut by_base_id = std::collections::BTreeMap::new();
-    for card in catalog().cards.values() {
+    for entry in catalog().cards.values() {
+        let card = &entry.definition;
         let base_id = card.base_id.unwrap_or_else(|| normalize_base_id(card.id));
         by_base_id
             .entry(base_id)
@@ -198,7 +213,7 @@ pub(super) fn complete_with_original_card(card: &CardDefinition) -> CardDefiniti
     let Some(original) = catalog().cards.get(&card.id) else {
         return card.clone();
     };
-    merge_card_with_original(card, original)
+    merge_card_with_original(card, &original.definition)
 }
 
 pub(super) fn upgrade_original_card(card: &CardDefinition, upgrade_times: i64) -> CardDefinition {
@@ -459,7 +474,10 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
                     .is_some_and(|desc| desc.contains("再次行动")),
             },
         );
-        cards.insert(config.id, card);
+        cards.insert(
+            config.id,
+            CatalogCard { definition: card, mechanisms: OnceLock::new() },
+        );
     }
     OriginalCardCatalog {
         cards,

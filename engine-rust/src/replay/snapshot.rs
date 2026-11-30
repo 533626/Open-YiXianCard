@@ -139,9 +139,12 @@ impl ReplayPlayer {
         }
     }
 
-    pub(super) fn detailed_side_state(&self) -> ReplayDetailedSideState {
+    pub(super) fn detailed_side_state_with(
+        &self,
+        diagnostic: &super::machine_buffs::BuffCounters,
+    ) -> ReplayDetailedSideState {
         ReplayDetailedSideState {
-            machine_buffs: self.machine_buffs(),
+            machine_buffs: self.machine_buffs_with(diagnostic),
             action_again_per_round: self.dream_mirage.action_again_limit,
             active_slot_count: self.deck.active_slot_count,
             physical_deck: (0..self.deck.active_slot_count)
@@ -149,6 +152,11 @@ impl ReplayPlayer {
                 .collect(),
             card_queue: self.detailed_queue(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn detailed_side_state(&self) -> ReplayDetailedSideState {
+        self.detailed_side_state_with(&super::machine_buffs::ZERO_BUFF_COUNTERS)
     }
 
     pub(super) fn detailed_queue(&self) -> Vec<ReplayQueuedCard> {

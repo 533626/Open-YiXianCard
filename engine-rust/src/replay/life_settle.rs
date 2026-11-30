@@ -48,35 +48,6 @@ pub struct LifeSettleInputs<'a> {
     pub p2: LifeSettleSideInputs<'a>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct LifeSettleSideCtx {
-    pub talents: Vec<i64>,
-    pub talent_temp_datas: BTreeMap<String, i64>,
-    pub fate_strategies: Vec<i64>,
-    pub xian_mo_strategies: Vec<i64>,
-    pub permanent_buff_temp_datas: BTreeMap<String, i64>,
-    pub resonance_talent_flags: BTreeMap<String, i64>,
-    pub is_mirror: bool,
-    pub pre_battle_life: Option<i64>,
-    pub talent_resonance_id: Option<i64>,
-}
-
-impl LifeSettleSideCtx {
-    pub fn capture(player: &crate::fixture::FixturePlayer) -> Self {
-        Self {
-            talents: player.talents.clone(),
-            talent_temp_datas: player.talent_temp_datas.clone(),
-            fate_strategies: player.fate_strategies.clone(),
-            xian_mo_strategies: player.xian_mo_strategies.clone(),
-            permanent_buff_temp_datas: player.permanent_buff_temp_datas.clone(),
-            resonance_talent_flags: player.resonance_talent_flags.clone(),
-            is_mirror: player.is_mirror,
-            pre_battle_life: player.last_round_life,
-            talent_resonance_id: player.talent_resonance_id,
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LifeSettleDetail {

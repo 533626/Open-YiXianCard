@@ -219,6 +219,29 @@ fn thunder_tune_reflection_hits_defense_gained_from_immovable_formation() {
 }
 
 #[test]
+fn thunder_tune_hits_before_flower_maze_grants_defense_via_hp_loss() {
+    // pa_fafad848, terminal: lightning only absorbs the
+    // existing 2 defense; talent 64 grants 1 after each of the two HP losses.
+    let mut battle = state(&[192, 8_000_013], 2);
+    apply_body(&mut battle, 192, 0, false);
+    battle.p1.formations.flower_maze_formation = 2;
+    battle.p2.identity.talents = vec![64].into();
+    battle.p2.core.hp = 6;
+    battle.p2.core.defense = 2;
+    battle.p2.status.attack_reduction = 13;
+    battle.decision_tape = vec![0];
+
+    battle.apply_turn_end_phases(PlayerSide::P1);
+
+    assert_eq!(battle.p2.core.hp, 6 - (10 - 2) - 14);
+    assert_eq!(battle.p2.core.defense, 2);
+    assert_eq!(battle.p2.turn.lost_defense_count, 2);
+    assert_eq!(battle.p2.status.attack_reduction, 14);
+    assert_eq!(battle.p1.formations.flower_maze_formation, 1);
+    assert!(battle.decision_tape.is_empty());
+}
+
+#[test]
 fn turn_hooks_cover_thunder_two_polarity_and_momentum_formation() {
     let mut thunder = state(&[20_192], 1);
     thunder.p1.core.hp = 400;
