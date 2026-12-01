@@ -563,6 +563,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if defense > 0 {
             self.gain_defense(actor_side, defense);
         }
+        // BattleCharacter.ModifyAnima (26965567): 静气心法 heals before
+        // 风灵锻躯 (267) raises max HP. Oracle pa_fd9db311 [3]:
+        // already at 69/69, 聚灵丹 leaves HP at 69 while max HP rises to 72.
+        let quiet_healing = self.actor(actor_side).fate.quiet_mindset * amount;
+        if quiet_healing > 0 {
+            self.modify_actor_hp(actor_side, quiet_healing, false, false);
+        }
         if self.actor(actor_side).identity.talents.contains(&267) {
             // TalentConfig 267 otherParams[0]; Steam build 24217566 lowered 5 -> 3.
             let remaining = (3 - self.actor(actor_side).turn.wind_spirit_body_forge_count).max(0);
@@ -571,10 +578,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.actor_mut(actor_side).turn.wind_spirit_body_forge_count += physique_gain;
                 self.apply_physique_amount(actor_side, physique_gain);
             }
-        }
-        let quiet_healing = self.actor(actor_side).fate.quiet_mindset * amount;
-        if quiet_healing > 0 {
-            self.modify_actor_hp(actor_side, quiet_healing, false, false);
         }
         let anima_to_star_power = self.actor(actor_side).astrology.anima_to_star_power.max(0);
         if anima_to_star_power > 0 {

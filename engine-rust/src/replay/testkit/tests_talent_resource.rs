@@ -160,6 +160,32 @@ fn deity_regenerative_body_gains_two_physique_and_heals_six_on_first_slot() {
 }
 
 #[test]
+fn quiet_mindset_heals_before_wind_spirit_body_forge_raises_max_hp() {
+    // Original headless pa_fd9db311, checkpoints 2–3.
+    let quiet_mindset = original_card_definition_by_id(4_010_027).unwrap(); // 静气心法
+    let anima_elixir = original_card_definition_by_id(2_020_010).unwrap(); // 聚灵丹
+    let cards = super::test_support::fill_deck(vec![quiet_mindset, anima_elixir], basic_attack());
+    let mut p1 = player(cards);
+    p1.active_slot_count = 2;
+    p1.talents = vec![267]; // 风灵锻躯
+    let mut state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(basic_attack()))));
+    state.p1.core.hp = 69;
+    state.p1.core.max_hp = 69;
+    state.p1.core.physique = 51;
+    state.p1.core.physique_limit = 56;
+
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(state.p1.fate.quiet_mindset, 3);
+    state.test_execute_one_card(PlayerSide::P1);
+
+    assert_eq!(state.p1.core.anima, 8);
+    assert_eq!(state.p1.core.physique, 54);
+    assert_eq!(state.p1.turn.wind_spirit_body_forge_count, 3);
+    assert_eq!(state.p1.core.max_hp, 72);
+    assert_eq!(state.p1.core.hp, 69);
+}
+
+#[test]
 fn cost_hp_fate_strategies_gain_physique_and_once_per_turn_anima() {
     // Card_10000074 / 梦·崩拳突 is a current-build executable hp-cost card.
     // Keep this contract on a catalog-backed card so fail-closed admission is
