@@ -42,6 +42,9 @@ pub struct SideEndIntents {
     /// (read-only; zero combat-rule change).
     #[serde(default)]
     pub end_debuff_stacks: i64,
+    /// Read-only final combat physique for whole-match settlement.
+    #[serde(default)]
+    pub end_physique: i64,
 }
 
 impl ReplaySummary {
