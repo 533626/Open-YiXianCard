@@ -560,7 +560,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.actor(actor_side).ronghui.five_emperors_upgrade > 0
             && can_upgrade_original_battle_deck_card(drawn.card.id)
         {
-            if let Some(upgraded) = original_card_definition(drawn.card.id + 10_000) {
+            if let Some(upgraded) =
+                super::original_config::upgrade_original_battle_deck_card(drawn.card.id)
+            {
                 self.actor_mut(actor_side).ronghui.five_emperors_upgrade -= 1;
                 self.replace_ronghui_drawn_card(actor_side, drawn, upgraded);
             } else {
@@ -620,12 +622,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .get(previous)
                 .map(|slot_state| slot_state.card.clone());
             if let Some(previous_card) = previous_card {
-                let replacement_id = if can_upgrade_original_battle_deck_card(previous_card.id) {
-                    previous_card.id + 10_000
-                } else {
-                    previous_card.id
-                };
-                if let Some(replacement) = original_card_definition(replacement_id) {
+                let replacement = super::original_config::upgrade_original_battle_deck_card(
+                    previous_card.id,
+                )
+                .or_else(|| original_card_definition(previous_card.id));
+                if let Some(replacement) = replacement {
                     self.replace_ronghui_drawn_card(actor_side, drawn, replacement);
                 } else {
                     self.missing_decision("card:206:replacement definition");

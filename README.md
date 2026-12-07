@@ -25,7 +25,7 @@ cargo run --release --manifest-path engine-rust/Cargo.toml --bin replay_import -
 
 ## 回放验证
 
-开发仓使用本地采集的记录和[sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays) 的 **406,738 条**可执行回放中，**406,731 条**胜负、行动方、生命值变化与终局生命四项精确匹配（匹配率 **99.998%**）。其余 **7 条**为原作 Steam 客户端与服务端权威记录分歧（已逐局取证核验并登记为 verified mirror drift）。覆盖普通、练习、天梯模式的 99 个分片（34910000–35008000）。该语料及其 fixture 属于私有工程证据，不随公开树分发；持有对应记录的读者可以用上面的转换器在本地复跑同一流程。
+开发仓使用本地采集的记录和[sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays) 的 **491,287 条**可执行回放中，**491,280 条**胜负、行动方、生命值变化与终局生命四项精确匹配（匹配率 **99.999%**）。其余 **7 条**为原作 Steam 客户端与服务端权威记录分歧（已逐局取证核验并登记为 verified mirror drift）。覆盖普通、练习、天梯模式的 120 个分片（34910000–35029000）。该语料及其 fixture 属于私有工程证据，不随公开树分发；持有对应记录的读者可以用上面的转换器在本地复跑同一流程。
 
 致谢：感谢 Hugging Face 数据集 [sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays) 维护者 **sharpobject** 收集并持续公开弈仙牌对局语料，为引擎校验与规则精确复现提供了宝贵的数据基准。
 

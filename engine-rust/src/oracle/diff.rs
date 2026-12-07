@@ -384,8 +384,7 @@ pub fn parse_original_oracle_run(
     let batch_id = required_string(completed, "batchId")?;
     let run_id = optional_string(completed.get("runId"));
     let mut started_indexes = Vec::new();
-    for index in 0..=completed_index {
-        let record = &records[index];
+    for (index, record) in records.iter().enumerate().take(completed_index + 1) {
         if record.get("kind").and_then(Value::as_str) == Some("originalOracleBatchStarted")
             && record.get("batchId").and_then(Value::as_str) == Some(batch_id.as_str())
             && same_run(record, run_id.as_deref())
@@ -1126,10 +1125,7 @@ fn character_state_from_record(record: &Value) -> OracleResult<OriginalOracleCha
     // The runtime plugin renamed the m_TempBattleCardItems snapshot from `deck`
     // to `cardQueue` (`activeDeck` is the separate m_BattleDeck grid); legacy
     // traces only carry `deck`, current traces only carry `cardQueue`.
-    let deck = match optional_deck(record.get("deck"), "deck") {
-        Ok(deck) => deck,
-        Err(error) => return Err(error),
-    }
+    let deck = optional_deck(record.get("deck"), "deck")?
     .or_else(|| card_queue.clone());
     Ok(OriginalOracleCharacterState {
         hp: required_number(record, "hp")?,

@@ -206,7 +206,7 @@ fn write_canonical(value: &JsonValue, out: &mut String) {
                 }
             }
             indexed.sort_by_key(|(_, index, _)| *index);
-            named.sort_by(|left, right| utf16_key(left.0).cmp(&utf16_key(right.0)));
+            named.sort_by_key(|left| utf16_key(left.0));
             out.push('{');
             let mut first = true;
             for (key, child) in indexed
@@ -263,9 +263,9 @@ mod sha256 {
             msg.push(0);
         }
         msg.extend_from_slice(&bit_len.to_be_bytes());
-        for block in msg.chunks_exact(64) {
+        for block in msg.as_chunks::<64>().0 {
             let mut w = [0u32; 64];
-            for (i, word) in block.chunks_exact(4).enumerate() {
+            for (i, word) in block.as_chunks::<4>().0.iter().enumerate() {
                 w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
             }
             for i in 16..64 {
@@ -439,7 +439,7 @@ fn parse_trace_records(jsonl: &str) -> Result<Vec<ParsedTraceRecord>, TraceSlice
                 index + 1
             ));
         };
-        if !is_safe_integer(&seq_number) {
+        if !is_safe_integer(seq_number) {
             return err(format!(
                 "invalid trace JSONL line {}: seq is not a safe integer",
                 index + 1
@@ -462,12 +462,7 @@ fn find_last_index(
     records: &[ParsedTraceRecord],
     predicate: impl Fn(&ParsedTraceRecord, usize) -> bool,
 ) -> Option<usize> {
-    for index in (0..records.len()).rev() {
-        if predicate(&records[index], index) {
-            return Some(index);
-        }
-    }
-    None
+    (0..records.len()).rev().find(|&index| predicate(&records[index], index))
 }
 
 fn assert_single_oracle_run_interval(

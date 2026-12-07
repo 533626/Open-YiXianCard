@@ -73,10 +73,10 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
     if name.contains('梦')
         || name.contains('幻')
         || deck_hook_flags(card) != 0
-        || (id >= 1_000_065 && id <= 1_040_089)
-        || (id >= 4_000_065 && id <= 4_040_089)
-        || (id >= 7_000_065 && id <= 7_040_089)
-        || (id >= 10_000_065 && id <= 10_040_089)
+        || (1_000_065..=1_040_089).contains(&id)
+        || (4_000_065..=4_040_089).contains(&id)
+        || (7_000_065..=7_040_089).contains(&id)
+        || (10_000_065..=10_040_089).contains(&id)
     {
         mask.insert(ActiveMechanisms::MIRAGE);
     }
@@ -90,7 +90,7 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
     }
 
     // Thunder
-    if name.contains('雷') || id == 29 || id == 4_000_030 || (id >= 4_000_070 && id <= 4_040_075) {
+    if name.contains('雷') || id == 29 || id == 4_000_030 || (4_000_070..=4_040_075).contains(&id) {
         mask.insert(ActiveMechanisms::THUNDER_MINDSET);
     }
 
@@ -107,17 +107,17 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
     }
 
     // Sword
-    if name.contains('剑') || id == 19 || (id >= 1_000_000 && id < 2_000_000) {
+    if name.contains('剑') || id == 19 || (1_000_000..2_000_000).contains(&id) {
         mask.insert(ActiveMechanisms::SWORD_SECT);
     }
 
     // Beng
-    if name.contains('崩') || (id >= 10_000_000 && id < 11_000_000) {
+    if name.contains('崩') || (10_000_000..11_000_000).contains(&id) {
         mask.insert(ActiveMechanisms::BENG_QUAN);
     }
 
     // Astrology
-    if name.contains('星') || name.contains('卦') || (id >= 4_000_000 && id < 5_000_000) {
+    if name.contains('星') || name.contains('卦') || (4_000_000..5_000_000).contains(&id) {
         mask.insert(ActiveMechanisms::ASTROLOGY);
     }
 
@@ -129,16 +129,16 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
     // Ronghui
     let base_id = super::support::normalized_base_id(card);
     if name.contains("融汇")
-        || (base_id >= 177 && base_id <= 210)
+        || (177..=210).contains(&base_id)
         || base_id == 389
         || base_id == 390
-        || (id >= 20_000_000 && id < 30_000_000)
+        || (20_000_000..30_000_000).contains(&id)
     {
         mask.insert(ActiveMechanisms::RONGHUI);
     }
 
     // Chance
-    if (id >= 99_000_000 && id < 100_000_000) || name.contains("机缘") {
+    if (99_000_000..100_000_000).contains(&id) || name.contains("机缘") {
         mask.insert(ActiveMechanisms::CHANCE);
     }
 

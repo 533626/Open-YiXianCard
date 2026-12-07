@@ -89,7 +89,6 @@ impl<const OBSERVE: bool> std::fmt::Debug for ReplayState<OBSERVE> {
 }
 
 /// Explicit phase table used to attribute
-
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     #[inline(always)]
     pub(crate) fn is_own_turn(&self, side: PlayerSide) -> bool {

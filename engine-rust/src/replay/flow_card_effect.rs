@@ -1191,15 +1191,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.apply_mirage_sword_intent_refund_before_settlement(actor_side);
         }
         let pending_sword_intent = self.active_effect_pending_sword_intent();
-        if pending_sword_intent > 0 {
-            if !self
+        if pending_sword_intent > 0
+            && (!self
                 .active_mechanisms
                 .has(super::ActiveMechanisms::SWORD_SECT)
-                || !self.preserve_secret_sword_intent_with_circulation(actor_side)
+                || !self.preserve_secret_sword_intent_with_circulation(actor_side))
             {
                 self.modify_sword_intent(actor_side, -pending_sword_intent);
             }
-        }
 
         let deferred_restore = self.active_effect_deferred_sword_intent_restore().max(0);
         if deferred_restore > 0 {

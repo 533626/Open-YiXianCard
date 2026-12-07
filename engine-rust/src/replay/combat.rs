@@ -471,7 +471,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.gain_anima(opponent_side(actor_side), 1);
         }
         // BattleCharacter.ModifyBuffValue:9082 仙魔 7080 (内伤 100 / 虚弱 101 / 破绽 102).
-        if matches!(status, 100 | 101 | 102)
+        if matches!(status, 100..=102)
             && actual > 0
             && self
                 .actor(opponent_side(actor_side))

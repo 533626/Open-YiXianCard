@@ -1102,11 +1102,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         ) {
             return;
         }
-        if !super::original_config::can_upgrade_original_battle_deck_card(drawn.card.id) {
-            return;
-        }
-        let upgraded_id = drawn.card.id + 10_000;
-        let Some(upgraded) = super::original_config::original_card_definition(upgraded_id) else {
+        let Some(upgraded) =
+            super::original_config::upgrade_original_battle_deck_card(drawn.card.id)
+        else {
             return;
         };
         self.actor_mut(actor_side)
@@ -1134,11 +1132,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // CardActionBase.cs:877 gates 画龙点睛 with CardConfig.CanUpgrade().
         // 澄心剑胚 (19) is explicitly noUpgrade even though 10019 exists for
         // other battle-time paths.
-        if !super::original_config::can_upgrade_original_battle_deck_card(drawn.card.id) {
-            return;
-        }
-        let upgraded_id = drawn.card.id + 10_000;
-        let Some(upgraded) = super::original_config::original_card_definition(upgraded_id) else {
+        let Some(upgraded) =
+            super::original_config::upgrade_original_battle_deck_card(drawn.card.id)
+        else {
             return;
         };
         self.modify_paint_finishing_touch(actor_side, -1);
@@ -1180,7 +1176,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return;
         }
         let Some(upgraded) =
-            super::original_config::original_card_definition(drawn.card.id + 10_000)
+            super::original_config::upgrade_original_battle_deck_card(drawn.card.id)
         else {
             return;
         };
@@ -1209,11 +1205,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.actor_mut(actor_side)
             .hp_mutation
             .immortal_egg_yolk_zongzi -= 1;
-        let can_upgrade =
-            super::original_config::can_upgrade_original_battle_deck_card(drawn.card.id);
-        let upgraded = can_upgrade
-            .then(|| super::original_config::original_card_definition(drawn.card.id + 10_000))
-            .flatten();
+        let upgraded = super::original_config::upgrade_original_battle_deck_card(drawn.card.id);
         let Some(upgraded) = upgraded else {
             self.actor_mut(actor_side).hp_mutation.appetite += 2;
             return;

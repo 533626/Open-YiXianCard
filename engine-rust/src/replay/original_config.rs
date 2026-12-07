@@ -261,6 +261,12 @@ pub(super) fn can_upgrade_original_battle_deck_card(card_id: i64) -> bool {
         .is_some_and(|meta| !meta.no_upgrade && catalog().cards.contains_key(&(card_id + 10_000)))
 }
 
+pub(super) fn upgrade_original_battle_deck_card(card_id: i64) -> Option<CardDefinition> {
+    can_upgrade_original_battle_deck_card(card_id)
+        .then(|| original_card_definition(card_id + 10_000))
+        .flatten()
+}
+
 /// CardConfig.sect name (e.g. "WuXingDaoMeng"), falling back to the base id
 /// for upgraded ranks whose own config row omits it.
 pub(super) fn original_card_sect_name(card_id: i64) -> Option<String> {

@@ -695,7 +695,7 @@ fn project_original_side(
     };
     let core = CoreResources {
         hp: state.hp,
-        max_hp: max_hp,
+        max_hp,
         defense,
         anima,
         momentum: buff(16),
