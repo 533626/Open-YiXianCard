@@ -51,14 +51,10 @@ crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-# preserve_order：oracle 对照层（src/oracle/）要与 TS JSON.parse 一致的插入序
-# （trace buffs / modeledBuffs 等记录逐字节对拍依赖它）；引擎线协议全部是
-# 定序 struct，序列化顺序不受 Map 行为影响。
 serde_json = { version = "1", features = ["preserve_order"] }
 schemars = "1"
 thiserror = "2"
 
-# 常驻批评估（solve_deck_batch）的工作线程池；WASM 构建不带
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1"
 
@@ -66,6 +62,5 @@ rayon = "1"
 pretty_assertions = "1"
 
 [profile.release]
-# 整局仿真每局上百万场战斗、几乎全部 CPU 在引擎里：全程序 LTO + 单代码生成单元（不改语义，结果逐位不变）
 lto = "fat"
 codegen-units = 1

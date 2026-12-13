@@ -364,13 +364,9 @@ fn actor_order_controls_protective_talisman_and_golden_shuttle_orchid() {
 
     let state = ReplayState::test_from_fixture(&fixture);
 
-    // P1 enters OnBattleStarted first: its 金梭兰 hits P2 before P2's
-    // 护身法宝 is granted. P2 then receives both guard layers, untouched.
     assert_eq!(state.p2.core.hp, 27);
     assert_eq!(state.p2.core.guard, 2);
 
-    // Reverse ownership: P1's guard is ready before P2's 金梭兰, so one of
-    // its two layers absorbs the damage.
     fixture.players.p1.permanent_buff_temp_datas.clear();
     fixture
         .players
@@ -917,7 +913,6 @@ fn card_402_odd_slot_repeats_the_next_cloud_sword_without_fate_strategies() {
             .has(super::ActiveMechanisms::FATE_STRATEGY),
         "fixture must not arm the fate-strategy bit"
     );
-    // execute_card_transaction returns action-again, which this skill does not grant.
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.p1.deck.slots[0].card.id, 402);
     assert_eq!(state.p1.ronghui.fu_yun_lian_huan_bu, 1);
@@ -926,7 +921,6 @@ fn card_402_odd_slot_repeats_the_next_cloud_sword_without_fate_strategies() {
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.p1.deck.slots[1].card.id, 1_000_001);
     assert_eq!(state.p1.ronghui.fu_yun_lian_huan_bu, 0);
-    // 云剑•探云 is 6 attack. The armed buff runs that body twice.
     assert_eq!(state.p2.core.hp, hp_after_step - 12);
 }
 
@@ -985,7 +979,6 @@ fn last_turn_start_hp_samples_after_first_actor_opening_damage() {
         },
     );
     let state = ReplayState::test_from_fixture(&fixture);
-    // 11000018 opening reflects other_param[1]=6 onto p2 (max hp 30).
     assert_eq!(state.p2.core.hp, 24);
     assert_eq!(
         state.mirage_ronghui_value(PlayerSide::P1, MirageRonghuiValue::LastTurnStartHp),
@@ -1019,7 +1012,6 @@ fn card_3000014_applies_negative_percent_loss_as_heal() {
     state.p2.core.hp = -13;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
     assert_eq!(state.p2.core.hp, -12);
-    // Positive hp keeps the existing percent-loss behavior.
     state.p2.core.hp = 20;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
     assert_eq!(state.p2.core.hp, 17);
@@ -1054,7 +1046,6 @@ fn card_176_halves_with_signed_ceil_so_negative_hp_heals() {
     assert_eq!(state.p2.core.max_hp, 19);
     assert_eq!(state.p2.core.anima, 2);
     assert_eq!(state.p2.status.entangle, 4);
-    // Positive hp keeps the existing halving behavior.
     state.p2.core.hp = 157;
     state.p2.core.max_hp = 167;
     state.p2.core.anima = 0;

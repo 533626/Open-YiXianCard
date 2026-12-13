@@ -74,8 +74,6 @@ impl ReplaySlots {
             bases[i] = normalized_base_id(&slot.card);
             raw[i] = slot.card.id;
         }
-        // Used/skip edits also acquire mutable slot references. They change no
-        // membership; avoid reclassifying all cards when only those flags moved.
         if self.slots.len() <= 8 && raw == self.raw_ids.get() && bases == self.base_ids.get() {
             return;
         }

@@ -55,6 +55,23 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             29 => {
                 // Card_29.cs（build 25796222）：先 ModifyAnima(anima) 再给对方破绽。
                 self.apply_configured_anima(actor_side, card);
+                if self
+                    .actor(actor_side)
+                    .identity
+                    .xian_mo_strategies
+                    .contains(&7154)
+                {
+                    let star_chess_count = self
+                        .actor(actor_side)
+                        .deck
+                        .slots
+                        .iter()
+                        .filter(|slot_state| slot_state.card.name.contains("星弈"))
+                        .count() as i64;
+                    if star_chess_count >= 3 {
+                        self.gain_anima(actor_side, 2);
+                    }
+                }
                 self.add_actor_negative_status(opponent_side(actor_side), 102, param0(card));
                 Some(false)
             }
@@ -349,9 +366,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 continue;
             }
             for _ in 0..repeat.max(1) {
-                // 天星•牵引/天星•反击原版传自身格位作 triggerGrid
-                // （Card_11000025.cs:166、Card_11000026.cs:164），决定
-                // 厄劫缠身/梦•厄劫缠身等「同格」开局的目标格。
                 self.apply_opening_effect_for_card_with_trigger_grid(
                     actor_side,
                     &card,

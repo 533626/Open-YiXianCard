@@ -229,14 +229,13 @@ fn endless_collapse_synthetic_fallback_seed_picks_level_one_beng_quan_determinis
         "seeded fallback must complete: {:?}",
         first.evaluation_error
     );
-    // All five temporary picks executed (outer card + 5 temporaries).
     assert_eq!(first.p1.turn.used_card_count, 6);
     let picks = endless_collapse_picks(&first);
     assert_eq!(picks.len(), 5);
     assert!(
         picks
             .iter()
-            .all(|id| matches!(id, 10_000_001 | 10_000_002 | 10_000_003)),
+            .all(|id| matches!(id, 10_000_001..=10_000_003)),
         "fallback picks must come from the Level-1 崩拳 pool: {picks:?}"
     );
     assert!(
@@ -246,8 +245,6 @@ fn endless_collapse_synthetic_fallback_seed_picks_level_one_beng_quan_determinis
         "every seeded decision must carry the fallback seed"
     );
 
-    // Exact same outcome across repeated runs with the same seed.
-    // Pinned seed-42 resolution: exact picks and exact battle outcome.
     assert_eq!(
         picks,
         vec![10_000_003, 10_000_002, 10_000_001, 10_000_003, 10_000_002]
@@ -267,7 +264,6 @@ fn endless_collapse_synthetic_fallback_seed_picks_level_one_beng_quan_determinis
     let second = run_with_seed(Some(42));
     assert_eq!(outcome(&first), outcome(&second));
 
-    // A recorded tape still wins over the fallback seed (exact replay fidelity).
     let mut taped = fixture(&[10_000_065], 1);
     taped.decision_tape = vec![10_000_001, 10_000_002, 10_000_003, 10_000_001, 10_000_002];
     taped.source = Some(FixtureSource {
@@ -281,7 +277,6 @@ fn endless_collapse_synthetic_fallback_seed_picks_level_one_beng_quan_determinis
     assert!(taped_state.decision_tape.is_empty());
     assert!(endless_collapse_picks(&taped_state).is_empty());
 
-    // Still fails closed when the fallback seed is None.
     let mut unseeded = fixture(&[10_000_065], 1);
     unseeded.source = Some(FixtureSource {
         synthetic_decision_fallback_seed: None,
@@ -452,7 +447,6 @@ fn hao_ran_zheng_qi_consumes_full_reduce_loop_including_no_status_markers() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    // Both real reductions applied and every otherParams[0] pick consumed.
     assert_eq!(state.p1.status.internal_injury, 0);
     assert!(
         state.decision_tape.is_empty(),
@@ -462,9 +456,6 @@ fn hao_ran_zheng_qi_consumes_full_reduce_loop_including_no_status_markers() {
 
 #[test]
 fn endless_collapse_skips_negative_pick_as_noop() {
-    // A -1 pick means the game found no eligible 崩拳 (cardItem.InitData(-1) is a
-    // no-op ExecuteEffect), so it must be skipped rather than executed as the
-    // record-only 走火入魔 placeholder.
     let mut fixture = fixture(&[10_000_065], 1);
     fixture.decision_tape = vec![-1, 10_000_003, 10_000_003, 10_000_003, 10_000_003];
     let mut state = ReplayState::test_from_fixture(&fixture);
@@ -473,7 +464,6 @@ fn endless_collapse_skips_negative_pick_as_noop() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    // One skipped pick + four executed temporaries (plus the outer card).
     assert_eq!(state.p1.turn.used_card_count, 5);
     assert!(state.decision_tape.is_empty());
 }
@@ -491,7 +481,5 @@ fn low_tier_meng_kuang_er_on_play_builds_kuang_jian() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    // +1 from the shared 狂剑-use hook and +1 from the card's own otherParams[1]
-    // both land on the frenzy-sword counter (KuangJian), not a dead used-count.
     assert_eq!(state.p1.sword.frenzy_sword - before, 2);
 }

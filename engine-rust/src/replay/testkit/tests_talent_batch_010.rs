@@ -103,15 +103,15 @@ fn talents_3_26_and_33_apply_exact_opening_resources_and_zero_based_star_slot() 
 fn buff_327_snapshot_tracks_pending_five_element_activation() {
     let mut p1 = player(deck_with(vec![original_card(2000010), original_card(7000035)]));
     p1.active_slot_count = 2;
-    p1.talents = vec![82]; // 五行印记
+    p1.talents = vec![82];
     let mut state =
         ReplayState::test_from_fixture(&fixture(p1, player(deck_with(vec![basic_attack()]))));
 
     let pending = |state: &ReplayState| state.p1.detailed_side_state().machine_buffs[&327];
     assert_eq!(pending(&state), 1);
-    state.test_execute_one_card(PlayerSide::P1); // 聚灵丹 does not consume it.
+    state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(pending(&state), 1);
-    state.test_execute_one_card(PlayerSide::P1); // 金灵•铁骨 consumes it.
+    state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(pending(&state), 0);
 }
 
@@ -311,11 +311,11 @@ fn set_formation(state: &mut ReplayState, branch: FormationBranch, value: i64) {
 
 fn generated_card_id(branch: FormationBranch) -> i64 {
     match branch {
-        FormationBranch::Water => 7_000_003, // water generates wood
-        FormationBranch::Earth => 7_000_001, // metal triggers earth formation
-        FormationBranch::Fire => 7_000_011,  // earth triggers fire formation
-        FormationBranch::Metal => 7_000_006, // water triggers metal formation
-        FormationBranch::Wood => 7_000_009,  // fire triggers wood formation
+        FormationBranch::Water => 7_000_003,
+        FormationBranch::Earth => 7_000_001,
+        FormationBranch::Fire => 7_000_011,
+        FormationBranch::Metal => 7_000_006,
+        FormationBranch::Wood => 7_000_009,
     }
 }
 

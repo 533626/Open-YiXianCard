@@ -81,6 +81,7 @@ fn talent_52_replaces_eighth_basic_attack_with_seven_stars_stabilize_soul() {
                 fate_strategy_temp_datas: Default::default(),
                 xian_mo_strategies: Vec::new(),
                 xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
                 active_slot_count: 8,
                 initial_defense: 0,
                 initial_anima: 0,
@@ -113,6 +114,7 @@ fn talent_52_replaces_eighth_basic_attack_with_seven_stars_stabilize_soul() {
                 fate_strategy_temp_datas: Default::default(),
                 xian_mo_strategies: Vec::new(),
                 xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
                 active_slot_count: 8,
                 initial_defense: 0,
                 initial_anima: 0,
@@ -333,6 +335,7 @@ fn talent_198_upgrades_solitary_void_golden_book_without_adjacent_basics() {
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 8,
         initial_defense: 0,
         initial_anima: 0,
@@ -354,7 +357,6 @@ fn talent_198_upgrades_solitary_void_golden_book_without_adjacent_basics() {
         hand_cards: vec![],
         cards: cards.clone(),
     };
-    // No tiger body (125) here; the hp argument only gates talent 125.
     apply_deck_start_talent_effects(&mut cards, &fixture, fixture.base_max_hp);
     assert_eq!(cards[1].id, 20_215, "expected upgraded 孤虚金书 id 20215");
 }
@@ -463,6 +465,7 @@ fn talent_198_upgrades_solitary_void_golden_book_from_tier_one_without_overshoot
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 8,
         initial_defense: 0,
         initial_anima: 0,
@@ -484,7 +487,6 @@ fn talent_198_upgrades_solitary_void_golden_book_from_tier_one_without_overshoot
         hand_cards: vec![],
         cards: cards.clone(),
     };
-    // No tiger body (125) here; the hp argument only gates talent 125.
     apply_deck_start_talent_effects(&mut cards, &fixture, fixture.base_max_hp);
     assert_eq!(
         cards[1].id, 20_215,
@@ -527,6 +529,7 @@ fn talent_125_checks_boundary_hp_instead_of_max_hp() {
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 8,
         initial_defense: 0,
         initial_anima: 0,
@@ -548,9 +551,6 @@ fn talent_125_checks_boundary_hp_instead_of_max_hp() {
         hand_cards: vec![],
         cards: cards.clone(),
     };
-    // The gate uses the actor's hp at its own OnBattleStarted boundary (the
-    // caller's sampled battleStartHp for the first actor, live hp after the
-    // first actor's opening for the second), never the constructed maxHp.
     apply_deck_start_talent_effects(&mut cards, &fixture, 119);
     assert_eq!(cards[0].id, 38);
     assert_eq!(cards[0].other_params, vec![2]);
@@ -698,7 +698,6 @@ fn temporary_effect_restores_outer_context_and_clears_shared_attack_window() {
         },
     );
     let mut state = ReplayState::test_from_fixture(&fixture);
-    // This lifecycle-only card deliberately reuses the audited one-hit body.
     let mut selected = test_card(9_999_991, 145, "震雷剑·临时");
     selected.attack = Some(10);
     state.p1.astrology.thunder_mindset = 40;
@@ -733,9 +732,6 @@ fn temporary_effect_restores_outer_context_and_clears_shared_attack_window() {
     assert_eq!(state.active_effect_frame(), Some(&outer_frame));
     assert!(state.p1.fate.rear_move_succeeded);
 
-    // The original DanKaGongJiJiShu counter is shared with nested effects and
-    // removed by every OnAfterExecuted. The temporary card's attack therefore
-    // cannot make the outer non-attacking card consume Heaven Cycle Formation.
     state.apply_regular_after_card_effect_hooks(PlayerSide::P1, &outer_effect, 0, false);
     assert_eq!(state.p2.core.hp, 16);
     assert_eq!(state.p1.formations.heaven_cycle_sword_formation, 1);

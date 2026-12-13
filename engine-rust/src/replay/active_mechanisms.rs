@@ -2,9 +2,6 @@ use super::dream_mirage_hooks::deck_hook_flags;
 use super::ReplayState;
 use crate::model::CardDefinition;
 
-/// Active mechanism family bitmask for hot-path hook gating.
-/// If a battle has no cards, fates, talents, or sects belonging to a mechanism family,
-/// calls to that family's hook functions are short-circuited immediately.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct ActiveMechanisms(pub u32);
 
@@ -69,7 +66,6 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
 
     let base_id = super::support::normalized_base_id(card);
 
-    // Mirage / Dream
     if name.contains('梦')
         || name.contains('幻')
         || deck_hook_flags(card) != 0
@@ -81,7 +77,6 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
         mask.insert(ActiveMechanisms::MIRAGE);
     }
 
-    // Formation
     if name.contains('阵')
         || card.card_type.as_ref().map_or(0, |c| c.value) == super::CARD_TYPE_SUSTAIN
         || super::formations::FORMATION_HANDLED_IDS.contains(&base_id)
@@ -89,12 +84,10 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
         mask.insert(ActiveMechanisms::FORMATION);
     }
 
-    // Thunder
     if name.contains('雷') || id == 29 || id == 4_000_030 || (4_000_070..=4_040_075).contains(&id) {
         mask.insert(ActiveMechanisms::THUNDER_MINDSET);
     }
 
-    // Elements
     if name.contains("五行")
         || name.contains("金灵")
         || name.contains("木灵")
@@ -106,27 +99,22 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
         mask.insert(ActiveMechanisms::ELEMENT_FLOW);
     }
 
-    // Sword
     if name.contains('剑') || id == 19 || (1_000_000..2_000_000).contains(&id) {
         mask.insert(ActiveMechanisms::SWORD_SECT);
     }
 
-    // Beng
     if name.contains('崩') || (10_000_000..11_000_000).contains(&id) {
         mask.insert(ActiveMechanisms::BENG_QUAN);
     }
 
-    // Astrology
     if name.contains('星') || name.contains('卦') || (4_000_000..5_000_000).contains(&id) {
         mask.insert(ActiveMechanisms::ASTROLOGY);
     }
 
-    // Music
     if card.career_name.as_deref() == Some("QinShi") || name.contains('琴') {
         mask.insert(ActiveMechanisms::MUSIC);
     }
 
-    // Ronghui
     let base_id = super::support::normalized_base_id(card);
     if name.contains("融汇")
         || (177..=210).contains(&base_id)
@@ -137,7 +125,6 @@ pub(super) fn card_active_mechanisms(card: &CardDefinition) -> ActiveMechanisms 
         mask.insert(ActiveMechanisms::RONGHUI);
     }
 
-    // Chance
     if (99_000_000..100_000_000).contains(&id) || name.contains("机缘") {
         mask.insert(ActiveMechanisms::CHANCE);
     }
@@ -215,9 +202,6 @@ pub(super) fn identity_active_mechanisms(
 
 fn player_static_mechanisms(player: &super::ReplayPlayer) -> ActiveMechanisms {
     let mut mask = player.identity.mechanisms();
-    // A true deck/identity bit already dominates its dynamic-state disjunct.
-    // Keep every refresh, but do not construct/compare a large default state
-    // when that comparison cannot change the resulting bit.
     for slot in player.deck.slots.iter() {
         mask.insert(slot.card.mechanisms());
     }
@@ -246,8 +230,6 @@ fn insert_player_dynamic_mechanisms(player: &super::ReplayPlayer, mask: &mut Act
     if !mask.has(ActiveMechanisms::FATE_STRATEGY) && player.fate.is_nondefault() {
         mask.insert(ActiveMechanisms::FATE_STRATEGY);
     }
-    // These counters imply nondefault fate, and affect OTHER families. They
-    // must still be checked when FATE_STRATEGY was supplied by the identity.
     if player.fate.ke_yin_jing_lei != 0 {
         mask.insert(ActiveMechanisms::THUNDER_MINDSET);
     }
@@ -289,8 +271,6 @@ fn player_active_mechanisms(player: &super::ReplayPlayer) -> ActiveMechanisms {
 pub(super) fn detect_active_mechanisms<const OBSERVE: bool>(
     state: &ReplayState<OBSERVE>,
 ) -> ActiveMechanisms {
-    // The detector consumes the UNION, so either side can supply a bit before
-    // the dynamic disjuncts of either side are considered. No cached state.
     let mut mask = player_static_mechanisms(&state.p1) | player_static_mechanisms(&state.p2);
     insert_player_dynamic_mechanisms(&state.p1, &mut mask);
     insert_player_dynamic_mechanisms(&state.p2, &mut mask);
@@ -314,7 +294,6 @@ mod cache_tests {
     fn immutable_cache_matches_original_and_same_id_fixture_overrides() {
         for card in original_config::original_base_card_definitions() {
             check(card.clone());
-            // ID alone is deliberately insufficient as a cache key.
             let mut patched = card.clone();
             patched.name = "梦幻阵雷五行金灵木灵水灵火灵土灵剑崩星卦琴融汇机缘".into();
             patched.career_name = Some("QinShi".into());

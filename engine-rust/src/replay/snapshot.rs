@@ -43,8 +43,6 @@ impl ReplayPlayer {
             action_again_count: self.turn.action_again_count,
             quan_stance: self.beng.quan_stance,
             gun_stance: self.beng.gun_stance,
-            // 全量暴露缺口（档 1a/1b）：与 detail_entries 同口径，见
-            // build_display_gap_report.py 锚定表（原版 RefreshBuff 会显示）。
             metal_ring: self.sword.metal_ring,
             sword_energy: self.sword.sword_energy,
             water_month_sword_formation: self.sword.water_month_sword_formation,
@@ -55,6 +53,7 @@ impl ReplayPlayer {
             spring_flow: self.elements.spring_flow,
             water_stealth: self.elements.water_stealth,
             metal_iron_bone: self.elements.metal_iron_bone,
+            xian_mo_ji_qu_xue: self.elements.xian_mo_ji_qu_xue,
             earth_eight_wastes: self.elements.earth_eight_wastes,
             wood_array: self.elements.wood_array,
             wood_scattered_branches: self.elements.wood_scattered_branches,
@@ -325,6 +324,13 @@ impl ReplayPlayer {
             "metalIronBone",
             "铁骨",
             self.elements.metal_iron_bone,
+        );
+        push_nonzero(
+            &mut entries,
+            "五行",
+            "xianMoJiQuXue",
+            "汲血",
+            self.elements.xian_mo_ji_qu_xue,
         );
         push_nonzero(
             &mut entries,
@@ -689,8 +695,6 @@ impl ReplayPlayer {
             "恢复",
             self.status.recovery,
         );
-        // 原版 BuffType.Min = 367（冥），BuffConfig 分类 Negative；
-        // 旧 label「冥想」未锚定原版枚举，按 AGENTS.md 原文优先改为「冥」。
         push_nonzero(
             &mut entries,
             "状态",

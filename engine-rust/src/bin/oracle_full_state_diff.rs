@@ -33,10 +33,9 @@ use yixian_engine::oracle::buff_map::{
     compare_side, load_rust_buff_key_map, original_buff_archive_anchor, BuffDiff, CoreDiff, Side,
     UnmappedBuffEntry,
 };
-use yixian_engine::oracle::diff::{headless, parse_original_oracle_run};
+use yixian_engine::oracle::diff::parse_original_oracle_run;
 use yixian_engine::oracle::events::run_replay_event_stream_extended;
 
-/// `$HOME` 之后的 traceRoot 段（TS gameRoot/BepInEx/TraceLogs）。
 const TRACE_ROOT_PARTS: [&str; 7] = [
     ".steam",
     "debian-installation",
@@ -48,7 +47,6 @@ const TRACE_ROOT_PARTS: [&str; 7] = [
 ];
 
 struct Options {
-    headless: bool,
     all_buffs: bool,
     case_id: String,
     from: i64,
@@ -91,8 +89,6 @@ fn run() -> Result<(), String> {
     let trace_text = String::from_utf8(trace_bytes)
         .map_err(|_| "trace bytes are not valid UTF-8".to_string())?;
 
-    // manifest 每次 stage 只含最近一批（golden runner 结束后还会清掉整个目录）；
-    // 显式 --fixture 时不再读 manifest；缺失时给可诊断错误而非裸 ENOENT。
     let fixture_path: PathBuf = match &options.fixture_path {
         Some(path) => path.clone(),
         None => {
@@ -113,46 +109,18 @@ fn run() -> Result<(), String> {
         }
     };
 
-    let (obs, batch, run_id) = if options.headless {
-        let fixture_bytes = std::fs::read(&fixture_path).map_err(|e| e.to_string())?;
-        let fixture: Value = serde_json::from_slice(&fixture_bytes).map_err(|e| e.to_string())?;
-        let build = fixture["source"]["steamBuild"]
-            .as_str()
-            .ok_or("missing fixture build")?;
-        if build.is_empty() || !build.bytes().all(|b| b.is_ascii_digit()) {
-            return Err("invalid fixture build".into());
-        }
-        let path = repo_root
-            .join("research/original-game/headless-oracle/qualification")
-            .join(format!("{build}.receipt.json"));
-        let witness = serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        let receipt = serde_json::from_str(&trace_text).map_err(|e| e.to_string())?;
-        (
-            headless::observation(
-                &receipt,
-                &options.case_id,
-                &sha256_hex(&fixture_bytes),
-                build,
-                &witness,
-            )?,
-            None,
-            None,
-        )
-    } else {
-        let run = parse_original_oracle_run(
-            &trace_text,
-            options.batch_id.as_deref(),
-            options.run_id.as_deref(),
-        )?;
-        let obs = run
-            .observations
-            .into_iter()
-            .find(|(id, _)| id == &options.case_id)
-            .ok_or_else(|| format!("trace has no observation for {}", options.case_id))?
-            .1;
-        (obs, Some(run.batch_id), run.run_id)
-    };
+    let original = parse_original_oracle_run(
+        &trace_text,
+        options.batch_id.as_deref(),
+        options.run_id.as_deref(),
+    )?;
+    let obs = original
+        .observations
+        .into_iter()
+        .find(|(id, _)| id == &options.case_id)
+        .ok_or_else(|| format!("trace has no observation for {}", options.case_id))?
+        .1;
+    let (batch, run_id) = (Some(original.batch_id), original.run_id);
     let map_path = repo_root.join("battle-evaluator/generated/buff-id-rust-key-map.json");
     let archive_path = repo_root.join("battle-evaluator/generated/buff-category-archive.json");
     let map = load_rust_buff_key_map(&map_path, &archive_path)?;
@@ -165,29 +133,8 @@ fn run() -> Result<(), String> {
     let replay = yixian_engine::load_fixture_file(&fixture_path).and_then(|fixture| {
         run_replay_event_stream_extended(&fixture, &fixture_path.to_string_lossy())
     });
-    let stream = match replay {
-        Ok(stream) => stream,
-        Err(error) => {
-            let message = format!("Rust extended event replay failed (1): Error: {error}");
-            if options.headless
-                && matches!(
-                    error,
-                    yixian_engine::EngineError::Battle(_)
-                        | yixian_engine::EngineError::InvalidFixture(_)
-                )
-            {
-                if let Some(path) = &options.json_path {
-                    let report = serde_json::json!({
-                        "schemaVersion": 1, "caseId": options.case_id, "failed": true,
-                        "status": "engine-blocked", "error": message,
-                        "source": {"producer": headless::PRODUCER, "traceSha256": trace_sha256}
-                    });
-                    std::fs::write(path, report.to_string()).map_err(|e| e.to_string())?;
-                }
-            }
-            return Err(message);
-        }
-    };
+    let stream =
+        replay.map_err(|error| format!("Rust extended event replay failed (1): Error: {error}"))?;
     let rust_checkpoints: Vec<&yixian_engine::oracle::buff_map::RustExtendedEvent> = stream
         .events
         .iter()
@@ -250,8 +197,7 @@ fn run() -> Result<(), String> {
             (Some(o), Some(r)) => {
                 o.actor_turn != r.turn
                     || o.actor_side != r.actor
-                    // TS：o.cardId !== (r.cardId ?? "?") —— r 无 cardId 时必 diverge。
-                    || r.card_id.map_or(true, |card_id| o.card_id != card_id)
+                    || r.card_id != Some(o.card_id)
             }
             _ => false,
         };
@@ -343,6 +289,27 @@ fn run() -> Result<(), String> {
         machine_mismatches += machine_diffs.len();
         let mut checkpoint =
             checkpoint_report_json(i, &side_diffs, &buff_side_diffs, &unmapped_side);
+        checkpoint["originalEvent"] = serde_json::json!(original.map(|event| {
+            serde_json::json!({
+                "turn": event.actor_turn,
+                "side": event.actor_side.as_str(),
+                "cardId": event.card_id,
+            })
+        }));
+        checkpoint["rustEvent"] = serde_json::json!(rust.map(|event| {
+            serde_json::json!({
+                "turn": event.turn,
+                "side": event.actor.as_str(),
+                "cardId": event.card_id,
+            })
+        }));
+        checkpoint["eventPairStatus"] = Value::from(match (original, rust) {
+            (Some(_), Some(_)) if identity_diverged => "different-event",
+            (Some(_), Some(_)) => "same-event",
+            (Some(_), None) => "original-only",
+            (None, Some(_)) => "rust-only",
+            (None, None) => unreachable!("checkpoint exists on at least one side"),
+        });
         if !machine_diffs.is_empty() {
             println!(
                 "       machine BuffType differences {}",
@@ -354,7 +321,6 @@ fn run() -> Result<(), String> {
         i += 1;
     }
 
-    // 终局三元 exact + 终局全量状态对照。
     let mut terminal_unmapped = Vec::new();
     let mut terminal_exact = false;
     let mut terminal_machine_expected = 0;
@@ -375,7 +341,6 @@ fn run() -> Result<(), String> {
                     && terminal.hp_delta
                         == end.p1.get("hp").unwrap_or(0) - end.p2.get("hp").unwrap_or(0)
             }
-            // TS：winner 对 undefined / hpDelta 对 NaN 的比较恒为 false。
             None => false,
         };
         if let Some(end) = rust_end {
@@ -437,7 +402,7 @@ fn run() -> Result<(), String> {
             && terminal
                 .p1_state
                 .as_ref()
-                .map_or(true, |state| state.buffs.is_none())
+                .is_none_or(|state| state.buffs.is_none())
         {
             println!(
                 "       note: terminal buffs absent — 终局 buffs 无法对照，按 fail-closed 判定失败（采集需 CaptureBuffSnapshot=true）"
@@ -529,7 +494,6 @@ fn parse_args(trace_root: &Path) -> Result<Options, String> {
     let argv: Vec<String> = std::env::args().skip(1).collect();
     let mut positionals: Vec<String> = Vec::new();
     let mut manifest_path: Option<String> = None;
-    let mut headless = false;
     let mut all_buffs = false;
     let mut trace_path: Option<String> = None;
     let mut json_path: Option<String> = None;
@@ -547,7 +511,6 @@ fn parse_args(trace_root: &Path) -> Result<Options, String> {
                 }
             }
             "--all-buffs" => all_buffs = true,
-            "--headless" => headless = true,
             "--trace" => {
                 index += 1;
                 if index < argv.len() {
@@ -602,19 +565,8 @@ fn parse_args(trace_root: &Path) -> Result<Options, String> {
     let default_manifest = trace_root
         .join("original-oracle-cases")
         .join("oracle-manifest.json");
-    if headless
-        && (trace_path.is_none()
-            || fixture_path.is_none()
-            || batch_id.is_some()
-            || run_id.is_some())
-    {
-        return Err(
-            "--headless requires --trace and --fixture and takes one standalone receipt".into(),
-        );
-    }
     Ok(Options {
         all_buffs,
-        headless,
         case_id,
         from,
         to,
@@ -634,7 +586,6 @@ fn parse_args(trace_root: &Path) -> Result<Options, String> {
     })
 }
 
-/// TS `Number(arg ?? default)` + `Number.isInteger` + `>= 0` 的等价解析。
 fn parse_index_arg(arg: Option<String>, label: &str, default: i64) -> Result<i64, String> {
     let Some(raw) = arg else {
         return Ok(default);
@@ -679,7 +630,7 @@ fn latest_trace_path(root: &Path) -> Result<PathBuf, String> {
         let modified = info
             .modified()
             .map_err(|error| format!("stat {}: {error}", path.display()))?;
-        if latest.as_ref().map_or(true, |(_, time)| modified > *time) {
+        if latest.as_ref().is_none_or(|(_, time)| modified > *time) {
             latest = Some((path, modified));
         }
     }
@@ -688,7 +639,6 @@ fn latest_trace_path(root: &Path) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("no yixian-trace-*.jsonl under {}", root.display()))
 }
 
-/// manifest 缺失时给可诊断错误（与 TS ENOENT 分支文案逐字一致）。
 fn resolve_runtime_case_from_manifest(
     manifest_path: &Path,
     case_id: &str,
@@ -717,8 +667,6 @@ fn resolve_runtime_case_from_manifest(
         .map(str::to_string))
 }
 
-/// `fixturePathFromRuntimeCase`：manifest 内 fixture 必须是 repo 相对路径
-/// 且不得逃出 repo 根（词法判定，与 TS resolve/relative 一致）。
 fn fixture_path_from_runtime_case(
     repo_root: &Path,
     case_id: &str,
@@ -740,7 +688,6 @@ fn fixture_path_from_runtime_case(
     Ok(path)
 }
 
-/// TS `String.prototype.padStart` 无关；`formatBuff` 的逐字文本。
 fn format_buff(diff: &BuffDiff) -> String {
     let entry = &diff.entry;
     format!(
@@ -823,7 +770,6 @@ fn buff_diff_json(diff: &BuffDiff) -> Value {
     Value::Object(map)
 }
 
-/// CaseReport（TS `JSON.stringify(report, null, 2)` 的同形 JSON，键序逐字一致）。
 #[allow(clippy::too_many_arguments)]
 fn case_report_json(
     options: &Options,
@@ -857,9 +803,6 @@ fn case_report_json(
         "traceSha256".into(),
         Value::String(trace_sha256.to_string()),
     );
-    if options.headless {
-        source.insert("producer".into(), Value::from(headless::PRODUCER));
-    }
     report.insert("source".into(), Value::Object(source));
     let mut run_json = Map::new();
     if let Some(batch) = batch {
@@ -942,7 +885,6 @@ fn case_report_json(
     Ok(Value::Object(report))
 }
 
-/// TS `resolve` 的词法等价：相对路径按 cwd（或显式 base）拼接后规范化。
 fn resolve_path(base: Option<&Path>, path: &str) -> PathBuf {
     let candidate = Path::new(path);
     let joined = if candidate.is_absolute() {
@@ -997,10 +939,10 @@ fn sha256_hex(data: &[u8]) -> String {
         message.push(0);
     }
     message.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in message.chunks_exact(64) {
+    for chunk in message.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (index, word) in chunk.chunks_exact(4).enumerate() {
-            w[index] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+        for (index, word) in chunk.as_chunks::<4>().0.iter().enumerate() {
+            w[index] = u32::from_be_bytes(*word);
         }
         for index in 16..64 {
             let s0 = w[index - 15].rotate_right(7)

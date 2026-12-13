@@ -299,7 +299,6 @@ fn invalid_actor_fails_closed() {
     assert!(error.contains("must be p1 or p2"), "{error}");
 }
 
-// ---- compareSide 四分类 ----
 
 fn compare_entries() -> Vec<RustBuffMapEntry> {
     vec![
@@ -453,7 +452,6 @@ fn compare_side_core_diffs_and_missing_max_hp() {
     assert!(result.is_err(), "missing maxHp must throw");
 }
 
-// ---- unmappedOriginalBuffEntries 零值过滤与映射内排除 ----
 
 #[test]
 fn unmapped_filters_zero_and_mapped_keys() {
@@ -491,7 +489,6 @@ fn unmapped_all_zero_is_empty() {
     assert!(unmapped.is_empty());
 }
 
-// ---- 核心四元取值辅助 ----
 
 #[test]
 fn core_snapshot_value_missing_field_throws() {
@@ -528,7 +525,6 @@ fn rust_snapshot_value_maps_field_names() {
     assert_eq!(rust_snapshot_value(&rust, CoreField::Anima), 4);
 }
 
-// ---- original oracle diff control plane ----
 
 fn runtime_case() -> OriginalOracleRuntimeCase {
     serde_json::from_value(json!({
@@ -839,7 +835,6 @@ fn selects_latest_completed_batch_and_associates_card_checkpoints() {
     assert_eq!(checkpoint.p2_state.max_hp, Some(30));
     assert_eq!(checkpoint.p2_state.def, Some(0));
     assert!(checkpoint.p2_state.card_queue.is_none());
-    // 派生字段照 TS 断言：JSON 序列化形状里的键序（caseId 在前，timeout 在后）。
     let observation_json = serde_json::to_value(observation).expect("observation serializes");
     let keys: Vec<&str> = observation_json
         .as_object()
@@ -1075,7 +1070,6 @@ fn provenance_validation_reports_each_drift_field() {
     assert!(identical.is_empty());
 }
 
-// ---- original oracle Rust engine side（进程内） ----
 
 #[test]
 fn replays_an_admitted_fixture_through_the_extended_stream() {

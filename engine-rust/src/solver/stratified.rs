@@ -7,11 +7,6 @@ pub(super) fn collect_stratified_candidate_decks(
     visit_seed: u64,
     max_evaluations: usize,
 ) -> CandidateDeckCollection {
-    // Native analysis can afford a million-candidate population before seeded
-    // stratification. Browser WASM has a fixed linear memory and otherwise
-    // traps on ordinary current-sect pools long before evaluating the requested
-    // 2k candidates. Keep native certification unchanged while bounding the
-    // browser population to a useful multiple of its visible evaluation budget.
     #[cfg(target_arch = "wasm32")]
     let population_limit =
         STRATIFIED_POPULATION_LIMIT.min(max_evaluations.saturating_mul(8).max(max_evaluations));

@@ -256,7 +256,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         };
         let before = *field;
-        // 原版 BattleCharacter.AddMengEJieSkipPos：MengEJie 是位掩码 buff，
+        // 原版 BattleCharacter.AddMengEJieSkipPos：MengEJie 是位掩码 buff。
         // 同一格重复 Add 必须幂等（buffValue |= 1 << grid）。通用 += 会在
         // 重复 Add 时进位（8 + 8 = 16），把跳过位搬到错误的格。
         // oracle 锚点：hf-latest-33065000 pa_cc424d2a——
@@ -312,10 +312,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.actor(actor_side).dream_mirage.action_again_limit
     }
 
-    /// BattleCharacter.ModifyHp/ModifyDef:9758-9767,10060-10088.
-    /// `resolved_delta` is the post-modifier positive request, not the
-    /// capped actual gain; overhealing therefore still reflects the full
-    /// original amount.
     pub(super) fn apply_dream_mirage_positive_resource_gain_damage(
         &mut self,
         actor_side: PlayerSide,

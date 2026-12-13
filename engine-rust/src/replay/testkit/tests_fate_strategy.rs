@@ -75,7 +75,6 @@ const QI_XING_REQUIRE_CASES: &[QiXingRequireCase] = &[
 
 fn run_qi_xing_require_case(case: &QiXingRequireCase) {
     let star = original_config::original_card_definition(4_000_010).expect("星弈•夹");
-    // (fate 331, xianmo 7056, charges consumed, star added)
     let fate = case.fate;
     let xianmo = case.xianmo;
     let consumed = case.consumed;
@@ -371,20 +370,15 @@ fn fate_strategy_396_thunder_hook_clears_layers_adds_wound_and_shatters_attack()
     );
     state.apply_before_execute_effect_hooks(PlayerSide::P1, &thunder, 0, false);
 
-    // 26125017: the hook moved from before-card to CalculateAttack, so the
-    // layers survive the before-hooks and clear on the first attack segment.
     assert_eq!(state.p1.fate.ke_yin_jing_lei, 1);
     state.apply_attack(PlayerSide::P1, 3, 0);
     assert_eq!(state.p1.fate.ke_yin_jing_lei, 0);
     assert_eq!(state.p2.status.external_injury, 1);
-    // 第一段攻击碎防：防御 5 全碎（3×2>=5 → 3+ceil(5/2)=6，吸收 5）。
     assert_eq!(state.p2.core.defense, 0);
-    // 同一卡行动内的后续攻击段仍然碎防（原版 340 不按段消耗）。
     state.p2.core.defense = 5;
     state.apply_attack(PlayerSide::P1, 3, 0);
     assert_eq!(state.p2.core.defense, 0);
     state.end_effect_invocation(PlayerSide::P1, kind);
-    // 卡行动结束后碎防不再生效（AfterCardAction 已移除 340）。
     state.p2.core.defense = 5;
     state.apply_attack(PlayerSide::P1, 3, 0);
     assert_eq!(state.p2.core.defense, 2);
@@ -401,7 +395,6 @@ fn fate_strategy_396_non_thunder_card_does_not_consume_jing_lei() {
 
     assert_eq!(state.p1.fate.ke_yin_jing_lei, 1);
     assert_eq!(state.p2.status.external_injury, 0);
-    // 非雷牌不发放碎防：防御 5 对攻击 3 正常吸收 3 剩 2。
     state.p2.core.defense = 5;
     state.apply_attack(PlayerSide::P1, 3, 0);
     assert_eq!(state.p2.core.defense, 2);
@@ -448,8 +441,6 @@ fn fate_strategy_398_does_not_heal_when_star_chess_break_skips_fifth_grid() {
     for _ in 0..4 {
         state.test_execute_one_card(PlayerSide::P1);
     }
-    // 第 5 次取牌前才获得星弈断层（模拟对方星弈•断命中）：星弈断的 while
-    // 在 FS398 之前，第 5 格被它跳掉时 FS398 循环重入看到的已是下一张牌。
     state.p1.astrology.star_chess_break = 1;
     state.test_execute_one_card(PlayerSide::P1);
 
@@ -459,7 +450,6 @@ fn fate_strategy_398_does_not_heal_when_star_chess_break_skips_fifth_grid() {
         .filter(|event| event.card_id == Some(129))
         .count();
     assert_eq!(completed, 1);
-    // 星弈断先吃掉第 5 格：不加血，星弈断层数归零。
     assert_eq!(state.p1.astrology.star_chess_break, 0);
     assert_eq!(state.p1.core.hp, 90);
 }
@@ -541,8 +531,6 @@ fn fate_strategy_407_does_not_consume_when_204_converts_anima_to_physique() {
     state.gain_anima(PlayerSide::P1, 1);
 
     assert_eq!(state.p1.fate.wu_you_ling_niang, 3);
-    // Talent 204's physique conversion itself raises max HP by one; no
-    // additional +4/+4 from Fate 407 is applied.
     assert_eq!((state.p1.core.hp, state.p1.core.max_hp), (100, 101));
     assert_eq!(state.p1.core.anima, 0);
     assert_eq!(state.p1.core.physique, 1);
@@ -594,8 +582,6 @@ fn fate_strategy_402_checks_star_slot_before_card_body_mutates_slots() {
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player()));
     let tian_yuan = original_config::original_card_definition(4_000_045).expect("missing 天元心法");
 
-    // 天元心法 makes every grid a star slot in its body.  XingYuan is an
-    // OnBeforeExecuted hook, so slot 0 is not retroactively eligible here.
     state.apply_xing_yuan_before_card_hook(PlayerSide::P1, 0);
     state.test_apply_card_effect(PlayerSide::P1, &tian_yuan, 0);
     assert!(state.p1.astrology.star_slots.contains(&0));
@@ -845,7 +831,6 @@ fn fate_strategy_397_grants_star_power_with_exp_advantage_branch() {
     assert_eq!(state.p1.astrology.star_power, 2);
     assert_eq!(state.p2.astrology.star_power, 0);
 
-    // 假分支：exp 未领先 ≥5 时只 +1。
     let mut equal = player();
     equal.fate_strategies = vec![397];
     equal.last_round_exp = 46;
@@ -881,7 +866,6 @@ fn fate_strategy_428_palm_card_retains_momentum_on_attack() {
     let mut non_palm_card = basic_attack();
     non_palm_card.name = "连环拳".to_string().into();
 
-    // 1. Fate 428 + 掌牌：气势不递减
     let mut p1 = player();
     p1.fate_strategies = vec![428];
     p1.cards = vec![palm_card.clone(); DECK_SIZE];
@@ -894,7 +878,6 @@ fn fate_strategy_428_palm_card_retains_momentum_on_attack() {
         "palm card under fate 428 should retain momentum"
     );
 
-    // 2. Fate 428 + 非掌牌：气势正常消耗 1 点
     let mut p1_non_palm = player();
     p1_non_palm.fate_strategies = vec![428];
     p1_non_palm.cards = vec![non_palm_card.clone(); DECK_SIZE];
@@ -906,7 +889,6 @@ fn fate_strategy_428_palm_card_retains_momentum_on_attack() {
         "non-palm card under fate 428 should consume 1 momentum"
     );
 
-    // 3. 无 Fate 428 + 掌牌：气势正常消耗 1 点
     let mut p1_no_fate = player();
     p1_no_fate.cards = vec![palm_card; DECK_SIZE];
     let mut state_no_fate = ReplayState::test_from_fixture(&fixture(p1_no_fate, player()));
@@ -936,16 +918,14 @@ fn card_10000092_ling_kong_fei_sao_uses_half_anima_attack() {
     let mut p1 = player();
     p1.cards = vec![card.clone(); DECK_SIZE];
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player()));
-    state.p1.core.anima = 5; // 5 anima -> 5 / 2 = 2 bonus attack -> total attack 8 + 2 = 10
+    state.p1.core.anima = 5;
     state.execute_actor_turn();
 
-    // p2 takes 10 damage: 100 - 10 = 90
     assert_eq!(state.p2.core.hp, 90);
 }
 
 #[test]
 fn card_10000092_ling_kong_fei_sao_hp_cost_is_two() {
-    // CardConfig 凌空飞扫 hpCost = 2；对局内降级（厄劫缠身）重查 catalog 同样是 2。
     let card = original_card_definition_by_id(10_000_092).unwrap();
     assert_eq!(card.hp_cost, Some(2));
 
@@ -954,7 +934,7 @@ fn card_10000092_ling_kong_fei_sao_hp_cost_is_two() {
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player()));
     state.p1.core.hp = 100;
     state.execute_actor_turn();
-    assert_eq!(state.p1.core.hp, 98); // 100 - 2 = 98
+    assert_eq!(state.p1.core.hp, 98);
 }
 
 const BENT_BOW_CASES: &[BentBowCase] = &[
@@ -996,9 +976,6 @@ crate::data_driven_cases! {
 
 #[test]
 fn card_4000097_bent_bow_heal_amount_first_play() {
-    // 4010097 首次打出（先机生效、后招不成立），
-    // 46/97 → maxHp 117、hp 66、本场累计回血 +20，对方不受击。
-    // oracle 锚点：pa_373320dc f4eu5d4/round-12 cp26。
     let card = original_card_definition_by_id(4_010_097).expect("missing 弯弓射虎 4010097");
     let mut p1 = player();
     p1.cards = vec![card.clone(); DECK_SIZE];
@@ -1054,12 +1031,10 @@ fn fate_strategy_128_water_spirit_card_grants_sharpness() {
     state.apply_selected_card_hooks(PlayerSide::P1, &water_card, 0);
     assert_eq!(state.p1.sword.sharpness, 1);
 
-    // 对照：无 Fate 128 时水灵牌不加锋锐。
     let mut state_no_fate = ReplayState::test_from_fixture(&fixture(player(), player()));
     state_no_fate.apply_selected_card_hooks(PlayerSide::P1, &water_card, 0);
     assert_eq!(state_no_fate.p1.sword.sharpness, 0);
 
-    // 对照：持 Fate 128 打金灵牌不加锋锐，旧行为（+1 灵气）保持。
     let mut gold_card = basic_attack();
     gold_card.name = "金灵•铁骨".to_string().into();
     let mut p1_gold = player();

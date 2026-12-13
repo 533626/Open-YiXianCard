@@ -1,6 +1,3 @@
-// Expand the canonical phase table at compile time so the transaction does
-// not carry an iterator and an Option across dynamic phase dispatch. The const
-// check pins every index to exactly one entry, in table order.
 macro_rules! static_phases {
     ($phase:ident in $table:ident [$($index:literal),+ $(,)?] $body:block) => {
         const _: () = {
@@ -49,8 +46,6 @@ mod cards_missing;
 mod cards_qixing;
 mod cards_ronghui;
 mod cards_ronghui_early;
-// Synthetic-oracle card bodies are production settlement. #[path] keeps them
-// direct children of this module; the files live in replay/synthetic/.
 #[path = "replay/synthetic/cards_synthetic_full_scope_candidates.rs"]
 mod cards_synthetic_full_scope_candidates;
 #[path = "replay/synthetic/cards_synthetic_oracle_dream_mirage_pilot.rs"]
@@ -80,6 +75,8 @@ mod observation;
 mod original_build_profile;
 mod original_config;
 mod xian_mo;
+mod xian_mo_310xx;
+mod xian_mo_play;
 pub use observation::{
     ReplayAttackSegment, ReplayDetailEntry, ReplayDetailedEvent, ReplayDetailedRun,
     ReplayDetailedSideState, ReplayDetailedStep, ReplayHookCategory, ReplayMutationKind,
@@ -112,7 +109,6 @@ mod machine_buffs;
 mod state_impl;
 mod support;
 mod swords;
-// Test modules live in replay/testkit/. #[path] keeps `super` pointed at replay.
 #[cfg(test)]
 #[path = "replay/testkit/test_support.rs"]
 mod test_support;
@@ -275,7 +271,9 @@ const DEFAULT_MAX_ACTOR_TURNS: i64 = 64;
 const BASIC_ATTACK_ID: i64 = 0;
 const BASIC_ATTACK_DAMAGE: i64 = 3;
 const CARD_TYPE_CONSUME: i64 = 1;
+const CARD_TYPE_REFINE: i64 = 2;
 const CARD_TYPE_SUSTAIN: i64 = 3;
+const CARD_TYPE_CHANGE: i64 = 4;
 const PERMANENT_PHYSIQUE_KEY: &str = "10023";
 
 #[derive(Debug, Clone, Default)]
@@ -300,13 +298,10 @@ pub(crate) struct ReplayPlayer {
     prevention: ReplayPreventionState,
 }
 
-/// Ordered fixture IDs with a hot-path membership mask. Iteration retains
-/// duplicates and order; all IDs outside the mask use the original scan.
 #[derive(Debug, Clone, Default)]
 struct RuntimeIds {
     values: Vec<i64>,
     mask: [u64; 8],
-    // High IDs can collide here. A set bit always requires the exact lookup.
     high_id_filter: u64,
 }
 
@@ -381,24 +376,21 @@ struct ReplayPlayerIdentity {
     level: i64,
     character_id: Option<i64>,
     fate_strategies: RuntimeIds,
-    /// FateStrategyFunctions.IsSwitchActive reads this fixture-owned map:
-    /// missing/zero means active, non-zero means disabled.
     fate_strategy_temp_datas: BTreeMap<String, i64>,
-    /// XianMoStrategyFunctions.HasXianMoStrategy and GetFuMoGrid inputs.
     xian_mo_strategies: RuntimeIds,
     xian_mo_temp_datas: BTreeMap<String, i64>,
+    xian_mo_temp_arr_datas: BTreeMap<String, Vec<i64>>,
     talents: RuntimeIds,
-    /// Card_19.UpdateCardInfo reads the copying actor's talentTempDatas[92].
+    // / Card_19.UpdateCardInfo reads the copying actor's talentTempDatas[92].
     sword_forging_attack: i64,
+    // / Card_19.UpdateCardFace (27200831) reads permanentBuffTempDatas[20088].
+    permanent_attack_bonus: i64,
     talent_resonance_id: Option<i64>,
     talent_resonance_temp_flags: Vec<i64>,
     ke_yin_card_ids: Vec<i64>,
     last_round_exp: i64,
-    /// Talent 199 (五行灵田系) card params — BattleCharacter.GetWuXingCountInDeck
-    /// scans their names for 五行 tokens when fate strategy 417 is present.
+    last_round_life: i64,
     talent_199_card_ids: Vec<i64>,
-    /// 开局手牌张数（fixture handCards）。灵猫乱剑（Card 9）的段数由服务端 battleParams 下发；
-    /// 评估 fixture 没有服务端队列时按牌面「每保留 1 张手牌追加 1 次攻击」由它推出（见 swords.rs）。
     hand_card_count: i64,
 }
 
@@ -406,6 +398,10 @@ struct ReplayPlayerIdentity {
 struct ReplayCoreVitals {
     hp: i64,
     max_hp: i64,
+    // ZhanDouKaiShiShengMing：战斗开始时的当前生命（Card_483 读取）。
+    battle_start_hp_snapshot: i64,
+    // DanCiShiQuZuiGaoShengMing：单次 ModifyHp 失去生命的最高值（Card_485 读取）。
+    largest_single_hp_loss: i64,
     temp_life: i64,
     defense: i64,
     anima: i64,
@@ -420,7 +416,6 @@ struct ReplayCoreVitals {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ReplaySwordState {
     sword_intent: i64,
-    // Attack outside a card action leaves XiaoHaoJianYi until this actor's next card settlement.
     pending_sword_intent_outside_card: i64,
     sword_energy: i64,
     sharpness: i64,
@@ -432,7 +427,6 @@ struct ReplaySwordState {
     frenzy_dragon_swallows_cloud: i64,
     frenzy_sword: i64,
     frenzy_sword_zero: i64,
-    /// BuffType.ShengJiXiaCiKuangJian = 671（升级下次狂剑）。
     upgrade_next_frenzy_sword: i64,
     sword_formation_count: i64,
     hundred_bird_spirit_sword_art: i64,
@@ -454,9 +448,6 @@ struct ReplaySwordState {
     next_card_as_cloud_sword: i64,
     next_cards_as_frenzy_sword: i64,
     next_cards_as_frenzy_sword_effective_count: i64,
-    /// 云剑•猫影（卡 403，BuffConfig 757 YunJianMaoYing Hidden）：
-    /// 每次使用云剑后追加此层数攻击（CardActionBase.cs:4413-4427）。
-    /// 内部状态，不进 parity snapshot。
     yun_jian_mao_ying: i64,
     chain_sword_temporary_cursor: Option<usize>,
 }
@@ -471,6 +462,7 @@ struct ReplayElementState {
     spring_flow: i64,
     water_stealth: i64,
     metal_iron_bone: i64,
+    xian_mo_ji_qu_xue: i64,
     swift_burn_seal: i64,
     metal_cauldron_drop: i64,
     no_sharpness_for_attack: i64,
@@ -487,9 +479,6 @@ struct ReplayElementState {
     wood_spirit_all_growth_attack: i64,
     wood_thorn: i64,
     wood_scattered_branches: i64,
-    /// GongJiXiQuShengMing(668) 攻击吸取生命：梦•木灵阵（700081，境界<=元婴）
-    /// 发放的逐段攻击吸血 charge。原版每段攻击前置钩子
-    /// （BattleCharacter.cs:11766-11769）消耗 1 层：目标 -1 血、自身 +1 血。
     attack_life_drain: i64,
     activated_metal: i64,
     activated_water: i64,
@@ -502,7 +491,6 @@ struct ReplayElementState {
     five_elements_gourd: i64,
     activated_elements: Vec<Element>,
     last_element: Option<Element>,
-    // Steam build 24217566: YiYongGuoShuiLingPai — water-spirit cards resolved this battle.
     used_water_spirit_card: i64,
     long_ma_spirit: i64,
     synthetic_ding_feng_bo_candidate: i64,
@@ -543,6 +531,7 @@ struct ReplayFormationState {
     six_yao_formation: i64,
     spirit_formation_echo: i64,
     spirit_formation_echo_triggered: bool,
+    xian_mo_30014_echo: i64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -551,8 +540,6 @@ struct ReplayBengQuanState {
     beng_quan_double_shadow: i64,
     momentum: i64,
     momentum_limit: i64,
-    /// Fate 423 XiaCiQiShiDuoJia (Buff 769): consumed by the next positive
-    /// QiShi mutation before the ordinary momentum hooks and cap/overflow.
     pending_momentum_bonus: i64,
     momentum_multiplier: i64,
     momentum_gain_agility_triggered: i64,
@@ -594,6 +581,7 @@ struct ReplayMusicState {
     wild_dance_tune: i64,
     rejuvenation_tune: i64,
     xiaoyao_tune: i64,
+    xiaoyao_xin_fa_bonus: i64,
     xiaoyao_guqin: i64,
     chaotic_mind_tune: i64,
     compassionate_tune: i64,
@@ -616,14 +604,7 @@ struct ReplayAstrologyState {
     thunder_mindset: i64,
     dream_thunder_hexagram: i64,
     dream_thunder_round_limit: i64,
-    /// 紫芒星爆（卡 422，BuffConfig 773 ZiMangXingBao Hidden）：
-    /// 持有期间星力代替灵气/卦象消耗，且星力流失转等量加攻
-    /// （BattleCharacter.cs:8811-8816 / :9333-9337、CardActionBase.cs:5127）。
-    /// 内部状态，不进 parity snapshot。
     zi_mang_xing_bao: i64,
-    /// 雷闪二度（卡 407，BuffConfig 763 LeiShanErDu Hidden）：
-    /// 下一张名字含「雷」的牌连续生效 2 次（CardActionBase.cs:1506-1519）。
-    /// 内部状态，不进 parity snapshot。
     lei_shan_er_du: i64,
     ling_yuan_wai_fang: i64,
     star_slots: Vec<usize>,
@@ -647,9 +628,6 @@ struct ReplayStatusState {
     drunken_leisure: i64,
     entangle: i64,
     yin_fu: i64,
-    /// 阴符绝阵（卡 429，BuffConfig 759 YinFuJueZhen Hidden）：
-    /// 对方每获得 1 层负面状态对其造成 层数×此值 反伤（豁免「冥」367）。
-    /// 内部状态，不进 parity snapshot。
     yin_fu_jue_zhen: i64,
     back_solitude: i64,
     strike_void: i64,
@@ -661,14 +639,8 @@ struct ReplayStatusState {
     lost_mind: i64,
 }
 
-/// Outcome-relevant BuffType state owned by BattleCharacter.ModifyHp.
-///
-/// The write-only HP high-water mark lives in the diagnostic counters.
 #[derive(Debug, Clone, Default)]
 struct ReplayHpMutationState {
-    /// Original `AddHpCount`: post-modifier, pre-max-HP-clamp positive delta
-    /// accumulated for the whole battle. This is distinct from turn-local
-    /// `HuiHeJiaShengMing`.
     add_hp_count: i64,
     no_hp_loss_before_next_turn: i64,
     appetite: i64,
@@ -699,19 +671,9 @@ struct ReplayFateTalentState {
     last_stand_unyielding: i64,
     flame_soul_return: i64,
     fire_phoenix_revive_hp: i64,
-    /// 七星借命 FateStrategy 436 标记（原版 BuffType QiXingJieMing 772）：
-    /// 战斗中首次生命 ≤ 0 时，失去所有卦象与星力，每失去 1 点加
-    /// otherParams[0]=3 生命及上限，随后若生命 > 0 则继续战斗。
     qi_xing_jie_ming: i64,
-    /// 截拳式 FateStrategy 430 标记（原版 BuffType JieQuanShi 770）：
-    /// 开局 1 层；每次造成实际攻击伤害时消耗 1 层，拳架势给目标
-    /// +1 减攻，否则 +1 虚弱（BattleCharacter.cs:10981-10990）。
     jie_quan_shi: i64,
-    /// 风灵锻躯 FateStrategy 431 计数（原版 BuffType
-    /// TianYanFengLingDuanQu 771）：开局 5 层；每次加身法时消耗
-    /// 1 层换 1 体魄（BattleCharacter.cs:8733-8737）。
     tian_yan_feng_ling_duan_qu: i64,
-    /// XiaCiJiaLingQiDuoJia: add before anima multipliers, then remove all stacks.
     next_anima_gain_bonus: i64,
     dragon_first_attack_stealth: i64,
     normal_attack_copy_previous: i64,
@@ -719,37 +681,46 @@ struct ReplayFateTalentState {
     normal_attack_bonus_and_exhaust: i64,
     next_damage_internal_injury: i64,
     next_card_downgrade: i64,
-    /// XianMo 13006 追击 once-per-battle marker (BuffType ZhuiJiKeWenYiChuFa 794).
     xian_mo_13006_triggered: i64,
-    /// XianMo 5011 下次普攻消耗 marker (BuffType XiaCiPuGongXiaoHao 793).
     xian_mo_5011_pending_pu_gong: i64,
-    /// XianMo 11003 五行秘卷升级 counter (BuffType WuXingMiJuanShengJi 792).
+    xian_mo_5012_triggered: bool,
+    xian_mo_5013_triggered: i64,
+    xian_mo_5014_triggered: i64,
+    xian_mo_33003_triggered: i64,
+    xian_mo_33008_triggered: i64,
+    xian_mo_30017_revive: i64,
+    xian_mo_30025_chai_zhao: i64,
+    xian_mo_31003_triggered: i64,
+    xian_mo_31020_triggered: i64,
+    xian_mo_31023_triggered: i64,
+    xian_mo_31024_triggered: i64,
+    xian_mo_31026_triggered: i64,
+    xian_mo_31034_extra_actions: i64,
+    xian_mo_31015_pending: i64,
+    // / Card_486 魔剑•须臾 的后招临时升级标记（BuffType
+    // / XiaZhangPaiLinShiShengJi）层数；下一张牌执行前消费（见取牌边界升级）。
+    next_card_temporary_upgrade: i64,
+    // / Card_488 魔剑•追魂 发放的魔剑追魂（BuffType 833）层数。
+    mo_jian_zui_hun: i64,
+    mo_jian_used_count: i64,
+    // / Card_475 云剑•百鸟 的持续标记（BuffType YunJianBaiNiao）：此后每次
+    // / 正向加灵气时对对方追加 Damage（animaDelta × 该层数）。
+    yun_jian_bai_niao: i64,
+    // / Card_458 逍遥心法 的持续标记（BuffType XiaoYaoXinFa）：每次再次
+    // / 行动后把该值累加进普通攻击加成（XiaoYaoXinFaJiaGong）。
+    xiaoyao_xin_fa: i64,
     xian_mo_11003_wuxing_upgrades: i64,
     xian_mo_7110_upgrades: u8,
-    /// BattleExecuter 跳过星弈牌时累积的 7116 奖励，按跳牌顺序在取牌边界结算。
     skip_hp_deltas: Vec<i64>,
-    /// 促局飞袭 FateStrategy 416 标记（原版 BuffType CuJuFeiXi 768）：
-    /// 开局 otherParams[0]=5 层（FateStrategyFunctions.cs:571-573，
-    /// OnBattleStart 内）；每张名字含「火灵」的牌（含 temp 执行）在
-    /// OnAfterExecuted 时若仍有层数则全部消耗并对对方追加一次
-    /// Attack(buffValue)（CardActionBase.cs:3996-4002）。
     cu_ju_fei_xi: i64,
-    /// 天衍-无忧灵酿 FateStrategy 407 标记（原版 BuffType WuYouLingNiang 767）：
-    /// 开局 3 层；每次正向 ModifyAnima 消耗 1 层，并按 otherParams[0]=4
-    /// 增加生命上限及生命（FateStrategyFunctions.cs:557-560、
-    /// BattleCharacter.cs:9516-9521）。
     wu_you_ling_niang: i64,
-    /// 无尽卦衍 FateStrategy 395 标记（原版 BuffType WuJingGuaYan 764）：
-    /// 开局 3 层；每次正向增加卦象时额外增加 1 点并消耗 1 层。
     wu_jing_gua_yan: i64,
-    /// 星缘 FateStrategy 402 标记（原版 BuffType XingYuan 765）：开局
-    /// otherParams[0]=3；每次在星位执行牌时消耗 1 层，并使对手获得 1 层内伤。
     xing_yuan: i64,
     fate_cycle: i64,
     fate_cycle_slots: [i64; 2],
     plum_blossom_twice: i64,
     qi_xing_lian_zhu: i64,
-    /// Card_4000104 星弈•连 BuffType.XingYiLian 778.
+    // / Card_4000104 星弈•连 BuffType.XingYiLian 778.
     xing_yi_lian: i64,
     yellow_bird_behind: i64,
     reverse_card_direction: i64,
@@ -758,9 +729,6 @@ struct ReplayFateTalentState {
     used_rear_move_check: i64,
     rear_move_succeeded: bool,
     exorcism: i64,
-    /// 鲜果宝粽 BuffType.XianGuoBaoZong 399（Hidden）：ModifyBuffValue 负面
-    /// 分支在 206 架势之后、辟邪之前检查；正 delta 且非 Min(367) 时耗 1 层
-    /// 转等量恢复并 return（BattleCharacter.cs:8803-8808）。
     xian_guo_bao_zong: i64,
     heavenly_secret_reverse: i64,
     vitality_bloom: i64,
@@ -780,8 +748,6 @@ struct ReplayFateTalentState {
     vermilion_bird_tear: i64,
     resonance_mystic_heart_enter_profound: i64,
     instant_shadow_strike: i64,
-    /// 惊雷破敌 FateStrategy 396：开局一层 KeYinJingLei(574)；每张原版
-    /// 雷牌出牌前消耗一层，给本次攻击碎防并给对手等量外伤。
     ke_yin_jing_lei: i64,
 }
 
@@ -801,18 +767,9 @@ struct ReplayChanceState {
     san_wei_huan: i64,
     san_wei_huan_replace: i64,
     huan_yu_ying_copy_guard: i64,
-    /// Settlement observation (not 机缘): (base_id, star) per repeated
-    /// card-effect execution (梅开二度/回响/etc). Battle-end triggers
-    /// count executions; consume counts physical plays.
     repeated_settle_plays: Vec<(i64, i64)>,
 }
 
-/// Exact BuffType-backed storage for the dream and mirage runtime.
-///
-/// `LastTurnStartHp` and `CannotGainHp` deliberately remain in
-/// `ReplayMirageRonghuiState`: both waves use the same original BuffType, so the
-/// resource and turn pipelines must observe one canonical value rather than
-/// duplicate ledgers that can drift or trigger twice.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ReplayDreamMirageState {
     dream_unmoving_formation: i64,
@@ -881,13 +838,10 @@ struct ReplayDreamMirageState {
     spirit_cat_cloud: i64,
     dragon_extra_action_immunity: i64,
 
-    // Runtime ledgers for the current-build full-scope candidates. They stay
-    // separate from verified card state until original-oracle admission.
     hp_gain_event_count: i64,
     defense_gain_event_count: i64,
     sharpness_gain_event_count: i64,
 
-    // Runtime-only ledgers/recursion guards from BattleCharacter hooks.
     dream_star_board_triggered: i64,
     temporary_water_ledger: i64,
     temporary_anima_ledger: i64,
@@ -955,11 +909,8 @@ struct ReplayRonghuiState {
     dong_huang_copy_guard: i64,
     five_elements_dream_copy_guard: i64,
     five_elements_bottle_card_id: i64,
-    /// 灵玄不息（卡 416，BuffType LingXuanBuXi）：持续——每次使用牌后追加 buff 层数 + 自身负面层数/2 的攻击。
     ling_xuan_bu_xi: i64,
-    /// 天髓逆克诀（卡 455，BuffType TianSuiNiKeJue）：五行牌与上一张五行牌存在克制时再次行动。
     tian_sui_ni_ke_jue: i64,
-    /// 浮云连环步（卡 402，BuffType FuYunLianHuanBu）：下一张云剑完整再执行一次。
     fu_yun_lian_huan_bu: i64,
 }
 
@@ -981,26 +932,28 @@ struct ReplayTurnState {
     ignore_weakness_attacks: i64,
     next_attack_shatter_defense: i64,
     attack_segments_performed: i64,
+    battle_attack_segments_total: i64,
     extra_actions: i64,
     agility: i64,
     action_again_count: i64,
-    /// Buff 561 本回合无法再次行动：each owner's turn end consumes one layer.
     action_again_blocked_turns: i64,
-    /// Buff 738 再次行动次数 persists across owner turns within the battle.
     successful_action_again_total: i64,
-    /// BuffType JiLuHuiHeShu (795) tracking player's own turn count within battle.
     own_turn_count: i64,
     keyin_shan_feng: i64,
     wind_spirit_body_forge_count: i64,
     battle_physique_gain_count: i64,
     lose_hp_count: i64,
     lose_hp_times_count: i64,
-    // ActualDamage(302)/WoundedCount(303) 持久计数：原版在攻击者身上跨卡、
-    // 跨回合累计（BattleCharacter.cs:10858-10861 累加；CardActionBase.cs:
+    // ActualDamage(302)/WoundedCount(303) 持久计数：原版在攻击者身上跨卡。
+    // 跨回合累计（BattleCharacter-10861 累加；CardActionBase.cs:
     // 4743-4745 该攻击者自己出牌完成时转入 JiLuZongJiShangZhi(644) 并清零
     // 302/303）。回合末攻击（fate 137 凝水化刃）等无 invocation 帧的路径
     // 也计入，玫刺(7000027) 等卡在自身攻击后读到的值 = 残留 + 本卡。
     actual_damage_carry: i64,
+    // BenHuiHeJiShangZhi / ShangHuiHeJiShangZhi (Card_487)：本回合累计击伤
+    // 与上回合击伤值；flush 时累加本段 carry，回合结束（LedgerReset）结转。
+    turn_damage_total: i64,
+    prev_turn_damage: i64,
     wounded_count_carry: i64,
     dan_ka_gong_ji_ji_shu: i64,
     ji_lu_zong_ji_shang_zhi: i64,
@@ -1024,14 +977,6 @@ struct ExecutedReplay<const OBSERVE: bool = true> {
     summary: ReplaySummary,
 }
 
-/// Keeps analysis-only starting perturbations out of every exact-comparison path.
-///
-/// `Events` is the observation mode the solver counterfactual pipeline uses,
-/// and it is the only caller allowed to perturb the opening state. Parity feeds the
-/// golden `winner / actorTurn / hpDelta` comparison, `Ui` feeds the browser's
-/// parity-shaped timeline, `None` feeds the summary comparison and `Detailed`
-/// feeds the inspector surfaces: a perturbed run reaching any of them would
-/// silently rewrite the battle it claims to reproduce.
 fn reject_perturbations_outside_analysis(
     fixture: &BattleFixture,
     observation_mode: ReplayObservationMode,
@@ -1068,11 +1013,15 @@ fn execute_replay_view<const OBSERVE: bool>(
     fixture: &crate::fixture::BattleFixtureView<'_>,
     observation_mode: ReplayObservationMode,
 ) -> std::result::Result<ExecutedReplay<OBSERVE>, BattleError> {
+    execute_replay_view_with_prefix(fixture, observation_mode, None)
+}
+
+fn execute_replay_view_with_prefix<const OBSERVE: bool>(
+    fixture: &crate::fixture::BattleFixtureView<'_>,
+    observation_mode: ReplayObservationMode,
+    blocked_prefix: Option<&mut Vec<ReplayDetailedEvent>>,
+) -> std::result::Result<ExecutedReplay<OBSERVE>, BattleError> {
     reject_perturbations_outside_analysis(fixture, observation_mode)?;
-    // Do not expose a partially initialized state: an opening error must be
-    // returned before a BattleStart event or the first actor turn can run.
-    // `from_fixture_with_mode` opens Detailed observation before the opening
-    // (receipt contract) and defers every other mode's observation to here.
     let mut state =
         ReplayState::<OBSERVE>::from_fixture_view_with_mode(fixture, true, observation_mode)?;
     state.observation.mode = observation_mode;
@@ -1091,6 +1040,14 @@ fn execute_replay_view<const OBSERVE: bool>(
     );
     let summary = state.run(fixture);
     if let Some(error) = state.evaluation_error.take() {
+        if let (Some(prefix), BattleError::MissingDecision { turn, .. }) = (blocked_prefix, &error) {
+            *prefix = std::mem::take(&mut state.observation.detailed_events)
+                .into_iter()
+                .filter(|row| {
+                    row.event.kind == ReplayEventKind::CardCompleted && row.event.turn < *turn
+                })
+                .collect();
+        }
         return Err(error);
     }
     state.record_event(ReplayEventKind::BattleEnd, summary.winner_side, None, None);
@@ -1115,30 +1072,6 @@ pub fn run_replay_fixture(fixture: &BattleFixture) -> Result<ReplaySummary> {
         .map_err(EngineError::Battle)
 }
 
-/// Zero-clone candidate-battle evaluation: runs `base` with p1's deck
-/// replaced by `p1_cards` / `p1_active_slot_count`, without cloning either
-/// player or allocating an owned [`BattleFixture`].
-///
-/// Bit-identity contract: the returned summary is identical to
-/// [`run_replay_fixture`] on an owned fixture equal to `base` except for
-/// `players.p1.cards == p1_cards`,
-/// `players.p1.active_slot_count == p1_active_slot_count` and
-/// `first_player_side`. `fallback_seed` overrides
-/// `source.synthetic_decision_fallback_seed` exactly like
-/// `flow_initialization.rs` (`override.or_else(source)`), so passing `None`
-/// when `base.source` already carries the seed is identical to passing
-/// `Some(same_seed)`. `capture_decision_events` is disabled: decision
-/// selection is unaffected (only the `decision_events` audit trail is
-/// skipped), so winner/turn-count/hp-delta are unchanged.
-///
-/// One structural caveat: the talent-gated deck-start helpers
-/// (`deck_start.rs`, `prepare_fixture_deck_card`, `is_talent_52_replacement_slot`)
-/// take `&FixturePlayer` and therefore observe `base.players.p1`'s count
-/// through deref coercion instead of the overlaid count. Callers must keep
-/// `base.players.p1.active_slot_count == p1_active_slot_count` (as the
-/// beam-deploy per-length templates do) unless p1 holds none of talents
-/// {52, 125, 198}, fate strategies {120, 338} or xian-mo strategy 7061.
-/// Strict replay/admission paths keep using [`run_replay_fixture`] unchanged.
 pub fn run_replay_fixture_with_p1_deck(
     base: &BattleFixture,
     p1_cards: &[CardDefinition],
@@ -1151,8 +1084,6 @@ pub fn run_replay_fixture_with_p1_deck(
     )
 }
 
-/// Price a candidate formation with its own post-deployment bench. The hand is
-/// borrowed for this battle and leaves the caller's immutable template intact.
 pub fn run_replay_fixture_with_p1_deck_and_hand(
     base: &BattleFixture,
     p1_cards: &[CardDefinition],
@@ -1173,124 +1104,6 @@ pub fn run_replay_fixture_with_p1_deck_and_hand(
     execute_replay_view::<false>(&view, ReplayObservationMode::None)
         .map(|execution| execution.summary)
         .map_err(EngineError::Battle)
-}
-
-#[cfg(test)]
-mod p1_deck_view_tests {
-    use super::*;
-
-    fn summary_key(summary: &ReplaySummary) -> (PlayerSide, i64, i64) {
-        (
-            summary.winner_side,
-            summary.actor_turn_count,
-            summary.hp_delta_p1_minus_p2,
-        )
-    }
-
-    fn seeded_base() -> BattleFixture {
-        let mut base = engine_contract_fixture().expect("contract fixture builds");
-        base.source
-            .as_mut()
-            .expect("contract fixture has a source")
-            .synthetic_decision_fallback_seed = Some(12345);
-        base
-    }
-
-    #[test]
-    fn p1_deck_view_matches_owned_fixture_for_shorter_and_longer_decks() {
-        let base = seeded_base();
-        // Shorter: 3 overlaid cards against a base count of 8.
-        let short_cards: Vec<CardDefinition> = base.players.p1.cards[..3].to_vec();
-        // Longer: 8 overlaid cards against a base count of 3.
-        let mut long_base = base.clone();
-        long_base.players.p1.active_slot_count = 3;
-        let long_cards: Vec<CardDefinition> = base.players.p1.cards.clone();
-        for side in [PlayerSide::P1, PlayerSide::P2] {
-            let mut owned_short = base.clone();
-            owned_short.first_player_side = side;
-            owned_short.players.p1.cards.clone_from(&short_cards);
-            owned_short.players.p1.active_slot_count = short_cards.len();
-            let expected_short = run_replay_fixture(&owned_short).expect("owned short runs");
-            let viewed_short =
-                run_replay_fixture_with_p1_deck(&base, &short_cards, short_cards.len(), side, Some(12345))
-                    .expect("viewed short runs");
-            assert_eq!(
-                summary_key(&expected_short),
-                summary_key(&viewed_short),
-                "short deck must match owned fixture for {side:?}"
-            );
-            // `None` must resolve to the seed already carried by `base.source`.
-            let viewed_short_none =
-                run_replay_fixture_with_p1_deck(&base, &short_cards, short_cards.len(), side, None)
-                    .expect("viewed short with None seed runs");
-            assert_eq!(
-                summary_key(&expected_short),
-                summary_key(&viewed_short_none),
-                "None seed must match base-carried seed for {side:?}"
-            );
-
-            let mut owned_long = base.clone();
-            owned_long.first_player_side = side;
-            let expected_long = run_replay_fixture(&owned_long).expect("owned long runs");
-            let viewed_long =
-                run_replay_fixture_with_p1_deck(&long_base, &long_cards, long_cards.len(), side, Some(12345))
-                    .expect("viewed long runs");
-            assert_eq!(
-                summary_key(&expected_long),
-                summary_key(&viewed_long),
-                "long deck must match owned fixture for {side:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn candidate_bench_matches_played_hand_for_ling_mao_luan_jian() {
-        let mut base = seeded_base();
-        base.decision_tape.clear();
-        let cat = original_card_definition_by_id(9).unwrap();
-        base.players.p1.cards = vec![cat; 3];
-        base.players.p1.active_slot_count = 3;
-        base.players.p1.hand_cards = vec![9; 3];
-        let retained = [1_000_001];
-        for side in [PlayerSide::P1, PlayerSide::P2] {
-            let mut played = base.clone();
-            played.first_player_side = side;
-            played.players.p1.hand_cards = retained.to_vec();
-            let expected = run_replay_fixture(&played).unwrap();
-            let forecast = run_replay_fixture_with_p1_deck_and_hand(
-                &base, &played.players.p1.cards, 3, Some(&retained), side, None,
-            ).unwrap();
-            assert_eq!(summary_key(&forecast), summary_key(&expected));
-            played.players.p1.hand_cards.clone_from(&base.players.p1.hand_cards);
-            assert_ne!(summary_key(&expected), summary_key(&run_replay_fixture(&played).unwrap()));
-        }
-    }
-
-    #[test]
-    fn p1_deck_view_matches_owned_fixture_on_talent_52_slot_7_replacement() {
-        // Talent-52's slot-7 replacement is one of the deck-start checks that
-        // reads the base count through `&FixturePlayer` deref coercion; with
-        // the deploy invariant (base count == overlaid count) it must agree
-        // exactly with the owned fixture.
-        let mut base = seeded_base();
-        base.players.p1.talents = vec![52];
-        base.players.p1.cards[7] = super::support::basic_attack_card();
-        assert_eq!(base.players.p1.active_slot_count, 8);
-        let deck: Vec<CardDefinition> = base.players.p1.cards.clone();
-        for side in [PlayerSide::P1, PlayerSide::P2] {
-            let mut owned = base.clone();
-            owned.first_player_side = side;
-            let expected = run_replay_fixture(&owned).expect("owned talent-52 runs");
-            let viewed =
-                run_replay_fixture_with_p1_deck(&base, &deck, deck.len(), side, Some(12345))
-                    .expect("viewed talent-52 runs");
-            assert_eq!(
-                summary_key(&expected),
-                summary_key(&viewed),
-                "talent-52 deck must match owned fixture for {side:?}"
-            );
-        }
-    }
 }
 
 pub fn run_replay_fixture_with_events(fixture: &BattleFixture) -> Result<ReplayRun> {
@@ -1370,6 +1183,47 @@ fn run_replay_fixture_with_observation(
     })
 }
 
+/// Diagnostic only: an aborted strict replay never produces a summary or admission result.
+pub struct ReplayDiagnosticPrefix {
+    pub checkpoints: Vec<ReplayDetailedEvent>,
+    pub missing_decision: Option<BattleError>,
+}
+
+pub fn run_replay_diagnostic_prefix(fixture: &BattleFixture) -> Result<ReplayDiagnosticPrefix> {
+    if fixture
+        .source
+        .as_ref()
+        .is_some_and(|source| source.synthetic_decision_fallback_seed.is_some())
+    {
+        return Err(EngineError::InvalidFixture(
+            "diagnostic prefix refuses synthetic decision fallback".into(),
+        ));
+    }
+    let mut checkpoints = Vec::new();
+    let execution = execute_replay_view_with_prefix::<true>(
+        &crate::fixture::BattleFixtureView::new(fixture),
+        ReplayObservationMode::Detailed,
+        Some(&mut checkpoints),
+    );
+    match execution {
+        Ok(run) => Ok(ReplayDiagnosticPrefix {
+            checkpoints: run
+                .state
+                .observation
+                .detailed_events
+                .into_iter()
+                .filter(|row| row.event.kind == ReplayEventKind::CardCompleted)
+                .collect(),
+            missing_decision: None,
+        }),
+        Err(error @ BattleError::MissingDecision { .. }) => Ok(ReplayDiagnosticPrefix {
+            checkpoints,
+            missing_decision: Some(error),
+        }),
+        Err(error) => Err(EngineError::Battle(error)),
+    }
+}
+
 pub fn run_replay_fixture_with_detailed_events(
     fixture: &BattleFixture,
 ) -> Result<ReplayDetailedRun> {
@@ -1433,4 +1287,115 @@ pub fn run_replay_fixture_with_events_fallible(
 
 pub fn original_card_definition_by_id(card_id: i64) -> Option<CardDefinition> {
     original_config::original_card_definition(card_id)
+}
+
+#[cfg(test)]
+mod p1_deck_view_tests {
+    use super::*;
+
+    fn summary_key(summary: &ReplaySummary) -> (PlayerSide, i64, i64) {
+        (
+            summary.winner_side,
+            summary.actor_turn_count,
+            summary.hp_delta_p1_minus_p2,
+        )
+    }
+
+    fn seeded_base() -> BattleFixture {
+        let mut base = engine_contract_fixture().expect("contract fixture builds");
+        base.source
+            .as_mut()
+            .expect("contract fixture has a source")
+            .synthetic_decision_fallback_seed = Some(12345);
+        base
+    }
+
+    #[test]
+    fn p1_deck_view_matches_owned_fixture_for_shorter_and_longer_decks() {
+        let base = seeded_base();
+        let short_cards: Vec<CardDefinition> = base.players.p1.cards[..3].to_vec();
+        let mut long_base = base.clone();
+        long_base.players.p1.active_slot_count = 3;
+        let long_cards: Vec<CardDefinition> = base.players.p1.cards.clone();
+        for side in [PlayerSide::P1, PlayerSide::P2] {
+            let mut owned_short = base.clone();
+            owned_short.first_player_side = side;
+            owned_short.players.p1.cards.clone_from(&short_cards);
+            owned_short.players.p1.active_slot_count = short_cards.len();
+            let expected_short = run_replay_fixture(&owned_short).expect("owned short runs");
+            let viewed_short =
+                run_replay_fixture_with_p1_deck(&base, &short_cards, short_cards.len(), side, Some(12345))
+                    .expect("viewed short runs");
+            assert_eq!(
+                summary_key(&expected_short),
+                summary_key(&viewed_short),
+                "short deck must match owned fixture for {side:?}"
+            );
+            let viewed_short_none =
+                run_replay_fixture_with_p1_deck(&base, &short_cards, short_cards.len(), side, None)
+                    .expect("viewed short with None seed runs");
+            assert_eq!(
+                summary_key(&expected_short),
+                summary_key(&viewed_short_none),
+                "None seed must match base-carried seed for {side:?}"
+            );
+
+            let mut owned_long = base.clone();
+            owned_long.first_player_side = side;
+            let expected_long = run_replay_fixture(&owned_long).expect("owned long runs");
+            let viewed_long =
+                run_replay_fixture_with_p1_deck(&long_base, &long_cards, long_cards.len(), side, Some(12345))
+                    .expect("viewed long runs");
+            assert_eq!(
+                summary_key(&expected_long),
+                summary_key(&viewed_long),
+                "long deck must match owned fixture for {side:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn candidate_bench_matches_played_hand_for_ling_mao_luan_jian() {
+        let mut base = seeded_base();
+        base.decision_tape.clear();
+        let cat = original_card_definition_by_id(9).unwrap();
+        base.players.p1.cards = vec![cat; 3];
+        base.players.p1.active_slot_count = 3;
+        base.players.p1.hand_cards = vec![9; 3];
+        let retained = [1_000_001];
+        for side in [PlayerSide::P1, PlayerSide::P2] {
+            let mut played = base.clone();
+            played.first_player_side = side;
+            played.players.p1.hand_cards = retained.to_vec();
+            let expected = run_replay_fixture(&played).unwrap();
+            let forecast = run_replay_fixture_with_p1_deck_and_hand(
+                &base, &played.players.p1.cards, 3, Some(&retained), side, None,
+            ).unwrap();
+            assert_eq!(summary_key(&forecast), summary_key(&expected));
+            played.players.p1.hand_cards.clone_from(&base.players.p1.hand_cards);
+            assert_ne!(summary_key(&expected), summary_key(&run_replay_fixture(&played).unwrap()));
+        }
+    }
+
+    #[test]
+    fn p1_deck_view_matches_owned_fixture_on_talent_52_slot_7_replacement() {
+        let mut base = seeded_base();
+        base.players.p1.talents = vec![52];
+        base.players.p1.cards[7] = super::support::basic_attack_card();
+        assert_eq!(base.players.p1.active_slot_count, 8);
+        let deck: Vec<CardDefinition> = base.players.p1.cards.clone();
+        for side in [PlayerSide::P1, PlayerSide::P2] {
+            let mut owned = base.clone();
+            owned.first_player_side = side;
+            let expected = run_replay_fixture(&owned).expect("owned talent-52 runs");
+            let viewed =
+                run_replay_fixture_with_p1_deck(&base, &deck, deck.len(), side, Some(12345))
+                    .expect("viewed talent-52 runs");
+            assert_eq!(
+                summary_key(&expected),
+                summary_key(&viewed),
+                "talent-52 deck must match owned fixture for {side:?}"
+            );
+        }
+    }
 }

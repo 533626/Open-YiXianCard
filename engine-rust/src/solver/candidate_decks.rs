@@ -431,8 +431,6 @@ pub(super) fn deck_sort_key(cards: &[CardDefinition]) -> String {
         .join("|")
 }
 
-/// `original_card_config_key` 读到的全部字段；按它记忆化（排列枚举对每个排列的每张牌都要算
-/// 一次键，而牌池里不同的牌只有几张）。字段集合必须与下方 JSON 完全一致。
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct CardConfigKeyFields {
     id: i64,
@@ -505,7 +503,6 @@ fn original_card_config_key(card: &CardDefinition) -> String {
     cached_card_key(&CONFIG_KEY_CACHE, card, uncached_original_card_config_key)
 }
 
-/// 排序键同样只读 `CardConfigKeyFields` 里的字段，按它记忆化。
 fn ts_original_card_config_key(card: &CardDefinition) -> String {
     cached_card_key(
         &TS_CONFIG_KEY_CACHE,

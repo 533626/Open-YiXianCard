@@ -18,13 +18,8 @@ use serde::ser::SerializeMap;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{Map, Value};
 
-/// 对照层错误：文案与 TS 抛错逐字一致。
 pub type OracleResult<T> = Result<T, String>;
 
-/// `--events-extended` 单侧快照的全部语义字段，顺序与
-/// `RUST_EXTENDED_SNAPSHOT_FIELDS`（original-oracle-rust-buff-map.ts）逐字一致。
-/// 前 29 个是 parity 协议字段；其余为扩展暴露缺口字段（wire.rs
-/// `DisplayGapSnapshot` 一一对应）。
 pub const RUST_EXTENDED_SNAPSHOT_FIELDS: [&str; 104] = [
     "hp",
     "max_hp",
@@ -128,13 +123,10 @@ pub const RUST_EXTENDED_SNAPSHOT_FIELDS: [&str; 104] = [
     "ji_lu_zong_ji_shang_zhi",
     "last_stand_intent",
     "last_stand_unyielding",
-    // 原版 battleTempData.actionAgainPerRound（Rust 梦境再动上限）。
     "action_again_per_round",
-    // 已解锁格数（原版 unlockGrids）。
     "active_slot_count",
 ];
 
-/// 旁侧：与 TS `"p1" | "p2"` 同形。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Side {
     P1,
@@ -224,7 +216,6 @@ impl RustBuffKeyMap {
         Value::Object(map)
     }
 
-    /// BuffType ID → rustKey 索引（full-state 投影用）。
     pub fn rust_key_by_id(&self, buff_type_id: i64) -> Option<&str> {
         self.entries
             .iter()
@@ -233,7 +224,7 @@ impl RustBuffKeyMap {
     }
 }
 
-/// 加载并重新锚定映射表；任何漂移都 fail closed。
+// / 加载并重新锚定映射表；任何漂移都 fail closed。
 pub fn load_rust_buff_key_map(
     map_path: &std::path::Path,
     archive_path: &std::path::Path,
@@ -249,9 +240,9 @@ pub fn load_rust_buff_key_map(
     validate_rust_buff_key_map(&map, &archive)
 }
 
-/// 重新锚定映射表：每个 entry 的枚举名必须在 archive 中存在，且 id/原文名
-/// 逐字一致、rustKey 必须是 extended 快照字段、buffTypeId 不得重复。
-/// 任何漂移都 fail closed（返回 Err）。导出供单测注入漂移用例。
+// / 重新锚定映射表：每个 entry 的枚举名必须在 archive 中存在，且 id/原文名
+// / 逐字一致、rustKey 必须是 extended 快照字段、buffTypeId 不得重复。
+// / 任何漂移都 fail closed（返回 Err）。导出供单测注入漂移用例。
 pub fn validate_rust_buff_key_map(
     value: &Value,
     archive_value: &Value,
@@ -301,7 +292,6 @@ pub fn validate_rust_buff_key_map(
             ));
         }
         seen.push(buff_type_id);
-        // 裸键兜底必须能解析到锚定：枚举名在 archive 里存在，且 id/原文名逐字一致。
         let anchored = assert_object(
             archive_buffs.get(&archive_enum).unwrap_or(&Value::Null),
             &format!("archive[{archive_enum}]"),
@@ -364,8 +354,6 @@ pub fn validate_rust_buff_key_map(
     })
 }
 
-/// --events-extended 流的单侧快照：104 个语义字段全部必填，
-/// 字段序与 [`RUST_EXTENDED_SNAPSHOT_FIELDS`] 一致。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RustExtendedSnapshot {
     pub machine_buffs: std::collections::BTreeMap<i64, i64>,
@@ -392,7 +380,6 @@ impl RustExtendedSnapshot {
         Self::field_index(field).map(|index| self.values[index])
     }
 
-    /// 供测试/驱动构造：按字段名设置值；未知字段 panic（常量表漂移即缺陷）。
     pub fn with(field: &str, value: i64) -> Self {
         let mut snapshot = Self::default();
         let index = Self::field_index(field)
@@ -407,7 +394,6 @@ impl RustExtendedSnapshot {
         self.values[index] = value;
     }
 
-    /// 从引擎 Detailed 观测构造（与 replay_slice `extended_event_snapshot` 同语义）。
     pub fn from_engine(
         parity: &ReplayPlayerSnapshot,
         detail_entries: &[ReplayDetailEntry],
@@ -415,8 +401,6 @@ impl RustExtendedSnapshot {
     ) -> Self {
         let es = event_snapshot(parity);
         let mut gap = DisplayGapSnapshot::from_parity(parity);
-        // detail_entries 暴露的 9 个持久计数（原版 BuffType
-        // 298/10024/351/409/302/303/644/17/18）。
         for (field, key) in [
             (&mut gap.momentum_limit, "momentumLimit"),
             (&mut gap.physique_limit, "physiqueLimit"),
@@ -440,7 +424,6 @@ impl RustExtendedSnapshot {
         snapshot
     }
 
-    /// 解析单侧快照 JSON（104 字段全部必填且为有限数）。
     pub fn from_json(value: &Value, label: &str) -> OracleResult<Self> {
         let row = assert_object(value, label)?;
         let mut snapshot = Self::default();
@@ -457,7 +440,6 @@ impl RustExtendedSnapshot {
         Ok(snapshot)
     }
 
-    /// 序列化：字段按 `RUST_EXTENDED_SNAPSHOT_FIELDS` 常量序输出（与 TS 对象一致）。
     pub fn to_json(&self) -> Value {
         let mut map = Map::with_capacity(self.values.len());
         if !self.machine_buffs.is_empty() {
@@ -524,7 +506,7 @@ fn detail_entry_value(entries: &[ReplayDetailEntry], key: &str) -> i64 {
         .unwrap_or(0)
 }
 
-/// 剩余出牌队列项，与原版 oracle trace 的 cardQueue 同形。
+// / 剩余出牌队列项，与原版 oracle trace 的 cardQueue 同形。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RustQueuedCard {
     pub id: i64,
@@ -576,7 +558,6 @@ fn parse_card_queue(value: &Value, label: &str) -> OracleResult<Vec<RustQueuedCa
         .collect()
 }
 
-/// `--events-extended` 流的单个事件（TS `RustExtendedEvent` 同形）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RustExtendedEvent {
     pub kind: String,
@@ -699,7 +680,6 @@ impl RustExtendedEventStream {
     }
 }
 
-/// 解析 `replay_slice --events-extended` 的 JSON 输出。
 pub fn parse_rust_extended_replay_event_stream(
     value: &Value,
 ) -> OracleResult<RustExtendedEventStream> {
@@ -808,7 +788,6 @@ fn parse_extended_event(value: &Value, index: usize) -> OracleResult<RustExtende
     })
 }
 
-/// 核心四元字段：与 TS `"hp" | "maxHp" | "def" | "anima"` 同形。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CoreField {
     Hp,
@@ -835,7 +814,7 @@ impl CoreField {
     }
 }
 
-/// 原作侧单帧快照（结构类型：oracle trace 的 OriginalOracleCharacterState 可赋值）。
+// / 原作侧单帧快照（结构类型：oracle trace 的 OriginalOracleCharacterState 可赋值）。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OriginalSideSnapshot {
     pub hp: i64,
@@ -918,7 +897,6 @@ impl UnmappedBuffEntry {
     }
 }
 
-/// A direct comparison of the same numeric BuffType on both sides.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MachineBuffDiff {
@@ -971,7 +949,6 @@ impl SideComparison {
     }
 }
 
-/// 原作侧核心四元取值；字段缺失即抛错（不静默当 0）。
 pub fn core_snapshot_value(state: &OriginalSideSnapshot, field: CoreField) -> OracleResult<i64> {
     match field {
         CoreField::Hp => Ok(state.hp),
@@ -987,7 +964,6 @@ pub fn core_snapshot_value(state: &OriginalSideSnapshot, field: CoreField) -> Or
     }
 }
 
-/// Rust 侧核心四元取值（--events-extended 快照字段名映射）。
 pub fn rust_snapshot_value(snapshot: &RustExtendedSnapshot, field: CoreField) -> i64 {
     snapshot
         .get(match field {
@@ -999,9 +975,6 @@ pub fn rust_snapshot_value(snapshot: &RustExtendedSnapshot, field: CoreField) ->
         .expect("core snapshot fields are part of the extended const list")
 }
 
-/// 映射内 BuffType ID 的 Rust 语义值。入口只接收已通过
-/// `validate_rust_buff_key_map` 重锚定的 in-map entry；`expect` 对应 TS 的
-/// `?? 0` 类型收窄（parse 已强制 104 个字段全部为有限数，不可达）。
 pub fn original_oracle_rust_buff_value(
     entry: &RustBuffMapEntry,
     snapshot: &RustExtendedSnapshot,
@@ -1014,7 +987,6 @@ pub fn original_oracle_rust_buff_value(
     })
 }
 
-/// 未映射的原版 buff 显式归类入口（引擎覆盖缺口）：值为 0 的键不报告。
 pub fn unmapped_original_buff_entries(
     buffs: &Map<String, Value>,
     entries: &[RustBuffMapEntry],
@@ -1038,8 +1010,6 @@ pub fn unmapped_original_buff_entries(
     unmapped
 }
 
-/// 单侧逐帧对照：核心四元 + 映射 buff 逐键四分类（match / only-original /
-/// only-rust / value-mismatch）+ 未映射原版 buff 显式归类。零值键不产生差异。
 pub fn compare_side(
     side: Side,
     original: &OriginalSideSnapshot,
@@ -1123,8 +1093,6 @@ pub struct OriginalBuffAnchor {
     pub category: String,
 }
 
-/// 按 BuffType ID 查 archive 锚定（枚举名/原文名/分类）；未收录返回 None。
-/// TS 版按 id 缓存；Rust 侧由调用方持有 archive Value（进程内一次解析）。
 pub fn original_buff_archive_anchor(
     buff_type_id: i64,
     archive: &Value,
@@ -1155,7 +1123,6 @@ pub fn original_buff_archive_anchor(
     Ok(None)
 }
 
-// ---- 共享解析助手（错误文案与 TS _shared.ts / 局部助手逐字一致） ----
 
 pub(crate) fn assert_object<'a>(
     value: &'a Value,
@@ -1183,7 +1150,6 @@ pub(crate) fn optional_number(value: Option<&Value>) -> Option<i64> {
     value.and_then(Value::as_i64)
 }
 
-/// TS `String(value)` 的窄化近似：只覆盖错误文案里出现的原始 JSON 形态。
 pub(crate) fn js_string(value: &Value) -> String {
     match value {
         Value::Null => "null".into(),
@@ -1199,7 +1165,6 @@ pub(crate) fn json_i64(value: i64) -> Value {
     Value::from(value)
 }
 
-/// 有序 `Record<string, number>`：键序即插入序（与 TS 对象一致）。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct OrderedNumberRecord(pub Vec<(String, i64)>);
 

@@ -282,7 +282,6 @@ fn xian_mo_16024_battle_start_param_branches() {
         assert_eq!(state.p1.core.max_hp, max_hp, "tape {tape:?}");
         assert_eq!(state.p1.core.defense, def, "tape {tape:?}");
         assert_eq!(state.p1.status.weakness, weakness, "tape {tape:?}");
-        // 无效果值同样消费一个参数（含显式 -1），空队列则无可消费。
         let expected_remaining = tape.len().saturating_sub(1);
         assert_eq!(
             state.decision_tape.len(),
@@ -318,7 +317,6 @@ fn xian_mo_16024_two_sided_consumes_in_first_player_order() {
     assert_eq!(state.decision_tape.len(), 0);
 }
 
-// Merged from tests_strict_battle_start.rs (2026-11-14).
 
 fn original_card(id: i64) -> CardDefinition {
     super::super::test_support::original_card(id)

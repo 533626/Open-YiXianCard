@@ -1,6 +1,6 @@
 use super::support::{
     div_ceil, element_from_card, is_cloud_sword, is_element_generated_by,
-    is_frenzy_sword_for_actor, is_pu_tong_gong_ji_base_id, is_sword_formation_card,
+    is_pu_tong_gong_ji_base_id, is_sword_formation_card,
     normalized_base_id, opponent_side, other_param,
 };
 use super::{Element, ReplayState};
@@ -28,30 +28,32 @@ fn first_slot_max_hp_gain_from_talents(talents: &[i64]) -> i64 {
 }
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// CardActionBase.OnAfterExecuted: record the just-completed card's
-    /// element as `lastElement` (five-elements generating-chain anchor), and
-    /// when it is water, accumulate the persistent Steam build 24217566
-    /// YiYongGuoShuiLingPai counter alongside it. Must run for every real
-    /// card completion (primary plays and temporary/echoed re-executions
-    /// alike) — the three call sites (production primary path, temporary
-    /// effect path, and the `#[cfg(test)]` direct-body harness) share this
-    /// helper so none of them can silently drop the water-spirit branch.
+    // / CardActionBase.OnAfterExecuted: record the just-completed card's
+    // / element as `lastElement` (five-elements generating-chain anchor), and
+    // / when it is water, accumulate the persistent Steam build 24217566
+    // / YiYongGuoShuiLingPai counter alongside it. Must run for every real
+    // / card completion (primary plays and temporary/echoed re-executions
+    // / alike) — the three call sites (production primary path, temporary
+    // / effect path, and the `#[cfg(test)]` direct-body harness) share this
+    // / helper so none of them can silently drop the water-spirit branch.
+    // / Original increments YiYongGuoShuiLingPai twice per water-spirit card
+    // / (CardActionBase.cs:6337 before + :6537 after); readers only test > 0.
     pub(super) fn record_last_element(&mut self, actor_side: PlayerSide, card: &CardDefinition) {
         let last_element = element_from_card(card);
         self.actor_mut(actor_side).elements.last_element = last_element;
         if last_element == Some(Element::Water) {
-            self.actor_mut(actor_side).elements.used_water_spirit_card += 1;
+            self.actor_mut(actor_side).elements.used_water_spirit_card += 2;
         }
     }
 
-    /// CardActionBase.cs:2383-2386（OnBeforeExecuted 天赋参数 switch）：
-    /// `num3 = current % 10000` 逐天赋命中 case 69，每个 69 系天赋档位
-    /// （69/10069/20069/30069）独立执行一次 `ModifyDef(otherParams[0])`。
-    /// 引擎不能汇总成一次加防：NiShi（逆施）与 HeBaHuang（合八荒）都挂在
-    /// ModifyDef 上按次结算，汇总会改变反弹值（floor(7×50/100)=3 对
-    /// 1+1+1）与八荒退款顺序。oracle 锚点：mirror-32299000
-    /// pa_0fa3de62 cp12（游龙后 p2.def 16→4 = 15 伤 - 3
-    /// 退款；引擎汇总 +7 时 16→10）。
+    // / CardActionBase-2386（OnBeforeExecuted 天赋参数 switch）。
+    // / `num3 = current % 10000` 逐天赋命中 case 69，每个 69 系天赋档位
+    // / （69/10069/20069/30069）独立执行一次 `ModifyDef(otherParams[0])`。
+    // / 引擎不能汇总成一次加防：NiShi（逆施）与 HeBaHuang（合八荒）都挂在
+    // / ModifyDef 上按次结算，汇总会改变反弹值（floor(7×50/100)=3 对
+    // / 1+1+1）与八荒退款顺序。oracle 锚点：mirror-32299000
+    // / pa_0fa3de62 cp12（游龙后 p2.def 16→4 = 15 伤 - 3
+    // / 退款；引擎汇总 +7 时 16→10）。
     fn cloud_way_defense_gains(actor: &super::ReplayPlayer) -> [i64; 4] {
         let mut gains = [0_i64; 4];
         if actor.identity.talents.contains(&69) {
@@ -86,9 +88,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_muling_healing_formation_on_play_card(actor_side, card);
     }
 
-    /// CardActionBase.OnBeforeExecuted applies MuLingLiaoYuZhen after
-    /// XianMoStrategyFunctions.OnPlayCard, so its healing reads attack bonus
-    /// after first-use XianMo mutations such as 13018.
     pub(super) fn apply_muling_healing_formation_on_play_card(
         &mut self,
         actor_side: PlayerSide,
@@ -109,9 +108,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.OnBeforeExecuted 的仙命天赋循环（talents 149 再生之躯、60 首格生命上限等）位于
-    /// FateStrategy/XianMo.OnPlayCard 之后（状态机 IL_0174 → IL_01e4 → … → IL_1b3a）：
-    /// 13014 先按旧体魄算防御，再叠天赋体魄（原版 oracle 防御 9，非 10）。
     pub(super) fn apply_selected_card_talent_loop_hooks(
         &mut self,
         actor_side: PlayerSide,
@@ -124,8 +120,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             // 逐个 talent 匹配 case 149（149/10149/20149/30149），每次独立调用
             // src.ModifyTiPo(otherParams[0]) 与 src.ModifyHp(otherParams[1])。
             // 独立调用体魄会分别触发 幻•锻骨（277）的溢出反弹伤害；若与金灵•铁骨
-            // （TieGu，受到的攻或伤害减 5 最低减至 1）相遇，多次反弹各自保底 1 伤，
-            // 合并会导致保底被折损（例如 3 个再生之躯 1+1+2 体魄原版各触发 1 伤共 3 伤，
+            // （TieGu，受到的攻或伤害减 5 最低减至 1）相遇，多次反弹各自保底 1 伤。
+            // 合并会导致保底被折损（例如 3 个再生之躯 1+1+2 体魄原版各触发 1 伤共 3 伤。
             // 合并为 4 体魄则只触发 (4-5).max(1) = 1 伤，少 2 伤）。
             // oracle 锚点：hf-26315169-unverified pa_e0345f4f cp17 p2Hp 12 vs 14。
             let raw_talents = &self.actor(actor_side).identity.talents;
@@ -166,7 +162,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
         }
-        // talent 62 星弈：名字含「星弈」的牌 +1 卦象，同在天赋循环里（case 62），晚于 XianMo.OnPlayCard 的 13013 等。
         if self.actor(actor_side).identity.talents.contains(&62) && card.name.contains("星弈") {
             self.gain_hexagram(actor_side, 1);
         }
@@ -177,10 +172,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.modify_actor_max_hp(actor_side, max_hp_gain);
             }
         }
-        // Talent 200 百草生息 activates wood for a non-five-element card.
-        // This belongs to CardActionBase.OnBeforeExecuted's talent loop, which
-        // follows FateStrategy/XianMo.OnPlayCard. Keep it here so first-use
-        // XianMo healing resolves against the pre-activation max HP.
         if element_from_card(card).is_none()
             && self.actor(actor_side).identity.talents.contains(&200)
         {
@@ -188,11 +179,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// 运笔如飞 (Card_6000012) 下张牌再动：XiaZhangPaiZaiCiXingDong 在下一张牌
-    /// 执行前转为 ExActionAgain token。必须晚于 talent 循环（含 talent 200
-    /// 的木灵激活），否则先占 token 会挡住混元无极阵的激活授权——oracle
-    /// 锚点 pa_19c7db36 turn5（218 忘忧：混元 1→0 后 token
-    /// 0→1→2）证明激活先于转换。
+    // / 运笔如飞 (Card_6000012) 下张牌再动：XiaZhangPaiZaiCiXingDong 在下一张牌
+    // / 执行前转为 ExActionAgain token。必须晚于 talent 循环（含 talent 200
+    // / 的木灵激活），否则先占 token 会挡住混元无极阵的激活授权——oracle
+    // / 锚点 pa_19c7db36 turn5（218 忘忧：混元 1→0 后 token
+    // / 0→1→2）证明激活先于转换。
     pub(super) fn apply_next_card_action_again_conversion(&mut self, actor_side: PlayerSide) {
         if self.actor(actor_side).turn.next_card_action_again > 0 {
             self.actor_mut(actor_side).turn.next_card_action_again -= 1;
@@ -245,9 +236,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         }
         if !temporary_replay && slot == 0 {
-            // CardActionBase.cs:2875 case 57: per 57-series talent with gridNumber==0
+            // CardActionBase case 57: per 57-series talent with gridNumber==0
             // and not temp: ModifyDef(otherParams[0]) + ShuiYueJianZhen+1. Must NOT
-            // sum into one call: ModifyDef hooks (BattleCharacter.cs:10349: 7133 +1,
+            // sum into one call: ModifyDef hooks (BattleCharacter: 7133 +1,
             // fate 382, resonance 20/75, NiShi/HeBaHuang) settle per call.
             // Oracle anchor r3check-7 b83d/round-14: talents 10057+20057 + 7133 give
             // (3+1)+(6+1)=11; the summed call gave 9+1=10.
@@ -282,7 +273,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     .identity
                     .fate_strategies
                     .contains(&325))
-                && is_frenzy_sword_for_actor(self.actor(actor_side), card)
+                && self.xian_mo_31001_is_frenzy_sword(actor_side, card)
             {
                 self.gain_anima(actor_side, 1);
             }
@@ -440,25 +431,23 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.OnBeforeExecuted IL_0a66-IL_11be: the five-element
-    /// formation triggers (Tu/Shui/Huo/Mu/Jin) run AFTER
-    /// FateStrategyFunctions.OnPlayCard (IL_010a) and
-    /// XianMoStrategyFunctions.OnPlayCard (IL_0174). HuTi blocks the first
-    /// negative ModifyHp, so XianMo 13015 (-6) must precede HuoLingZhen (-2):
-    /// oracle hf-auto-a05e9574e1ac pa_c2542f44 turn5 7000032
-    /// (p1 hp 74->64 = 13015 blocked + Huo -2 + main -8; engine did Huo
-    /// blocked + 13015 -6 + main -8 = 74->60).
-    /// Production flow calls this after apply_verified_xian_mo_on_play_card;
-    /// the #[cfg(test)] selected-hooks harness calls it immediately after
-    /// apply_selected_card_hooks_after_start to preserve unit-test order
-    /// (those tests never install XianMo).
+    // / CardActionBase.OnBeforeExecuted -: the five-element
+    // / formation triggers (Tu/Shui/Huo/Mu/Jin) run AFTER
+    // / FateStrategyFunctions.OnPlayCard and
+    // / XianMoStrategyFunctions.OnPlayCard . HuTi blocks the first
+    // / negative ModifyHp, so XianMo 13015 (-6) must precede HuoLingZhen (-2):
+    // / oracle hf-auto-a05e9574e1ac pa_c2542f44 turn5 7000032
+    // / (p1 hp 74->64 = 13015 blocked + Huo -2 + main -8; engine did Huo
+    // / blocked + 13015 -6 + main -8 = 74->60).
+    // / Production flow calls this after apply_verified_xian_mo_on_play_card;
+    // / the #[cfg(test)] selected-hooks harness calls it immediately after
+    // / apply_selected_card_hooks_after_start to preserve unit-test order
+    // / (those tests never install XianMo).
     pub(super) fn apply_five_element_formation_before_card(
         &mut self,
         actor_side: PlayerSide,
         card: &CardDefinition,
     ) {
-        // CardActionBase.OnBeforeExecuted reads the effective post-transform
-        // card once per ExecuteEffect. Unlike the Cloud Sword hooks above,
         let Some(element) = element_from_card(card) else {
             return;
         };
@@ -556,9 +545,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         }
 
-        // CardActionBase.OnBeforeExecuted checks this after the generating-chain
-        // rewards, but independently of whether that chain generated. Use the
-        // full original base id so seasonal 7_010_020 cannot alias card 20.
         if self.actor(actor_side).identity.talents.contains(&101)
             && normalized_base_id(card) == 20
             && self.actor(actor_side).elements.used_water_spirit_card > 0
@@ -568,9 +554,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 }
 
-/// Base ids handled by `apply_element_card_effect` (kept in sync with the
-/// match arms below). `card_routing` uses this to pin the sect-routing
-/// invariant: the element kernel must never claim another sect's ids.
+// / Base ids handled by `apply_element_card_effect` (kept in sync with the
+// / match arms below). `card_routing` uses this to pin the sect-routing
+// / invariant: the element kernel must never claim another sect's ids.
 #[cfg(test)]
 pub(super) const ELEMENT_HANDLED_IDS: &[i64] = &[
     7_000_110, 7_000_115, 7_000_116, 7_000_112, 7_000_113, 13, 134, 413, 7_000_001, 7_000_002,
@@ -644,7 +630,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             7_000_017 => {
-                // Card_7000017.cs:80-82（木灵•疏影）[木灵] 分支走完整
+                // Card_7000017-82（木灵•疏影）[木灵] 分支走完整
                 // CheckWuXing(src, JiHuoMuLing)（激活 / 上次使用五行及相生链 /
                 // 龙马精神 / 卡组含 7030077|7040077 五行刺恒真），非仅木灵激活。
                 // oracle 锚点：pa_903779ae cp[8]（卡组含
@@ -655,11 +641,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             7_000_027 => {
-                // 玫刺 Card_7000027.cs:80-82：CheckWuXing(src, JiHuoMuLing)
+                // 玫刺 Card_7000027-82：CheckWuXing(src, JiHuoMuLing)
                 // （完整 CheckWuXing，含卡组 7030077|7040077 五行刺恒真，非仅
                 // 木灵激活）且持有 ActualDamage(302) 时回血 302/otherParams[0]。
-                // 302 是攻击者身上跨卡持久计数（BattleCharacter.cs:10858-10861
-                // 累加，CardActionBase.cs:4743-4745 出牌完成才清零），自身攻击
+                // 302 是攻击者身上跨卡持久计数（BattleCharacter-10861
+                // 累加，CardActionBase-4745 出牌完成才清零），自身攻击
                 // 循环之后读到的值 = 残留 + 本卡，故读 turn.actual_damage_carry。
                 // oracle 锚点：pa_903779ae cp[10]（卡组含
                 // 7030077，实际伤害 32/3=10 回血原版触发引擎漏判）。
@@ -699,7 +685,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.actor_mut(actor_side).elements.water_formation += other_param(card, 0).max(0);
             }
             7_000_104 => {
-                // 极•水灵阵
                 self.apply_configured_anima(actor_side, card);
                 self.actor_mut(actor_side).elements.water_formation += other_param(card, 0).max(0);
             }
@@ -714,7 +699,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // JiHuoShuiLing)（激活 / 龙马精神 / UsedWuXing 相生链 /
                 // 卡组含 7030077|7040077 五行刺恒真），不是仅看水灵激活。
                 // oracle 锚点：hf-32308000 pa_903ecc8a cp[6]
-                // p2.waterMomentum 9（引擎 4：卡组含 7040077 时原版恒真，
+                // p2.waterMomentum 9（引擎 4：卡组含 7040077 时原版恒真。
                 // 引擎 last_element=木 漏判）。
                 if self.check_wu_xing(actor_side, Element::Water) {
                     let divisor = other_param(card, 0).max(1);
@@ -747,7 +732,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             7_000_059 => {
                 self.apply_configured_anima(actor_side, card);
-                // Card_7000059.cs:93 CheckWuXing(JiHuoShuiLing)（卡组含
+                // Card_7000059 CheckWuXing(JiHuoShuiLing)（卡组含
                 // 7030077|7040077 五行刺恒真），不是仅看水灵激活。
                 if self.check_wu_xing(actor_side, Element::Water) {
                     self.actor_mut(actor_side).elements.spring_flow += other_param(card, 0).max(0);
@@ -774,10 +759,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // Attack(attack + anima/2, attackCount) → HasBuff(ActualDamage)
                 // 时 dst.ModifyMaxHpWithFx(-GetBuffValue(ActualDamage) *
                 // otherParams[0])。ActualDamage(302) 是攻击者身上跨卡持久计数
-                // （BattleCharacter.cs:10860 攻击后累加，CardActionBase.cs:
+                // （BattleCharacter 攻击后累加，CardActionBase.cs:
                 // 4743-4744 OnAfterExecuted 先记入 JiLuZongJiShangZhi 再
                 // RemoveBuff 清零），读值发生在自身攻击之后（含本牌攻击造成
-                // 的实际伤害），故读 turn.actual_damage_carry（残留 + 本卡，
+                // 的实际伤害），故读 turn.actual_damage_carry（残留 + 本卡。
                 // 与 374 火灵斩 / 1_000_030 地煞剑同构）。
                 self.activate_element(actor_side, Element::Fire);
                 let anima_bonus = self.actor(actor_side).core.anima.max(0) / 2;

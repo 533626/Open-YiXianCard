@@ -20,8 +20,6 @@ use super::buff_map::{
     RustQueuedCard, Side,
 };
 
-/// Run the canonical Rust event protocol for one already-verified fixture，
-/// 返回 TS `parseRustReplayEventStream` 解析后可见的形状。
 pub fn run_replay_event_stream(
     fixture: &BattleFixture,
     fixture_label: &str,
@@ -33,7 +31,6 @@ pub fn run_replay_event_stream(
     })
 }
 
-/// `replay_slice --events` 的线协议行（wire 合同原样）。
 pub fn parity_event_row(event: &crate::ReplayEvent, run: &ReplayRun) -> EventRow {
     EventRow {
         kind: event_kind(event.kind).to_string(),
@@ -51,7 +48,6 @@ pub fn parity_event_row(event: &crate::ReplayEvent, run: &ReplayRun) -> EventRow
     }
 }
 
-/// `replay_slice --events` 的线协议流。
 pub fn parity_event_stream(fixture: &str, run: &ReplayRun) -> EventStream {
     EventStream {
         fixture: fixture.to_string(),
@@ -63,7 +59,6 @@ pub fn parity_event_stream(fixture: &str, run: &ReplayRun) -> EventStream {
     }
 }
 
-/// TS `parseRustReplayEventStream` 后可见的 parity 事件形状。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RustReplayEvent {
     pub kind: String,
@@ -72,7 +67,6 @@ pub struct RustReplayEvent {
     pub slot: Option<i64>,
     pub card_id: Option<i64>,
     pub card_name: Option<String>,
-    /// 29 字段 parity 快照（serde 按协议字段序序列化）。
     pub p1: Value,
     pub p2: Value,
 }
@@ -129,9 +123,6 @@ fn parse_replay_event(event: &crate::ReplayEvent) -> RustReplayEvent {
     }
 }
 
-/// Run the extended Rust event protocol (`--events-extended`): the 29-field
-/// parity snapshot plus momentumLimit/physiqueLimit/quanStance/gunStance, so
-/// original BuffType 298/10024/443/444 participate in the full buffs comparison.
 pub fn run_replay_event_stream_extended(
     fixture: &BattleFixture,
     fixture_label: &str,
@@ -140,9 +131,6 @@ pub fn run_replay_event_stream_extended(
     Ok(extended_oracle_stream(fixture_label, &run))
 }
 
-/// 与 replay_slice `extended_event_stream` 同语义，但只保留 TS 解析层可见的
-/// fixture/terminal/events（decisionEvents/attackSegments/turnEndHooks 不进
-/// oracle 对照形状）。
 pub fn extended_oracle_stream(
     fixture_label: &str,
     run: &crate::ReplayDetailedRun,

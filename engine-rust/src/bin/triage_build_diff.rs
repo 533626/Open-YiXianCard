@@ -19,7 +19,6 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-// 0 无赛季、9 天衍仙命、10 仙魔（build 25621897 起）。Set 迭代序为插入序：0/9/10。
 const CURRENT_SEASON_MECHANISMS: [f64; 3] = [0.0, 9.0, 10.0];
 const CURRENT_SEASON_NOTE: &str = "0/9/10";
 
@@ -51,10 +50,10 @@ mod sha256 {
             msg.push(0);
         }
         msg.extend_from_slice(&bit_len.to_be_bytes());
-        for block in msg.chunks_exact(64) {
+        for block in msg.as_chunks::<64>().0 {
             let mut w = [0u32; 64];
-            for (i, word) in block.chunks_exact(4).enumerate() {
-                w[i] = u32::from_be_bytes([word[0], word[1], word[2], word[3]]);
+            for (i, word) in block.as_chunks::<4>().0.iter().enumerate() {
+                w[i] = u32::from_be_bytes(*word);
             }
             for i in 16..64 {
                 let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -107,9 +106,7 @@ mod sha256 {
     }
 }
 
-// ---------- JS 语义小工具 ----------
 
-/// JS `Number(x)` 的字符串解析近似（十进制/科学计数/inf/nan；不含十六进制——真实 diff key 不出现）。
 fn js_parse_number(s: &str) -> f64 {
     let t = s.trim();
     if t.is_empty() {
@@ -118,7 +115,6 @@ fn js_parse_number(s: &str) -> f64 {
     t.parse::<f64>().unwrap_or(f64::NAN)
 }
 
-/// JSON 值 → JS Number 语义（Number(null)=0）。
 fn js_number(value: &serde_json::Value) -> f64 {
     match value {
         serde_json::Value::Number(n) => n.as_f64().unwrap_or(f64::NAN),
@@ -135,7 +131,6 @@ fn js_number(value: &serde_json::Value) -> f64 {
     }
 }
 
-/// 整数值 f64 → i64（真实数据恒为整数；非整数键在 TS 的 Map 里也无法与 diff 条目互查）。
 fn canonical_id(x: f64) -> Option<i64> {
     if x.is_finite() && x.fract() == 0.0 && x.abs() <= 9.007_199_254_740_991e15 {
         Some(x as i64)
@@ -144,13 +139,10 @@ fn canonical_id(x: f64) -> Option<i64> {
     }
 }
 
-/// JS Number → string（模板串与 `${key}` 拼接用）。Rust `Display for f64` 同为
-/// 最短往返表示且整数不带小数点，与 JS 一致（≥1e21 的指数表示在本工具数据域外）。
 fn js_num_string(x: f64) -> String {
     format!("{x}")
 }
 
-/// JSON 数字序列化：整数值输出为整数（JS 的 311.0 序列化为 311 而非 311.0）。
 struct JsNum(f64);
 
 impl Serialize for JsNum {
@@ -162,7 +154,6 @@ impl Serialize for JsNum {
     }
 }
 
-/// 与 engine-rust/src/replay/support.rs::normalize_base_id 保持一致：剥离稀有度位。
 fn normalize_base_id(card_id: f64) -> f64 {
     if card_id == 0.0 || card_id == 10_000.0 || card_id == 20_000.0 {
         return 0.0;
@@ -170,7 +161,6 @@ fn normalize_base_id(card_id: f64) -> f64 {
     card_id - ((card_id % 1_000_000.0) / 10_000.0).floor() * 10_000.0
 }
 
-/// JS seasons 的 `[...set].sort()`：默认比较器按字符串排序（"10" < "9"）。
 fn sort_seasons_js(mut seasons: Vec<i64>) -> Vec<i64> {
     seasons.sort_by_key(|s| s.to_string());
     seasons
@@ -184,7 +174,6 @@ fn join_seasons(seasons: &[i64]) -> String {
         .join("/")
 }
 
-/// 近似 JS `path.resolve`：词法归一（不解析符号链接）。
 fn resolve_path(p: &str) -> String {
     let cwd = std::env::current_dir()
         .map(|d| d.to_string_lossy().to_string())
@@ -215,7 +204,6 @@ fn fatal(msg: &str) -> ! {
     std::process::exit(1);
 }
 
-// ---------- 参数解析 ----------
 
 struct Args {
     diff_path: String,
@@ -276,7 +264,6 @@ fn parse_args(argv: &[String]) -> Args {
     }
 }
 
-// ---------- diff 输入 ----------
 
 #[derive(Deserialize)]
 struct DiffRecord {
@@ -347,7 +334,6 @@ struct BuildDiff {
 
 impl BuildDiff {
     fn sources(&self) -> Sources {
-        // sources 缺失时 TS 会读到 undefined?.added → 崩溃；这里按空表处理（真实 diff 恒有）。
         self.sources.clone().unwrap_or(Sources {
             added: None,
             changed: None,
@@ -358,7 +344,6 @@ impl BuildDiff {
     }
 }
 
-// ---------- 语料索引 ----------
 
 struct CorpusIndex {
     card_hits: BTreeMap<i64, BTreeSet<i64>>,
@@ -385,7 +370,6 @@ struct SerializedCorpusIndex {
     buff_hits: Vec<(i64, Vec<i64>)>,
 }
 
-/// 与 TS 侧同序：条目按 id 升序，seasons 按 JS 字符串排序。
 fn serialize_corpus_index(corpus_dir: &str, index: &CorpusIndex) -> SerializedCorpusIndex {
     let encode = |map: &BTreeMap<i64, BTreeSet<i64>>| {
         map.iter()
@@ -422,7 +406,6 @@ fn deserialize_corpus_index(value: SerializedCorpusIndex, corpus_dir: &str) -> O
     })
 }
 
-/// 递归收集 .json fixture，顺序与 `readdirSync` 一致（OS dirent 原序，即读即递归）。
 fn collect_fixtures(root: &str) -> io::Result<Vec<String>> {
     let mut out = Vec::new();
     fn walk(dir: &str, out: &mut Vec<String>) -> io::Result<()> {
@@ -445,8 +428,6 @@ fn collect_fixtures(root: &str) -> io::Result<Vec<String>> {
     Ok(out)
 }
 
-/// Metadata fingerprint is intentionally cheap after the initial index build;
-/// --refresh-index is the explicit invalidation edge when a fixture changes.
 fn corpus_fingerprint(root: &str, paths: &[String]) -> io::Result<String> {
     let mut metadata = String::new();
     for (i, path) in paths.iter().enumerate() {
@@ -463,7 +444,6 @@ fn corpus_fingerprint(root: &str, paths: &[String]) -> io::Result<String> {
                 (d.as_secs() as i64, d.subsec_nanos())
             }
         };
-        // Node statSync().mtimeMs：秒*1000 + 纳秒/1e6 的 double。
         let mtime_ms = secs as f64 * 1000.0 + nanos as f64 / 1e6;
         metadata.push_str(&format!(
             "{}:{}:{}",
@@ -497,7 +477,6 @@ fn record(map: &mut BTreeMap<i64, BTreeSet<i64>>, id: f64, season: i64) {
     map.entry(id).or_default().insert(season);
 }
 
-/// 只统计当前赛季语料的出现次数。历史赛季 fixture 里出现过不构成实现理由。
 fn build_corpus_index(corpus_dir: &str) -> io::Result<CorpusIndex> {
     let mut card_hits = BTreeMap::new();
     let mut fate_hits = BTreeMap::new();
@@ -513,7 +492,6 @@ fn build_corpus_index(corpus_dir: &str) -> io::Result<CorpusIndex> {
         let Ok(fixture) = serde_json::from_str::<serde_json::Value>(&text) else {
             continue;
         };
-        // fixture?.source?.seasonMechanism ?? 0
         let season_f = fixture
             .get("source")
             .and_then(|s| s.get("seasonMechanism"))
@@ -554,7 +532,6 @@ fn build_corpus_index(corpus_dir: &str) -> io::Result<CorpusIndex> {
                     }
                 }
             }
-            // pendings 是已抽出但未选中的候选，同样证明该条目在当前赛季可达。
             if let Some(selections) = player
                 .get("fateStrategySelections")
                 .and_then(|v| v.as_array())
@@ -600,7 +577,6 @@ fn build_corpus_index(corpus_dir: &str) -> io::Result<CorpusIndex> {
     })
 }
 
-// ---------- 判定 ----------
 
 fn load_executable_base_ids(repo_root: &str) -> HashSet<i64> {
     let text = fs::read_to_string(format!(
@@ -620,7 +596,7 @@ fn load_executable_base_ids(repo_root: &str) -> HashSet<i64> {
         .unwrap_or_default()
 }
 
-/// diff 只给 id/名字，故用 Card_<id>.cs 这类命名反查本次改动的源文件。
+// / diff 只给 id/名字，故用 Card_<id>.cs 这类命名反查本次改动的源文件。
 fn match_source_file(table: &str, key_str: &str, sources: &Sources) -> Option<String> {
     let all = sources.all();
     let prefixes: &[String] = &match table {
@@ -647,7 +623,6 @@ struct Entry {
     seasons: Vec<i64>,
     source_touched: Option<String>,
     reason: String,
-    /// source-only 条目在 TS 里是另一套对象字面量，JSON 键序不同（verdict 提前）。
     source_only_order: bool,
 }
 
@@ -692,7 +667,6 @@ fn classify(
     if !raw_key.is_finite() {
         return None;
     }
-    // 卡表里 401/10401/20401 是同一张卡的三个稀有度变体，按 base id 归并成一条。
     let key = if table == "cards" {
         normalize_base_id(raw_key)
     } else {
@@ -750,7 +724,7 @@ fn classify(
     Some(entry)
 }
 
-/// `^Card_(\d+)\.cs$`
+// / `^Card_(\d+)\.cs$`
 fn match_card_source_file(file: &str) -> Option<i64> {
     let rest = file.strip_prefix("Card_")?;
     let digits = rest.strip_suffix(".cs")?;
@@ -830,7 +804,6 @@ fn main() {
             eprintln!("corpus directory not found: {}", args.corpus_dir);
             std::process::exit(2);
         }
-        // Cache metadata must not be discovered as a replay fixture or fingerprint itself.
         let index_path = if args.index_path.is_empty() {
             format!("{}/.corpus-index.cache", args.corpus_dir)
         } else {
@@ -891,8 +864,6 @@ fn main() {
         }
     }
 
-    // 源码改了但配置表没动的卡不会出现在任何 table 里，而这类纯行为变更恰恰最危险：
-    // 配置无差异，回放却可能静默改变。从 sources 反向补齐。
     for file in sources.added().iter().chain(sources.changed().iter()) {
         let Some(raw) = match_card_source_file(file) else {
             continue;
@@ -935,7 +906,6 @@ fn main() {
         });
     }
 
-    // 分桶存 entries 下标，避免借用与 JsonOut 搬移冲突。
     let mut buckets: BTreeMap<&'static str, Vec<usize>> = BTreeMap::new();
     for (idx, entry) in entries.iter().enumerate() {
         buckets.entry(entry.verdict).or_default().push(idx);
@@ -989,7 +959,6 @@ fn main() {
                 .map(Vec::as_slice)
                 .unwrap_or_else(|| empty_ref());
             println!("## {label}: {}", list.len());
-            // 已实现与零覆盖不需要逐条读，列出来只会淹没真正要看的条目。
             if verdict == "implemented" || verdict == "zero-coverage" {
                 println!();
                 continue;
@@ -1056,7 +1025,6 @@ mod tests {
 
     #[test]
     fn seasons_sort_like_js_string_sort() {
-        // TS [...set].sort() 默认按字符串比较："10" < "9"。
         assert_eq!(sort_seasons_js(vec![9, 10, 0]), vec![0, 10, 9]);
         assert_eq!(sort_seasons_js(vec![10, 9]), vec![10, 9]);
     }
@@ -1071,7 +1039,7 @@ mod tests {
     #[test]
     fn card_source_file_regex() {
         assert_eq!(match_card_source_file("Card_10401.cs"), Some(10_401));
-        assert_eq!(match_card_source_file("Card_104011.cs"), Some(1_040_11));
+        assert_eq!(match_card_source_file("Card_104011.cs"), Some(104_011));
         assert_eq!(match_card_source_file("Buff_5.cs"), None);
         assert_eq!(match_card_source_file("Card_x.cs"), None);
         assert_eq!(match_card_source_file("Card_5.json"), None);

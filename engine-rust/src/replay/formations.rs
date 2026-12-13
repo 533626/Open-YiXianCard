@@ -1,13 +1,15 @@
-use super::support::{has_ke_yin_type, opponent_side, other_param, wu_xing_count_in_deck};
+use super::support::{
+    has_ke_yin_type, opponent_side, other_param, wu_xing_count_in_deck, wu_xing_count_in_deck_checked,
+};
 use super::ReplayState;
 use crate::model::{CardDefinition, PlayerSide};
 
-/// BattleCharacter.OnTurnEnded formations block, in current-build source order.
-/// 后三相位的源码顺序以 async state 编号为准：生机绽放（states 21-23）
-/// → 不动金刚阵（state 28）→ 万花迷魂阵（state 34），不是反编译行号顺序。
-/// oracle 强制：pa_ee3e7add（及镜像 round-16）卡#6 窗口，
-/// 生机须先抬上限+15/治疗+15/反噬-15，万花后吸（减攻+1→按减攻 2 吸血+2），
-/// 否则 +2 被旧上限截断、天赋 64 少触发一次防（引擎 144/防3，原版 147/防4）。
+// / BattleCharacter.OnTurnEnded formations block, in current-build source order.
+// / 后三相位的源码顺序以 async state 编号为准：生机绽放（states 21-23）
+// / → 不动金刚阵（state 28）→ 万花迷魂阵（state 34），不是反编译行号顺序。
+// / oracle 强制：pa_ee3e7add（及镜像 round-16）卡#6 窗口。
+// / 生机须先抬上限+15/治疗+15/反噬-15，万花后吸（减攻+1→按减攻 2 吸血+2）。
+// / 否则 +2 被旧上限截断、天赋 64 少触发一次防（引擎 144/防3，原版 147/防4）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum TurnEndFormationPhase {
     Thunder,
@@ -25,10 +27,10 @@ pub(super) const TURN_END_FORMATION_PHASES: [TurnEndFormationPhase; 5] = [
     TurnEndFormationPhase::Immovable,
 ];
 
-/// Base ids handled by `apply_formation_card_effect` (kept in sync with
-/// the match arms below). `card_routing` uses this to pin the sect-routing
-/// invariant: the formation kernel is reachable from the shared chain and
-/// the WuXing chain (7_000_058 / 7_000_073), never from the other sects.
+// / Base ids handled by `apply_formation_card_effect` (kept in sync with
+// / the match arms below). `card_routing` uses this to pin the sect-routing
+// / invariant: the formation kernel is reachable from the shared chain and
+// / the WuXing chain (7_000_058 / 7_000_073), never from the other sects.
 pub(super) const FORMATION_HANDLED_IDS: &[i64] = &[
     7_000_058, 7_000_073, 8_000_001, 8_000_002, 8_000_003, 8_000_004, 8_000_005, 8_000_006,
     8_000_007, 8_000_008, 8_000_009, 8_000_010, 8_000_011, 8_000_013, 8_000_014, 8_000_016,
@@ -183,7 +185,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             7_000_058 => {
                 self.apply_configured_anima(actor_side, card);
                 self.apply_configured_defense(actor_side, card);
-                // Card_7000058.cs:115 充能 = GetWuXingCountInDeck + otherParams[0]
+                // Card_7000058 充能 = GetWuXingCountInDeck + otherParams[0]
                 // （含 417/talent199/292/刻印76/147 的全口径）。
                 self.actor_mut(actor_side)
                     .elements
@@ -195,16 +197,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_configured_anima(actor_side, card);
                 self.apply_configured_defense(actor_side, card);
                 // Card_7000073.cs（五行天髓诀）: WuXingTianSuiJue 的授予条件
-                // 是 GetWuXingCountInDeck()（BattleCharacter.cs:12118 全口径，
+                // 是 GetWuXingCountInDeck（BattleCharacter 全口径。
                 // 含 292 / 7000101 / 刻印 76 / fate 147 火灵修正 / fate 417 +
-                // talent199），不是简单的元素种类数 == 1：
-                //   KeYinType(104) 且 count <= 2 → otherParams[0] * 2
-                //   count == 1 或（fate 408 且 count == 2）→ otherParams[0]
+                // talent199），不是简单的元素种类数 == 1。
+                // KeYinType(104) 且 count <= 2 → otherParams[0] * 2
+                // count == 1 或（fate 408 且 count == 2）→ otherParams[0]
                 // oracle 锚点：pa_5b7b4c29 cp[1] p2 272=2
                 // （土+金=2 且 fate 408 → 授予）；pa_ce71a9a6
                 // cp[2] p1 无 272（全火 deck + fate 147 → count=2，无 408
                 // → 不授予）。
-                let count = wu_xing_count_in_deck(self.actor(actor_side));
+                let count = wu_xing_count_in_deck_checked(self.actor(actor_side));
                 let grant = if has_ke_yin_type(self.actor(actor_side), 104) && count <= 2 {
                     other_param(card, 0).max(0) * 2
                 } else if count == 1
@@ -256,11 +258,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             if damage > 0 {
                 // 周天剑阵 OnAfterExecuted 追加攻击（CardActionBase.cs:
                 // 4473-4513）在 KaPaiBuChuFaJianYi（迅影飞剑
-                // Card_1000094.cs:63 设置、CardActionBase.cs:4734 才移除）
+                // Card_1000094 设置、CardActionBase 才移除）
                 // 仍生效期间执行——追击同样不触发剑意，与溟空剑阵诀/察体
                 // 追击同构。oracle 锚点：hf-32308000
                 // pa_68c47be8 cp4（迅影飞剑剑意 2→3 后
-                // 周天剑阵追击不消耗 → 3，原引擎 0）、
+                // 周天剑阵追击不消耗 → 3，原引擎 0）。
                 // pa_cd8ae468 cp19（剑意 0→1 保留；流云乱剑
                 // 无 729 时追击正常消耗 12 → 0）。
                 let suppress_sword_intent = self.active_effect_base_id() == 1_000_094;
@@ -295,14 +297,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             );
         }
         let body_observation = self.actor(actor_side).formations.body_observation;
-        if body_observation > 0 {
+        if body_observation > 0 && self.actor(actor_side).turn.dan_ka_gong_ji_ji_shu > 0 {
             // 察体（卡 11020022，buff ChaTi）OnAfterExecuted 追加攻击
-            // （CardActionBase.cs:4516-4520）。该追击在 KaPaiBuChuFaJianYi
-            // （迅影飞剑 Card_1000094.cs:63 设置、CardActionBase.cs:4734 才
+            // 。该追击在 KaPaiBuChuFaJianYi
+            // （迅影飞剑 Card_1000094 设置、CardActionBase 才
             // 移除）仍生效期间执行——追击同样不触发剑意，与溟空剑阵诀追击
             // 同构（oracle 锚点：hf-latest-32308000-16f9c778
             // pa_1715e8ae cp13：原版 11 攻无剑意 → 破防后
-            // 11-7=4 伤、剑意 9→10；引擎 11+10 剑意=21 → 14 伤、剑意被清 0，
+            // 11-7=4 伤、剑意 9→10；引擎 11+10 剑意=21 → 14 伤、剑意被清 0。
             // 连锁导致澄心剑胚 51 伤 vs 原版 101 伤、胜负翻转）。
             let suppress_sword_intent = self.active_effect_base_id() == 1_000_094;
             self.apply_attack_with_options(
@@ -320,8 +322,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
     pub(super) fn apply_turn_start_buff_decrements(&mut self, actor_side: PlayerSide) {
         let actor = self.actor_mut(actor_side);
-        // BattleCharacter.cs:3799-3801. Buff 598 is duration state: HP-loss
-        // requests leave it intact and its owner-turn-start phase decrements it.
         if actor.hp_mutation.no_hp_loss_before_next_turn > 0 {
             actor.hp_mutation.no_hp_loss_before_next_turn -= 1;
         }
@@ -329,7 +329,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             actor.turn.adaptation -= 1;
         }
         if actor.fate.heavenly_secret_reverse > 0 {
-            // BattleCharacter.cs:3874-3877：NiShi 与 ShunYing/TieGu 同块逐回合 -1。
             actor.fate.heavenly_secret_reverse -= 1;
         }
         if actor.elements.metal_iron_bone > 0 {
@@ -338,6 +337,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if actor.elements.water_stealth > 0 {
             actor.elements.water_stealth -= 1;
         }
+        actor.elements.xian_mo_ji_qu_xue = 0;
         if actor.sword.water_month_sword_formation > 0 {
             actor.sword.water_month_sword_formation -= 1;
         }
@@ -345,13 +345,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             actor.astrology.all_goes_well -= 1;
         }
         if actor.astrology.ling_yuan_wai_fang > 0 {
-            // BattleCharacter.OnTurnStarted:3946-3948, same duration block as WanShiRuYi/TieGu.
             actor.astrology.ling_yuan_wai_fang -= 1;
         }
     }
 
     pub(super) fn apply_turn_start_wood_spirit_all_growth(&mut self, actor_side: PlayerSide) {
-        // BattleCharacter.OnTurnStarted (BattleCharacter.cs:4482-4484):
+        // BattleCharacter.OnTurnStarted :
         // JiaGong += GetBuffValue(WanWuShengZhang) — the STACKED buff value
         // (each 万物生 adds otherParams[1] to the buff), not a flat one-shot.
         // oracle 锚点: mirror-32219000 pa_cbd30daa checkpoint[3]
@@ -437,8 +436,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnEndFormationPhase::RejuvenationTune => {
-                    // 原版 oracle 在妙手回春+迷魂阵+回春曲的近满血边界中，
-                    // 回春曲先把上限撑开，再让迷魂阵的大段治疗结算；
+                    // 原版 oracle 在妙手回春+迷魂阵+回春曲的近满血边界中。
+                    // 回春曲先把上限撑开，再让迷魂阵的大段治疗结算。
                     // 否则会有 3 点治疗被旧上限截断。
                     // oracle 锚点：pa_df775d8d turn35 p1 263/275
                     // -> 285/285。
@@ -463,10 +462,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 TurnEndFormationPhase::MirageVitalityBloom => {
                     if self.actor(actor_side).fate.mirage_vitality_bloom > 0 {
-                        // BattleCharacter.OnTurnEnded（26125017 起）：
+                        // BattleCharacter.OnTurnEnded（26125017 起）。
                         // addHp=GetBuffValue(HuanShengJiZhanFang) 后全额
                         // ModifyMaxHp(addHp)+ModifyHp(addHp)，再
-                        // ModifyHp(-addHp)（:5747-5750 + IL_1019），三者相邻。
+                        // ModifyHp(-addHp)（:5747-5750 + ），三者相邻。
                         // 旧 build 只抬溢出部分；新语义下上限每轮涨全额。
                         // oracle 锚点：hf-34040000 pa_f9cb62aa
                         // cp[4] 起 p1.maxHp 原版 step+20、引擎只涨溢出。
@@ -507,7 +506,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         let damage = self.actor(opponent).formations.eight_gates_formation_damage;
         if damage > 0 {
-            // Opponent's eight-gates formation damages the actor seeking action-again.
             self.apply_damage(opponent, damage, false, false, false);
         }
         self.actor_mut(opponent).formations.eight_gates_formation -= 1;

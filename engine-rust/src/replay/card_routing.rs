@@ -17,7 +17,6 @@
 use super::ReplayState;
 use crate::model::{CardDefinition, PlayerSide};
 
-/// Game architecture ID range domain classification.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum CardDomain {
     YunLingJianZong,
@@ -52,8 +51,6 @@ pub(super) fn card_domain_for_base_id(base_id: i64) -> CardDomain {
     }
 }
 
-/// Declarative classification of card lifecycle triggers.
-/// A zero-cost bitmask representing which lifecycle phases a card interacts with.
 #[allow(dead_code)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(super) struct CardLifecycle(pub u16);
@@ -61,15 +58,10 @@ pub(super) struct CardLifecycle(pub u16);
 #[allow(dead_code)]
 impl CardLifecycle {
     pub const NONE: Self = Self(0);
-    /// BattleStart / TriggerOpening 开局阶段
     pub const BATTLE_START: Self = Self(1 << 0);
-    /// OnPlay 卡牌主体执行
     pub const ON_PLAY: Self = Self(1 << 1);
-    /// BeforePlay 出牌前置钩子
     pub const BEFORE_PLAY: Self = Self(1 << 2);
-    /// AfterPlay 出牌后置钩子
     pub const AFTER_PLAY: Self = Self(1 << 3);
-    /// TurnEnd 回合末结算
     pub const TURN_END: Self = Self(1 << 4);
 
     #[inline(always)]
@@ -103,10 +95,9 @@ impl CardLifecycle {
     }
 }
 
-/// Core opening cards directly handled by the canonical opening dispatcher.
 pub(super) const OPENING_CORE_BASE_IDS: &[i64] = &[
-    55, 56, 57, 58, 1_000_101, 11_000_001, 11_000_005, 11_000_009, 11_000_013, 11_000_014,
-    11_000_018, 11_000_022, 11_000_023, 11_000_024,
+    55, 56, 57, 58, 469, 1_000_101, 11_000_001, 11_000_005, 11_000_009, 11_000_013,
+    11_000_014, 11_000_018, 11_000_022, 11_000_023, 11_000_024,
 ];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -138,9 +129,6 @@ enum CardHandlerFamily {
     PrimaryArchive,
 }
 
-/// Per-sect family order. Each sect's own kernel comes first, then the shared
-/// mechanic kernel, then the primary archive. Cards outside the four current
-/// sect ranges use `SHARED_HANDLER_ORDER` below.
 const YUNLING_HANDLER_ORDER: &[CardHandlerFamily] = &[
     CardHandlerFamily::SharedSword,
     CardHandlerFamily::SharedMechanic,
@@ -162,8 +150,6 @@ const DUANXUAN_HANDLER_ORDER: &[CardHandlerFamily] = &[
     CardHandlerFamily::PrimaryArchive,
 ];
 
-/// Historical shared order for every card outside the four current sect
-/// ranges (and the fallback chain the sect tables build on).
 const SHARED_HANDLER_ORDER: &[CardHandlerFamily] = &[
     CardHandlerFamily::SharedSword,
     CardHandlerFamily::SharedElement,
@@ -246,8 +232,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             was_used_before_effect,
             base_id,
         };
-        // Fate strategies are card ids in their own right and must win over
-        // every sect chain, exactly as the shared registry ordered them first.
         if let Some(attacked) = context.dispatch(CardHandlerFamily::FateStrategy) {
             return Some(attacked);
         }
@@ -266,11 +250,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         None
     }
 
-    /// Declarative dispatch for battle-start opening effects (`TriggerOpening`).
-    ///
-    /// Single source of truth for both normal battle-start opening phase
-    /// (`battle_start.rs`) and mid-battle trigger-opening paths (skip-card,
-    /// astrological traction/counter, etc. in `cards_missing.rs` and `flow.rs`).
+    // / Declarative dispatch for battle-start opening effects (`TriggerOpening`).
+    // /
+    // / Single source of truth for both normal battle-start opening phase
+    // / (`battle_start.rs`) and mid-battle trigger-opening paths (skip-card,
+    // / astrological traction/counter, etc. in `cards_missing.rs` and `flow.rs`).
     pub(super) fn dispatch_opening_effect(
         &mut self,
         actor_side: PlayerSide,
@@ -304,6 +288,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.activate_element(actor_side, super::Element::Metal);
             }
             58 => self.apply_wave_cutting_seal_opening(actor_side),
+            469 => {
+                let stacks = super::flow_card_effect::param0(card).max(0);
+                if stacks > 0 {
+                    self.add_actor_negative_status(actor_side, 100, stacks);
+                    self.add_actor_negative_status(
+                        super::support::opponent_side(actor_side),
+                        100,
+                        stacks,
+                    );
+                }
+            }
             1_000_101 => {
                 // TriggerOpening Card_1000101: only when owner has zero anima.
                 if self.actor(actor_side).core.anima == 0 {
@@ -317,7 +312,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             11_000_005 => {
-                // 吉运初显必须走正常生命变更链，以保留 Talent64 等钩子与回放账本。
                 let value = super::support::other_param(card, 1).max(0);
                 if value > 0 {
                     self.modify_actor_max_hp(actor_side, value);
@@ -409,9 +403,6 @@ mod tests {
     use crate::model::PlayerSide;
     use std::collections::HashSet;
 
-    /// Regression: the sect facade refactor dropped `Formation` from the
-    /// WuXing chain, silently losing 7_000_058 / 7_000_073 (both implemented
-    /// by the formation kernel). The chain must keep reaching them.
     #[test]
     fn wuxing_sect_chain_reaches_formation_kernel() {
         let mut card = super::super::tests::test_card(7_000_058, 7_000_058, "五行阵法");
@@ -462,10 +453,6 @@ mod tests {
         }
     }
 
-    /// Pins the routing invariant the sect order tables rely on: a shared
-    /// mechanic kernel never claims an id from a sect whose chain would route
-    /// it through a different kernel first. The `HANDLED_IDS` lists live next
-    /// to the match arms they mirror; keep them in sync when adding an arm.
     #[test]
     fn shared_families_never_claim_other_sect_ids() {
         for &id in super::super::swords::SWORD_HANDLED_IDS {
@@ -512,12 +499,8 @@ mod tests {
                 "formation kernel claims non-WuXing sect id {id}"
             );
         }
-        // `mechanic_cards_extra` appears in every sect chain (after the
-        // sect's own kernel), so any id is reachable; no cross constraint.
     }
 
-    /// The shared chain keeps its historical order: sect order tables are the
-    /// only place routing may diverge from the shared fallback.
     #[test]
     fn shared_chain_preserves_historical_order_and_keeps_primary_last() {
         assert_eq!(
@@ -565,7 +548,6 @@ mod tests {
 
     #[test]
     fn card_lifecycle_declarative_classification() {
-        // Universal opening cards
         for &id in OPENING_CORE_BASE_IDS {
             let lc = CardLifecycle::for_base_id::<true>(id);
             assert!(
@@ -577,22 +559,18 @@ mod tests {
                 "id {id} must have ON_PLAY"
             );
         }
-        // Ordinary non-opening card
         let basic = CardLifecycle::for_base_id::<true>(0);
         assert!(!basic.contains(CardLifecycle::BATTLE_START));
         assert!(basic.contains(CardLifecycle::ON_PLAY));
-        // Turn-end card
         let formation = CardLifecycle::for_base_id::<true>(7_000_058);
         assert!(formation.contains(CardLifecycle::TURN_END));
     }
 
     #[test]
     fn opening_effect_unification_case_b_herbs() {
-        // Verify 57 (土生金) works under both battle-start and mid-battle trigger-opening
         assert!(ReplayState::<true>::card_has_opening_effect(57));
         let herb = super::super::tests::test_card(57, 57, "土生金");
         assert!(ReplayState::<true>::card_triggers_opening(&herb));
-        // TriggerOpening case 56 includes 熔岩之印 for skip-card triggering.
         let fire = super::super::tests::test_card(56, 56, "熔岩之印");
         assert!(ReplayState::<true>::card_triggers_opening(&fire));
     }

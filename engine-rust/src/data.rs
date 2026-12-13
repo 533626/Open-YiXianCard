@@ -219,9 +219,6 @@ mod tests {
         let snapshot = load_battle_data_snapshot(project_root()).expect("data snapshot loads");
         let counts = snapshot.counts();
 
-        // All totals below are machine-owned archive/fixture projections.
-        // Cross-check their rows instead of copying build- or fixture-specific
-        // numbers that change whenever the generated selection advances.
         assert_eq!(
             counts.card_archive_card_count,
             snapshot.card_archive.cards.len()

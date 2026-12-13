@@ -28,9 +28,9 @@ pub unsafe extern "C" fn yixian_dealloc(pointer: *mut u8, len: usize) {
     }
 }
 
-/// Accepts one canonical BattleFixture JSON document and returns a packed
-/// `(length << 32) | pointer` for a UTF-8 JSON response. The caller owns the
-/// returned buffer and releases it through `yixian_dealloc`.
+// / Accepts one canonical BattleFixture JSON document and returns a packed
+// / `(length << 32) | pointer` for a UTF-8 JSON response. The caller owns the
+// / returned buffer and releases it through `yixian_dealloc`.
 #[no_mangle]
 pub unsafe extern "C" fn yixian_simulate_json(pointer: *const u8, len: usize) -> u64 {
     let input = std::slice::from_raw_parts(pointer, len);
@@ -106,10 +106,6 @@ struct WasmCounterfactualRequest {
     elements: Vec<CounterfactualElement>,
 }
 
-/// Removes each requested opening-state element independently, replays with the
-/// same decision/random tapes, and reports both the clean-prefix and terminal HP
-/// gap changes. This is an explanation API only; exact replay assertions continue
-/// to run through the unperturbed parity surface.
 #[no_mangle]
 pub unsafe extern "C" fn yixian_counterfactual_json(pointer: *const u8, len: usize) -> u64 {
     let input = std::slice::from_raw_parts(pointer, len);
@@ -133,10 +129,6 @@ pub unsafe extern "C" fn yixian_counterfactual_json(pointer: *const u8, len: usi
     pack_output(output)
 }
 
-/// Returns the canonical hook chain for one fixture: every hook invocation and
-/// the fields it changed. The battle view joins it onto the parity event stream
-/// by `eventIndex`, so the browser reads the engine's own chain instead of
-/// reconstructing a plausible one from state snapshots.
 #[no_mangle]
 pub unsafe extern "C" fn yixian_trace_json(pointer: *const u8, len: usize) -> u64 {
     let input = std::slice::from_raw_parts(pointer, len);

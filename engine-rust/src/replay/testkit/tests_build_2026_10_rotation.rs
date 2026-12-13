@@ -137,9 +137,9 @@ fn attack_damage_receipt_excludes_reentrant_target_healing() {
     state.p2.identity.talents.push(177);
     state.p2.status.blood_calamity = 1;
     state.apply_attack(PlayerSide::P1, 4, 0);
-    assert_eq!(state.p2.core.hp, 27); // 4 damage, then 1 healing
+    assert_eq!(state.p2.core.hp, 27);
     assert_eq!(state.p1.turn.actual_damage_carry, 4);
-    assert_eq!(state.p1.core.hp, 24); // 暗星蝙蝠 reads actual damage, not net HP change
+    assert_eq!(state.p1.core.hp, 24);
 }
 
 #[test]
@@ -209,10 +209,10 @@ fn dream_thunder_counts_duplicate_card_in_other_grid() {
     let mut cards = deck(thunder.clone());
     cards[1] = thunder.clone();
     let mut battle = fixture(cards, deck(basic_attack()));
-    battle.players.p1.level = 3; // No random extra attack.
+    battle.players.p1.level = 3;
     let mut state = ReplayState::test_from_fixture(&battle);
     state.test_apply_card_effect(PlayerSide::P1, &thunder, 0);
-    assert_eq!(state.p2.core.hp, 18); // 8 + 2 * (self + other grid)
+    assert_eq!(state.p2.core.hp, 18);
 }
 
 #[test]
@@ -386,8 +386,6 @@ fn xian_mo_13018_reduces_wood_healing_before_the_card_runs() {
 
 #[test]
 fn card_175_doubles_health_after_turn_start_recovery() {
-    // BattleCharacter.OnTurnStarted IL_139a heals HuiFu, then IL_144c applies
-    // Card 175's NvWaShi current-HP doubling. 20 HP + 2 recovery must become 44.
     let five_color_stone = original(175);
     let battle = fixture(deck(five_color_stone.clone()), deck(basic_attack()));
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -669,7 +667,6 @@ crate::data_driven_cases! {
 
 #[test]
 fn fate_36_counts_hidden_basic_attack_286() {
-    // FateStrategyFunctions.OnPlayCard：32/33/36 改用 IsPuTongGongJi（基础 id 0 或 286）。
     let hidden_attack = card(286, 286, "隐藏普通攻击");
     let mut battle = fixture(deck(hidden_attack.clone()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![36];
@@ -682,8 +679,6 @@ fn fate_36_counts_hidden_basic_attack_286() {
 
 #[test]
 fn spirit_formation_echo_keeps_rarity_zero_realm_variant() {
-    // CardActionBase.Execute 灵阵回响：仅 cardConfig.rarity > 0 时回响基础牌；
-    // 梦•金灵阵 7010074 配置无 rarity（0），按自身 id 回响。
     let battle = fixture(deck(basic_attack()), deck(basic_attack()));
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.formations.spirit_formation_echo_triggered = true;
@@ -859,7 +854,7 @@ fn xianshou_10060_taptap_freeze_matches_client_video() {
     // 同场）。服务器战报判 p1 胜（Δ=11），玩家录像显示客户端 p2 胜：
     // p1=-76、p2=7、14 回合。引擎必须复现客户端行为；expected 保留服务
     // 器原值，此 mismatch 是有录像支持的原版客户端/服务器分歧。
-    // 回执：logs/practice/hf-screen-20261027-r3/diag-10060-taptap-receipt.json。
+    // 回执：artifacts/evidence/hf/hf-screen-20261027-r3/diag-10060-taptap-receipt.json。
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests")
         .join("data-driven")
@@ -894,7 +889,6 @@ fn replica_322_chengxin_readapts_to_executing_owner() {
     battle.players.p2.talent_temp_datas.insert("92".into(), 12);
     let mut state = ReplayState::test_from_fixture(&battle);
     state.test_execute_one_card(PlayerSide::P2);
-    // Re-adapted to p2: attack 7+12-2=17, defense 9 (stable edge 20093).
     assert_eq!(state.p2.core.defense, 9);
     assert_eq!(state.p1.core.hp, 30 - 17);
 }
@@ -931,7 +925,7 @@ fn chengxin_30096_adds_attack_unconditionally() {
     // 锚点：pa_b9546f0b t1（R4 19 攻 5/6 首差）。
     let sword = original(19);
     let battle = fixture(deck(sword.clone()), deck(basic_attack()));
-    let adapted = super::support::adapt_cheng_xin_card(sword, &[18, 66, 30_094, 7, 30_096], 0);
+    let adapted = super::support::adapt_cheng_xin_card(sword, &[18, 66, 30_094, 7, 30_096], 0, 0);
     assert_eq!(adapted.attack, Some(6));
     let _ = battle;
 }
@@ -958,9 +952,6 @@ fn xianmo_1003_samples_hp_after_talent_loop_drain() {
 
 #[test]
 fn xianmo_1003_samples_before_later_7098_hp_and_max_hp_loss() {
-    // XianMoStrategyFunctions.OnBattleStart 中 1003 (IL_02ff) 先于 7098
-    // (IL_114e)：双方先从 100 HP 得到 +15，再由 p1 的 7098 扣 p2 4 HP/maxHP。
-    // 延迟到所有仙魔策略之后才采样会错误地产生 p2 110/110。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.base_max_hp = 100;
     battle.players.p2.base_max_hp = 100;
@@ -1092,8 +1083,6 @@ fn luo_sha_pu_attacks_before_granting_anima() {
     state.p1.deck.queue = vec![0];
     state.current_actor = PlayerSide::P1;
     let _ = state.test_execute_one_card(PlayerSide::P1);
-    // 8 攻 ×110% = 8（取整），无防：p2 -8；灵气 1+1=2。
-    // 若先加灵再攻则采 2 → ×120% = 9，多 1 伤。
     assert_eq!(state.p2.core.hp, p2_hp - 8);
     assert_eq!(state.p1.core.anima, 2);
 }
@@ -1210,7 +1199,6 @@ fn xian_mo_strategy_7138_turn_end_water_defense() {
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.elements.water_momentum = 7;
     state.apply_turn_end_phases(PlayerSide::P1);
-    // water_momentum 7 / 2 = 3 defense gained.
     assert_eq!(state.p1.core.defense, 3);
 }
 
@@ -1221,12 +1209,10 @@ fn xian_mo_strategy_1010_turn_3_reduces_attack_and_damage() {
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p2.core.max_hp = 100;
     state.p2.core.hp = 100;
-    // Turn 2: own_turn_count == 2, no reduction (100 - 10 = 90)
     state.p1.turn.own_turn_count = 2;
     state.apply_attack(PlayerSide::P1, 10, 0);
     assert_eq!(state.p2.core.hp, 90);
 
-    // Turn 3: own_turn_count == 3, factor_percent -= 40 -> 10 * 60% = 6 (90 - 6 = 84)
     state.p1.turn.own_turn_count = 3;
     state.apply_attack(PlayerSide::P1, 10, 0);
     assert_eq!(state.p2.core.hp, 84);
@@ -1234,15 +1220,13 @@ fn xian_mo_strategy_1010_turn_3_reduces_attack_and_damage() {
 
 #[test]
 fn xian_mo_strategy_7097_round_gate_and_sharpness() {
-    // 7097 takes effect from Round 13: each Earth Spirit card played grants 2 sharpness.
-    let mut battle = fixture(deck(original(7_010_062)), deck(basic_attack())); // 土灵•断崖
+    let mut battle = fixture(deck(original(7_010_062)), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies.push(7097);
     battle.source = Some(crate::FixtureSource {
         round: Some(11),
         ..crate::FixtureSource::default()
     });
     let mut state = ReplayState::test_from_fixture(&battle);
-    // Round 11 (< 13): playing Earth Spirit card grants no sharpness from 7097
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.p1.sword.sharpness, 0);
 
@@ -1253,15 +1237,13 @@ fn xian_mo_strategy_7097_round_gate_and_sharpness() {
         ..crate::FixtureSource::default()
     });
     let mut state13 = ReplayState::test_from_fixture(&battle13);
-    // Round 13: playing Earth Spirit card grants 2 sharpness
     state13.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state13.p1.sword.sharpness, 2);
 }
 
 #[test]
 fn xian_mo_strategy_7100_round_gate() {
-    // 7100 takes effect from Round 13: upgrades 1 Fire Spirit card in battle deck.
-    let mut battle12 = fixture(deck(original(7_000_009)), deck(basic_attack())); // 火灵印
+    let mut battle12 = fixture(deck(original(7_000_009)), deck(basic_attack()));
     battle12.players.p1.xian_mo_strategies.push(7100);
     battle12.source = Some(crate::FixtureSource {
         round: Some(12),
@@ -1277,7 +1259,7 @@ fn xian_mo_strategy_7100_round_gate() {
         ..crate::FixtureSource::default()
     });
     let state13 = ReplayState::test_from_fixture(&battle13);
-    assert_eq!(state13.p1.deck.slots[0].card.id, 7_010_009); // upgraded
+    assert_eq!(state13.p1.deck.slots[0].card.id, 7_010_009);
 }
 
 #[test]
@@ -1287,22 +1269,19 @@ fn xian_mo_strategy_7080_triggers_on_internal_injury_and_flaw() {
     let mut state = ReplayState::test_from_fixture(&battle);
     assert_eq!(state.p2.core.anima, 0);
 
-    // NeiShang (100) on P1 gives P2 1 anima
     state.add_actor_negative_status(PlayerSide::P1, 100, 1);
     assert_eq!(state.p2.core.anima, 1);
 
-    // PoZhan (102) on P1 gives P2 1 anima
     state.add_actor_negative_status(PlayerSide::P1, 102, 1);
     assert_eq!(state.p2.core.anima, 2);
 
-    // XuRuo (101) on P1 gives P2 1 anima
     state.add_actor_negative_status(PlayerSide::P1, 101, 1);
     assert_eq!(state.p2.core.anima, 3);
 }
 
 #[test]
 fn xian_mo_strategy_7026_grants_two_sharpness_for_water_spirit() {
-    let mut battle = fixture(deck(original(7_000_019)), deck(basic_attack())); // 水灵•波澜
+    let mut battle = fixture(deck(original(7_000_019)), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies.push(7026);
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.core.anima = 2;
@@ -1331,7 +1310,7 @@ fn stance_switch_keeps_attack_but_only_a_completed_body_settles_it() {
 
 #[test]
 fn xian_mo_strategy_7113_deals_five_damage_on_stance_switch() {
-    let mut battle = fixture(deck(original(222)), deck(basic_attack())); // 转势
+    let mut battle = fixture(deck(original(222)), deck(basic_attack()));
     battle.players.p1.character_id = Some(4000005);
     battle.players.p1.xian_mo_strategies.push(7113);
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -1342,7 +1321,7 @@ fn xian_mo_strategy_7113_deals_five_damage_on_stance_switch() {
 
 #[test]
 fn xian_mo_strategy_7111_modifies_physique_and_defense_on_stance_switch() {
-    let mut battle = fixture(deck(original(222)), deck(basic_attack())); // 转势
+    let mut battle = fixture(deck(original(222)), deck(basic_attack()));
     battle.players.p1.character_id = Some(4000005);
     battle.players.p1.xian_mo_strategies.push(7111);
     let mut state = ReplayState::test_from_fixture(&battle);

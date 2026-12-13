@@ -58,7 +58,6 @@ fn drunken_fist_stance_accumulates_before_each_flaw_loss() {
         let stance_before_flaw_loss = state.p1.status.drunken_fist_stance;
         let flaw_before_loss = state.p1.status.flaw;
 
-        // 回合结束自然失去 1 层破绽，覆盖与真实 turnEnd -> turnStart 相同的结算入口。
         state.p1.tick_turn_end_statuses();
 
         (
@@ -135,7 +134,6 @@ fn dream_frenzy_sword_zero_upgrades_only_the_first_rank_zero_frenzy_sword() {
 
     state.test_play_actor_turn();
 
-    // 首张狂剑•二式升阶，代价是固定 8 点生命。
     assert_eq!(state.p1.deck.slots[0].card.id, 1_010_035);
     assert_eq!(state.p1.core.hp, start_hp - 8);
     assert_eq!(state.p1.sword.upgrade_next_frenzy_sword, 0);
@@ -145,7 +143,6 @@ fn dream_frenzy_sword_zero_upgrades_only_the_first_rank_zero_frenzy_sword() {
     state.test_advance_actor();
     state.test_play_actor_turn();
 
-    // 层数已耗尽，第二张同名狂剑保持基础阶，也不再扣生命。
     assert_eq!(state.p1.deck.slots[1].card.id, 1_000_035);
 }
 
@@ -169,9 +166,6 @@ fn xing_yi_duan_is_consumed_before_last_two_slot_skip() {
         .iter()
         .find(|event| event.kind == ReplayEventKind::CardCompleted && event.actor == PlayerSide::P1)
         .map(|event| (event.slot, event.card_id));
-    // XingYi_Duan 先吃掉 slot 0 并把层数清零，空间灵田此时已无层数可再跳，
-    // 于是 slot 1 正常出牌。若顺序反过来，slot 0 会被空间灵田跳掉、
-    // XingYi_Duan 残留一层再把 slot 1 也跳掉，最终退化成基础攻击。
     assert_eq!(first_p1_card, Some((Some(1), Some(1_020_010))));
     assert_eq!(state.p1.astrology.star_chess_break, 0);
 }
@@ -209,15 +203,12 @@ fn dark_heart_mark_physique_counts_before_healthy_bones_samples_it() {
         ReplayState::test_from_fixture(&fixture(p1, player(deck_with(vec![basic_attack()]))))
     };
 
-    // 179 → 20150 → 30176：体魄 70+1+2=73，生命 50+3+floor(73/6)=65。
     let state = run(vec![179, 20_150, 30_176]);
     assert_eq!(state.p1.core.physique, 73);
     assert_eq!(state.p1.core.hp, 65);
     assert_eq!(state.p1.status.internal_injury, 2);
     assert_eq!(state.p1.status.recovery, 2);
 
-    // 179 → 30176 → 20150：30176 只采到 71，生命 50+3+floor(71/6)=64，
-    // 终局体魄仍是 73（顺序只影响采样，不影响总量）。
     let state = run(vec![179, 30_176, 20_150]);
     assert_eq!(state.p1.core.physique, 73);
     assert_eq!(state.p1.core.hp, 64);
@@ -247,7 +238,6 @@ fn spirit_turtle_footwork_anima_reward_respects_talent_204() {
 
 #[test]
 fn gain_anima_pure_fan_qu_204_converts_to_physique() {
-    // 纯凡躯(204、无得炁 208)：加灵仍全部转体魄，灵气恒 0（既有行为不变）。
     let mut state = ReplayState::test_from_fixture(&fixture(
         player(deck_with(vec![basic_attack()])),
         player(deck_with(vec![basic_attack()])),
@@ -263,8 +253,6 @@ fn gain_anima_pure_fan_qu_204_converts_to_physique() {
 
 #[test]
 fn gain_anima_de_qi_208_stops_fan_qu_conversion() {
-    // 得炁(208) 后凡躯改为灵炁奔涌：加灵进灵气池、不再转体魄；否则李㵘棍系
-    // (再次行动加灵)会被清成 0 灵气而卡灵（见 li-man-gun-combo-stall-bug）。
     let mut state = ReplayState::test_from_fixture(&fixture(
         player(deck_with(vec![basic_attack()])),
         player(deck_with(vec![basic_attack()])),
@@ -280,8 +268,6 @@ fn gain_anima_de_qi_208_stops_fan_qu_conversion() {
 
 #[test]
 fn gain_anima_resonance_137_stops_fan_qu_conversion() {
-    // 共鸣·得炁(137) 同样关闭凡躯转换（即便仍带 204、无 208）。镜像 TS
-    // modifyAnima 的 `talentResonanceId !== 137`。
     let mut state = ReplayState::test_from_fixture(&fixture(
         player(deck_with(vec![basic_attack()])),
         player(deck_with(vec![basic_attack()])),
@@ -294,6 +280,63 @@ fn gain_anima_resonance_137_stops_fan_qu_conversion() {
 
     assert_eq!(state.p1.core.anima, 3, "共鸣137 关闭凡躯转换，灵气正常");
     assert_eq!(state.p1.core.physique, physique_before);
+}
+
+#[test]
+fn peiyuandan_2010002_applies_printed_anima_and_defense() {
+    // The printed gain is independent of any selected enchantment.
+    let card = original_card(2_010_002);
+    let mut state = ReplayState::test_from_fixture(&fixture(
+        player(deck_with(vec![card])),
+        player(deck_with(vec![basic_attack()])),
+    ));
+    let anima_before = state.p1.core.anima;
+    let defense_before = state.p1.core.defense;
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(state.p1.core.anima, anima_before + 3);
+    assert_eq!(state.p1.core.defense, defense_before + 5);
+
+    let mut p2 = player(deck_with(vec![original_card(2_010_002)]));
+    p2.talents = vec![266, 267, 268, 269];
+    p2.xian_mo_strategies = vec![30005, 21001, 18001];
+    p2.xian_mo_temp_datas.insert("18001".to_string(), 3);
+    p2.xian_mo_temp_datas.insert("21001".to_string(), 0);
+    p2.xian_mo_temp_datas.insert("30005".to_string(), 3);
+    let mut state = ReplayState::test_from_fixture(&fixture(
+        player(deck_with(vec![basic_attack()])),
+        p2,
+    ));
+    let anima_before = state.p2.core.anima;
+    let defense_before = state.p2.core.defense;
+    state.test_execute_one_card(PlayerSide::P2);
+    assert_eq!(state.p2.core.anima, anima_before + 3);
+    assert_eq!(state.p2.core.defense, defense_before + 5);
+}
+
+#[test]
+fn xian_mo_30005_enchants_visible_lianqi_consumables() {
+    let mut p = player(deck_with(vec![original_card(2_010_002)]));
+    p.xian_mo_strategies = vec![30005];
+    p.xian_mo_temp_arr_datas.insert("30005".into(), vec![1]);
+    for (round, grid, gain) in [(9, 0, 3), (10, 1, 3), (10, 0, 7)] {
+        p.xian_mo_temp_datas.insert("30005".into(), grid);
+        let mut state = ReplayState::test_from_fixture(&fixture(
+            p.clone(),
+            player(deck_with(vec![basic_attack()])),
+        ));
+        state.battle_round = Some(round);
+        let before = state.p1.core.anima;
+        state.test_execute_one_card(PlayerSide::P1);
+        assert_eq!(state.p1.core.anima - before, gain, "round={round} grid={grid}");
+    }
+    let mut state = ReplayState::test_from_fixture(&fixture(
+        p,
+        player(deck_with(vec![basic_attack()])),
+    ));
+    state.battle_round = Some(10);
+    for (id, temporary) in [(99_000_208, false), (2_010_002, true)] {
+        assert!(!state.apply_xian_mo_30005_on_play(PlayerSide::P1, &original_card(id), 0, temporary));
+    }
 }
 
 #[test]
@@ -422,16 +465,15 @@ fn myriad_mystic_palm_converts_tape_selected_negative_statuses() {
     assert_eq!(state.p1.status.flaw, 1);
     assert_eq!(state.p1.status.entangle, 0);
     assert_eq!(state.p1.core.attack_bonus, 2);
-    assert_eq!(state.p2.core.hp, 47); // 1 攻 + 2 加攻 = 3 伤
+    assert_eq!(state.p2.core.hp, 47);
 
-    // 队列取尽后不再自选：清空在场负面状态也保持 0 转化。
     state.decision_tape.clear();
     state.p1.core.attack_bonus = 0;
     state.p1.core.physique = 60;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
     assert_eq!(state.p1.status.flaw, 1);
     assert_eq!(state.p1.core.attack_bonus, 0);
-    assert_eq!(state.p2.core.hp, 46); // 仅 1 攻
+    assert_eq!(state.p2.core.hp, 46);
 }
 
 #[test]
@@ -515,11 +557,6 @@ fn inherited_beng_quan_chan_is_prevented_by_exorcism() {
 #[cfg(feature = "private-fixtures")]
 #[test]
 fn eswmbqw_round19_wan_mo_shi_xin_qu_before_frenzy_sword_zero_lifesteal_is_exact() {
-    // 偏差 C 端到端回归：pa_79bca52d/pa_43f28c44/round-19。
-    // 首差在 turn3 p2 云剑•无妄（1010028，2 段）：每段攻击管道内原版顺序为
-    // 「万魔噬心曲自伤（CalculateAttack）→ 伤害 → 狂剑灵石吸血（ApplyDamage）」；
-    // 满血首段吸血受 maxHp 截断（original 121）。整轮须 exact
-    // （winner/actorTurn/hpDelta 同时匹配，oracle 9/9 已确认服务端 expected 正确）。
     let fixture = load_fixture_file("tests/data-driven/eswmbqw_round-19.json")
         .expect("offline pa_43f28c44/round-19 fixture");
     let mut state = ReplayState::test_from_fixture(&fixture);

@@ -73,7 +73,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             4_000_080 => {
                 let hexagram = self.actor(actor_side).astrology.hexagram.max(0);
                 let hp_loss = param0(card) + hexagram * param1(card);
-                // Card_4000080.cs:82-85 uses ModifyBuffValue, so losing all
+                // Card_4000080-85 uses ModifyBuffValue, so losing all
                 // current Hexagram must still update the loss ledger and run
                 // 梦御雷's refund hook.
                 self.modify_hexagram(actor_side, -hexagram);

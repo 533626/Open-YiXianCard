@@ -256,7 +256,6 @@ mod loader_tests {
     #[test]
     fn case_table_validator_accepts_a_unique_complete_suite() {
         assert!(validate_case_table("suite", &["case_a", "case_b"], &[0, 1], 2).is_ok());
-        // Row order is irrelevant; only exact complete coverage matters.
         assert!(validate_case_table("suite", &["case_b", "case_a"], &[1, 0], 2).is_ok());
         assert!(validate_case_table("suite", &["only"], &[0], 1).is_ok());
     }
@@ -278,8 +277,6 @@ mod loader_tests {
 
     #[test]
     fn case_table_validator_rejects_duplicate_row_indices() {
-        // Regression probe: two rows with first => 0 and second => 0 must
-        // fail (row 1 would otherwise run never while all cases pass).
         let error = validate_case_table("suite", &["first", "second"], &[0, 0], 2)
             .expect_err("duplicate row indices must fail");
         assert!(error.contains("duplicate"), "unexpected error: {error}");

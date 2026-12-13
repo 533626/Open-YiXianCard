@@ -5,11 +5,6 @@ use crate::fixture::{
 use crate::model::{CardDefinition, PlayerSide};
 use crate::{EngineError, Result};
 
-/// Deterministic synthetic fixture for engine/solver contract tests.
-///
-/// This is deliberately code-owned and is not replay evidence or a member of
-/// the certified corpus, so an intentionally empty corpus does not disable the
-/// Rust self-test suite.
 pub fn engine_contract_fixture() -> Result<BattleFixture> {
     let cards = |ids: &[i64]| -> Result<Vec<CardDefinition>> {
         ids.iter()
@@ -34,6 +29,7 @@ pub fn engine_contract_fixture() -> Result<BattleFixture> {
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 8,
         initial_defense: 0,
         initial_anima: 0,

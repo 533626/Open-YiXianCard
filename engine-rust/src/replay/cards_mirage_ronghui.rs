@@ -23,12 +23,6 @@ pub(super) const SYNTHETIC_ORACLE_WAVE019_CARD_IDS: [i64; 27] = [
     171, 172, 173, 174, 175, 176, 39, 7_000_093,
 ];
 
-/// Exact state keys shared by the 52 wave018/019 card bodies and their
-/// lifecycle hooks.  `ReplayState::mirage_ronghui_value` and
-/// `ReplayState::modify_mirage_ronghui_value` are deliberately owned by the
-/// shared-runtime integration: a card arm in this module must not silently
-/// omit one of these mutations merely because the state does not belong to the
-/// immediate card transaction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum MirageRonghuiValue {
     MirageAnimaAttackCards,
@@ -63,69 +57,6 @@ pub(super) enum MirageRonghuiValue {
     PanGuFu,
 }
 
-/*
-Wave 018-019 card-body integration contract
-============================================
-
-Every match arm below contains the complete card-local effect.  State that
-outlives the immediate transaction goes through the intentionally explicit
-`mirage_ronghui_value` / `modify_mirage_ronghui_value` interface.  Therefore this
-module must not be declared or promoted until the shared runtime supplies the
-following exact interface and hooks:
-
-  Required ReplayState interface
-    mirage_ronghui_value(side, MirageRonghuiValue) -> i64
-    modify_mirage_ronghui_value(side, MirageRonghuiValue, delta)
-    mirage_ronghui_last_round_exp(side) -> i64
-    modify_star_power(side, delta)
-    modify_actor_max_hp(side, delta)
-    apply_mirage_ronghui_damage(source, target, amount, ignore_defense)
-    execute_mirage_ronghui_temporary_card(actor, outer_slot, selected_id, virtual_slot)
-
-  ReplayMirageRonghuiState fields
-    mirage_anima_attack_cards
-    mirage_internal_injury_amplifier_turns
-    mirage_sword_intent_refund
-    mirage_sharpness_conversion_turns
-    mirage_healing_conversion_turns
-    mirage_water_defense_cap
-    mirage_water_defense_uncapped
-    internal_injury_extra_triggers
-    ordinary_sword_action_again_cards
-    infinity_plate
-    six_yao_fan_damage
-    counter_element_anima / counter_element_defense
-    molten_ring
-    first_hp_loss_reward / first_hp_loss_reward_triggered
-    crash_fist_star_seize / crash_fist_star_seize_consumed
-    bilateral_turn_end_growth / bilateral_turn_end_loss
-    hp_loss_attack_bonus_charges
-    last_turn_start_hp / this_turn_start_hp
-    nine_heavens_revive
-    double_hp_at_turn_start
-    temporary_copy_depth / action_again_ignores_binding
-    five_elements_cards_used
-    cannot_gain_hp
-
-  Other state
-    last_round_exp (Card 323)
-
-  Shared hooks (all are required; none is an optional approximation)
-    battle opening: Card 315 element activation
-    attack pre/post: 278, 144, 154 and 160
-    resource mutation: 289, 315-317, 131 and 135
-    HP mutation: 139 and 160
-    before-card/completed-card: 278, 323, 133, 144 and 7_000_093
-    sword-intent settlement: 293
-    turn start/end: 289, 315-318, 128, 139, 158, 162 and 175
-    resurrection settlement: 172
-    guarded full temporary-card transaction: 173
-    dynamic action-again: 122, 127, 152 and 165
-
-The immediate bodies intentionally call the missing shared-state interface, so
-linking this module before that integration fails loudly instead of producing a
-plausible but incomplete replay.
-*/
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     pub(super) fn mirage_ronghui_value(
@@ -263,9 +194,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let multiplier = self.mirage_ronghui_value(actor_side, MirageRonghuiValue::SixYaoFanDamage);
         let damage = units.max(0) * multiplier.max(0);
         if damage > 0 {
-            // BattleCharacter.ModifyBuffValue creates ordinary Damage with
-            // `hitDef: false`. That flag records whether defense was hit; it
-            // does not bypass the defense-first branch in ApplyDamage.
             self.apply_mirage_ronghui_damage(actor_side, opponent_side(actor_side), damage, false);
         }
     }
@@ -275,8 +203,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         anima_gain: i64,
     ) {
-        // Steam build 24217566: BattleCharacter.ModifyAnima dropped the `* 2 / 3`
-        // on the XingYueQianKunShan anima branch.
         let multiplier = self.mirage_ronghui_value(actor_side, MirageRonghuiValue::SixYaoFanDamage);
         let damage = anima_gain.max(0) * multiplier.max(0);
         if damage > 0 {
@@ -332,11 +258,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         card: &CardDefinition,
     ) -> bool {
-        // Build 26315169 (CardActionBase.cs:3618):
-        // if (src.HasBuff(BuffType.HuanQinZhuoJianZaiCiXingDong) && cardActionBase.cardConfig.name.Contains("剑")
-        //     && (cardActionBase.cardConfig.id != 19 || !src.HasTalent(30096))
-        //     && src.GetBuffValue(BuffType.ExActionAgain) <= 0
-        //     && src.GetBuffValue(BuffType.ZaiCiXingDong) < src.battleTempData.actionAgainPerRound)
         if self.mirage_ronghui_value(
             actor_side,
             MirageRonghuiValue::OrdinarySwordActionAgainCards,
@@ -395,8 +316,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// QiChenDanTianPlus remains active through the card's ordinary/common
-    /// follow-up attacks and is consumed only at the late attack-card tail.
     pub(super) fn complete_mirage_ronghui_anima_attack_card(&mut self, actor_side: PlayerSide) {
         if self.active_effect_attacks() > 0
             && self.mirage_ronghui_value(actor_side, MirageRonghuiValue::MirageAnimaAttackCards) > 0
@@ -409,8 +328,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CrashFistStarSeizeConsumed settles in OnAfterExecuted's early block,
-    /// before any ordinary/common follow-up attack.
     pub(super) fn complete_beng_quan_star_seize_card(
         &mut self,
         actor_side: PlayerSide,
@@ -514,9 +431,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if loss > 0 {
             self.modify_actor_hp(actor_side, -loss, false, false);
         }
-        // MirageHealingConversionTurns（幻•金灵印/JinLingYinPlus/577）不在此处衰减：
-        // 原版 OnTurnEnded :6804-6806 才 -1，晚于全部回合末治疗；提前衰减会在最后一层
-        // 把"加生命转锋锐"变成真治疗。见 flow.rs TurnEndPhase::PoisonImmunity 臂末。
         for value in [
             MirageRonghuiValue::MirageInternalInjuryAmplifierTurns,
             MirageRonghuiValue::MirageSharpnessConversionTurns,
@@ -543,12 +457,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         );
     }
 
-    /// 幻•金灵印（JinLingYinPlus/577）回合末衰减。调用点必须在全部回合末治疗之后
-    /// （flow.rs TurnEndPhase::PoisonImmunity 臂）：原版 OnTurnEnded :6804-6806 才 -1，
-    /// 晚于回春曲（:6545-6546）、百毒不侵（:5964）等治疗；ModifyHp 的加生命转锋锐
-    /// （:9966-9970）在此之前仍能看到最后一层。
-    /// oracle 锚点：pa_3844ef5a cp[17]（t12 回春曲 +6 上限：原版 73 血
-    /// 不动、锋锐 +6；旧顺序回 6 血、锋锐不动，终局 hpDelta -114 非 -120）。
+    // / 幻•金灵印（JinLingYinPlus/577）回合末衰减。调用点必须在全部回合末治疗之后
+    // / （flow.rs TurnEndPhase::PoisonImmunity 臂）：原版 OnTurnEnded :6804-6806 才 -1。
+    // / 晚于回春曲（:6545-6546）、百毒不侵（:5964）等治疗；ModifyHp 的加生命转锋锐
+    // / （:9966-9970）在此之前仍能看到最后一层。
+    // / oracle 锚点：pa_3844ef5a cp[17]（t12 回春曲 +6 上限：原版 73 血
+    // / 不动、锋锐 +6；旧顺序回 6 血、锋锐不动，终局 hpDelta -114 非 -120）。
     pub(super) fn decay_mirage_healing_conversion_turns(&mut self, actor_side: PlayerSide) {
         if self.mirage_ronghui_value(actor_side, MirageRonghuiValue::MirageHealingConversionTurns)
             > 0
@@ -571,8 +485,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return;
         }
         // Card_317's OnTurnEnded branch follows the ShuiShi damage loop in
-        // BattleCharacter.cs (water damage at IL_1bf8; this ModifyDef branch
-        // at IL_1e18). Keep ModifyDef's callbacks after every water hit: they
+        // BattleCharacter.cs (water damage at ; this ModifyDef branch
+        // at ). Keep ModifyDef's callbacks after every water hit: they
         // can reflect damage and consume the opponent's remaining defense.
         let uncapped = self
             .mirage_ronghui_value(actor_side, MirageRonghuiValue::MirageWaterDefenseUncapped)
@@ -581,8 +495,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn reset_mirage_ronghui_first_hp_loss_rewards(&mut self) {
-        // 原版 BattleCharacter.cs:5753-5759 在 OnTurnEnded 的末尾清除自身及对手的
-        // MingYeMiZongBuShengXiao；必须晚于该回合所有 late HP 变更。
         for side in [PlayerSide::P1, PlayerSide::P2] {
             let triggered =
                 self.mirage_ronghui_value(side, MirageRonghuiValue::FirstHpLossRewardTriggered);
@@ -602,7 +514,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .actor(actor_side)
                 .identity
                 .xian_mo_strategies
-                .contains(&28001)
+                .iter()
+                .any(|id| matches!(id, 28001 | 28002))
     }
 
     pub(super) fn complete_mirage_ronghui_card_classification(
@@ -622,9 +535,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// Card 315 is the only wave018/019 body with a battle-opening effect.
-    /// The battle-start dispatcher must call this for active and skipped
-    /// opening slots exactly as it does for the other opening registries.
     pub(super) fn mirage_ronghui_card_has_opening_effect(base_id: i64) -> bool {
         base_id == 315
     }
@@ -641,9 +551,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.activate_element(actor_side, Element::Metal);
     }
 
-    /// Dynamic action-again predicates are evaluated after the card-local
-    /// effect and before classification/completion hooks mutate their inputs.
-    /// Returning `None` keeps the central resolver's existing fallthrough.
     pub(super) fn resolve_synthetic_oracle_mirage_ronghui_action_again(
         &self,
         actor_side: PlayerSide,
@@ -681,6 +588,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 selected,
                 &actor.identity.talents,
                 actor.identity.sword_forging_attack,
+                actor.identity.permanent_attack_bonus,
             );
         }
         let action_again = self.apply_temporary_card_effect_with_spec(
@@ -692,6 +600,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 had_used_source: TemporaryHadUsedSource::PhysicalAtEntry,
                 deck_identity_mode: TemporaryDeckIdentityMode::ReplaceWithEffective,
                 inherit_parent_beng_quan: true,
+                grid_number: virtual_slot as i64,
             },
         );
         if action_again {
@@ -849,8 +758,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if self.active_effect_wounded_count() > 0 {
                     self.modify_paint_finishing_touch(actor_side, param0(card));
                 }
-                // Dynamic action-again is frozen by the shared action-again
-                // resolver immediately after this effect.
                 Some(attacked)
             }
             123 => {
@@ -883,8 +790,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     card.attack_count.unwrap_or(1).max(0) + frenzy,
                     slot,
                 );
-                // Generic classification completion contributes the second
-                // Frenzy Sword layer after this body.
                 self.actor_mut(actor_side).sword.frenzy_sword += 1;
                 Some(attacked)
             }
@@ -901,8 +806,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if card_rarity(card) > 0 && rear_move {
                     self.modify_actor_hp(actor_side, param1(card), false, false);
                 }
-                // Rarity-zero action-again is resolved from the rear-move flag
-                // immediately after this effect.
                 Some(attacked)
             }
             128 => {
@@ -985,8 +888,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             139 => {
                 self.gain_agility(actor_side, param1(card));
                 self.add_actor_negative_status(actor_side, 367, param0(card));
-                // 原版 Card_139.cs:123 写入一层 BuffType.MingYeMiZongBu，
-                // BattleCharacter.cs:9815-9819 在首次掉血时按该 Buff 的当前值结算。
+                // 原版 Card_139 写入一层 BuffType.MingYeMiZongBu。
+                // BattleCharacter-9819 在首次掉血时按该 Buff 的当前值结算。
                 self.modify_mirage_ronghui_value(
                     actor_side,
                     MirageRonghuiValue::FirstHpLossReward,
@@ -995,8 +898,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             141 => {
-                // Card_141.cs:115 先于 :99-100：先加 cardConfig.def，再加连云
-                // anima×op0。顺序决定天机•逆施两次反射的先后（4→2 伤先、
+                // Card_141 先于 :99-100：先加 cardConfig.def，再加连云
+                // anima×op0。顺序决定天机•逆施两次反射的先后（4→2 伤先。
                 // 3→1 伤后），后者被雪羽清风 64 的 +1 防全吸收则不再触发 64。
                 // oracle 锚点：pa_b90a1351 卡#4（p1 防 0 非 1）。
                 self.apply_configured_defense(actor_side, card);
@@ -1021,10 +924,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(attacked)
             }
             144 => {
-                // Per-segment 60% healing is part of the shared post-attack
-                // hook for this card and any later eligible Beng Quan.  It
-                // must run inside attack settlement, not be reconstructed
-                // from the final card ledger here.
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 self.modify_mirage_ronghui_value(
                     actor_side,
@@ -1056,7 +955,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if self.check_rear_move(actor_side, was_used_before_effect) {
                     self.gain_anima(actor_side, param2(card));
                 }
-                // Dynamic action-again reads the post-effect HpGained ledger.
                 Some(false)
             }
             153 => {
@@ -1198,8 +1096,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             163 => {
-                // Generic printed-field completion adds the printed Sword
-                // Intent; this body contributes only the lost-HP bonus.
                 let divisor = other_param(card, 0);
                 if divisor > 0 {
                     self.modify_sword_intent(
@@ -1232,8 +1128,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     0
                 };
                 let attacked = self.attack_by_config(actor_side, card, bonus, slot);
-                // Dynamic action-again is resolved from the complete deck
-                // element count immediately after this effect.
                 Some(attacked)
             }
             166 => {
@@ -1463,11 +1357,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return false;
         }
         for _ in 0..attack_count {
-            // ignore_defense_attacks is segment-counted, so adding one before
-            // each segment preserves any pre-existing charges exactly.
             self.actor_mut(actor_side).turn.ignore_defense_attacks += 1;
-            // 无视护体同理用段计次标透传：目标护体全程保留（原版 WuShiHuTi
-            // 只旁路 :9961 格挡，:11075 击伤/锋锐门仍看到护体）。
             self.actor_mut(actor_side).turn.ignore_guard_attacks += 1;
             self.apply_attack(actor_side, attack, slot);
         }
@@ -1527,9 +1417,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     fn consume_mirage_ronghui_optional_original_random(&mut self, actor_side: PlayerSide) -> i64 {
-        // Every original branch here calls BattleCharacter.GetNextRandomValue,
-        // whose Card 422 pre-loss and subsequent Hexagram-loss ordering is
-        // centralized by this helper.
         self.consume_original_random_hexagram_side_effects(actor_side);
         self.consume_mirage_ronghui_optional_decision()
     }

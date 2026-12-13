@@ -7,11 +7,6 @@ use serde::{Deserialize, Serialize};
 
 pub const COUNTERFACTUAL_SCHEMA_VERSION: &str = "canonical-counterfactual-v1";
 
-/// One opening-state quantity to remove before the first canonical checkpoint.
-///
-/// The intervention reuses the analysis-only `solverStartingPerturbations` path,
-/// so it can never enter exact replay comparison. `amount` is positive here; the
-/// runner turns it into a negative state perturbation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CounterfactualElement {
@@ -36,10 +31,7 @@ pub struct CounterfactualElementResult {
     pub first_divergence_actor_turn: Option<i64>,
     pub first_divergence_checkpoint_index: Option<usize>,
     pub first_divergence_reason: Option<CounterfactualDivergenceReason>,
-    /// Counterfactual minus baseline at the last checkpoint before divergence.
-    /// Negative means removing the element made this side's HP gap worse.
     pub pre_divergence_hp_delta_change_for_side: i64,
-    /// Counterfactual minus baseline at each run's terminal state.
     pub terminal_hp_delta_change_for_side: i64,
     pub counterfactual_terminal_hp_delta_for_side: i64,
     pub baseline_winner: PlayerSide,

@@ -35,7 +35,6 @@ impl Default for AdvisorOptions {
 
 #[derive(Debug, Clone)]
 pub struct AdvisorCandidate {
-    /// 开放槽位上的卡排列，按槽位序；`open_slots[i]` 槽放 `open_cards[i]`。
     pub open_cards: Vec<CardDefinition>,
     pub win_for_side: bool,
     pub hp_delta_for_side: i64,
@@ -46,11 +45,9 @@ pub struct AdvisorCandidate {
 #[derive(Debug, Clone)]
 pub struct AdvisorReport {
     pub side: PlayerSide,
-    /// 保持不变的事件前缀长度（光标事件含在内）。
     pub prefix_len: usize,
     pub locked_slots: Vec<usize>,
     pub open_slots: Vec<usize>,
-    /// 开放槽多重集的全部去重排列数。
     pub arrangement_count: usize,
     pub evaluated: usize,
     pub inconsistent: usize,
@@ -197,8 +194,6 @@ pub fn advise_remaining_order(
     report
 }
 
-/// 分组保持“先按卡 id、再按名字、再按首次出现槽序”的确定性顺序；
-/// 只有完全相等的卡（含历史补丁后的数值）才会合并成同一组。
 fn group_cards(cards: &[CardDefinition]) -> Vec<(CardDefinition, usize)> {
     let mut groups: Vec<(CardDefinition, usize)> = Vec::new();
     for card in cards {

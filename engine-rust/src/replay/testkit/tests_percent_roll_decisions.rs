@@ -254,9 +254,6 @@ fn replay_percent_roll_obeys_raw_hexagram_then_fallback_priority() {
 
 #[test]
 fn replay_percent_roll_accepts_out_of_99_values_verbatim() {
-    // GetNextRandomValue -> GetNextParam 无上限：d8cd6e93/round-13 turn16
-    // 后招判定读到 3000010，调用方 `< 1` 比较失败——回放带百分骰读到
-    // 什么返回什么，不报 out of range。
     let mut fixture = percent_fixture();
     fixture.decision_tape = vec![3000010];
     let mut state = ReplayState::test_from_fixture(&fixture);
@@ -543,7 +540,6 @@ fn shared_percent_roll_fixture_locks_decision_and_terminal_state() {
 fn card_4000035_dragonfly_skims_water_percent_roll_contract() {
     let card = dragonfly_skims_water();
 
-    // 1. Success case: roll < 10 grants ExActionAgain (extra action)
     {
         let mut fixture = percent_fixture();
         fixture.players.p1.cards = filler_cards(card.clone());
@@ -558,7 +554,6 @@ fn card_4000035_dragonfly_skims_water_percent_roll_contract() {
         assert!(state.decision_tape.is_empty());
     }
 
-    // 2. Failure case: roll >= 10 does NOT grant ExActionAgain (e.g. roll 23 like in g326 R13)
     {
         let mut fixture = percent_fixture();
         fixture.players.p1.cards = filler_cards(card.clone());
@@ -573,7 +568,6 @@ fn card_4000035_dragonfly_skims_water_percent_roll_contract() {
         assert!(state.decision_tape.is_empty());
     }
 
-    // 3. Hexagram (卦象) case: consumes hexagram, rolls 0 (< 10), and guarantees ExActionAgain under synthetic seed
     {
         let mut fixture = percent_fixture();
         fixture.source = Some(FixtureSource {

@@ -23,6 +23,7 @@ enum Kind {
     Int,
     Int64,
     IntMap,
+    IntArrayMap,
     Nested(&'static [FieldSpec]),
     PackedInt,
     SelectionList,
@@ -234,6 +235,11 @@ const XIAN_MO_DATA: &[FieldSpec] = &[
         number: 3,
         name: "tempDatas",
         kind: Kind::IntMap,
+    },
+    FieldSpec {
+        number: 6,
+        name: "tempArrDatas",
+        kind: Kind::IntArrayMap,
     },
 ];
 
@@ -466,13 +472,13 @@ fn decode_message(bytes: &[u8], schema: &[FieldSpec]) -> Result<Value, String> {
                 let values = decode_packed_ints(bytes_field(&field)?)?;
                 object.insert(spec.name.to_string(), json!(values));
             }
-            Kind::IntMap => {
-                let (key, value) = decode_int_map(bytes_field(&field)?)?;
+            Kind::IntMap | Kind::IntArrayMap => {
+                let (key, value) = decode_int_map(bytes_field(&field)?, spec.kind)?;
                 let entry = object
                     .entry(spec.name.to_string())
                     .or_insert_with(|| json!({}));
                 let map = entry.as_object_mut().ok_or("int map is not an object")?;
-                map.insert(key.to_string(), json!(value));
+                map.insert(key.to_string(), value);
             }
             Kind::Nested(nested) => {
                 let decoded = decode_message(bytes_field(&field)?, nested)?;
@@ -604,16 +610,30 @@ fn decode_packed_ints(bytes: &[u8]) -> Result<Vec<i64>, String> {
     Ok(values)
 }
 
-fn decode_int_map(bytes: &[u8]) -> Result<(i64, i64), String> {
+fn decode_int_map(bytes: &[u8], kind: Kind) -> Result<(i64, Value), String> {
     let mut key = 0i64;
-    let mut value = 0i64;
+    let mut scalar = 0i64;
+    let mut elements = Vec::new();
     for field in parse_message(bytes)? {
         match field.number {
             1 => key = int32(varint_field(&field)?),
-            2 => value = int32(varint_field(&field)?),
+            2 if matches!(kind, Kind::IntArrayMap) => {
+                // ProtoArrayInt32 wraps packed elements in its own field 1.
+                for part in parse_message(bytes_field(&field)?)? {
+                    if part.number == 1 {
+                        elements.extend(decode_packed_ints(bytes_field(&part)?)?);
+                    }
+                }
+            }
+            2 => scalar = int32(varint_field(&field)?),
             _ => {}
         }
     }
+    let value = if matches!(kind, Kind::IntArrayMap) {
+        json!(elements)
+    } else {
+        json!(scalar)
+    };
     Ok((key, value))
 }
 

@@ -8,10 +8,9 @@ use crate::model::{CardDefinition, PlayerSide};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// base id → 特征位掩码（位号见 `trait_bit`）。
 static CARD_TRAITS_BY_BASE_ID: OnceLock<BaseIdFlags> = OnceLock::new();
 
-const ELEMENT_NAME_TOKENS: [(&str, Element); 5] = [
+pub(super) const ELEMENT_NAME_TOKENS: [(&str, Element); 5] = [
     ("金灵", Element::Metal),
     ("木灵", Element::Wood),
     ("水灵", Element::Water),
@@ -19,8 +18,7 @@ const ELEMENT_NAME_TOKENS: [(&str, Element); 5] = [
     ("土灵", Element::Earth),
 ];
 
-/// `shared/data/base-card-traits.json` 里的特征名 → 位号。JSON 出现未登记的名字时加载即 panic。
-#[inline(always)] // 调用点传字面量：内联后特征名比较在编译期折叠（同 model::name_token_bit）
+#[inline(always)]
 fn trait_bit(trait_name: &str) -> Option<u16> {
     Some(match trait_name {
         "bengQuan" => 0,
@@ -37,9 +35,6 @@ fn trait_bit(trait_name: &str) -> Option<u16> {
     })
 }
 
-// 键在加载时解析成 i64、特征压成位掩码：热路径（每次出牌数十次）不再为查表分配字符串，
-// 也不再逐个比较特征字符串。JSON 的键全是规范十进制整数（parse 失败即 panic），
-// 与旧的 `base_id.to_string()` 查法一一对应。
 fn card_traits_by_base_id() -> &'static BaseIdFlags {
     CARD_TRAITS_BY_BASE_ID.get_or_init(|| {
         let raw: HashMap<String, Vec<String>> =
@@ -82,8 +77,6 @@ pub(super) fn has_card_trait(card: &CardDefinition, trait_name: &str) -> bool {
     base_id_has_trait(normalized_base_id(card), trait_name)
 }
 
-/// 五行特征位，顺序同原来的逐项判定：金 → 水 → 木 → 火 → 土。位号与 `trait_bit` 一致
-/// （单测 `element_trait_bits_match_trait_bit` 锁定）；每次出牌要判多次，不再逐项查特征名。
 const ELEMENT_TRAIT_BITS: [(u16, Element); 5] = [
     (1 << 4, Element::Metal),
     (1 << 5, Element::Water),
@@ -105,8 +98,6 @@ fn element_trait_by_base_id(base_id: i64) -> Option<Element> {
 }
 
 pub(super) fn has_cloud_chain(actor: &ReplayPlayer) -> bool {
-    // Original BattleCharacter.HasBuff, BattleCharacter.cs:8306-8320: these virtual
-    // sources all satisfy HasBuff(LianYun), even without a stored LianYun buff.
     actor.sword.cloud_chain > 0
         || actor.identity.xian_mo_strategies.contains(&11001)
         || actor.identity.talents.contains(&14)
@@ -116,7 +107,6 @@ pub(super) fn has_cloud_chain(actor: &ReplayPlayer) -> bool {
 }
 
 pub(super) fn verified_ke_yin_max_hp(card_id: i64) -> i64 {
-    // KeYinCardConfig 50146 (融剑阵) carries maxHp: 4 at battle initialization.
     const VERIFIED_MAX_HP: &[(i64, i64)] = &[(50_146, 4)];
     VERIFIED_MAX_HP
         .iter()
@@ -136,7 +126,6 @@ pub(super) fn normalized_base_id(card: &CardDefinition) -> i64 {
     card.base_id.unwrap_or_else(|| normalize_base_id(card.id))
 }
 
-/// BattleCharacter.IsPuTongGongJi：普通攻击(0) 或隐藏普通攻击(286) 的基础 id。
 pub(super) fn is_pu_tong_gong_ji_base_id(base_id: i64) -> bool {
     base_id == 0 || base_id == 286
 }
@@ -167,28 +156,31 @@ pub(super) fn adapt_fixture_card_for_replay(
             card,
             &fixture.talents,
             fixture.talent_temp_datas.get("92").copied().unwrap_or(0),
+            fixture
+                .permanent_buff_temp_datas
+                .get("20088")
+                .copied()
+                .unwrap_or(0),
         );
     }
     card
 }
 
-/// RefreshSpecialCard reloads Card 19 using its current executing owner.
 pub(super) fn adapt_cheng_xin_card(
     mut card: CardDefinition,
     talents: &[i64],
     sword_forging_attack: i64,
+    permanent_attack_bonus: i64,
 ) -> CardDefinition {
     let wuji_bonus = if talents.contains(&30_096) { 1 } else { 0 };
     let stable_sword_edge = talents.contains(&20_093);
     let forged_sword_attack = if talents.contains(&92) {
-        // 锻剑 temp 裸加，无极 +1 另计（UpdateCardInfo 两处独立）。
         sword_forging_attack
     } else {
         0
     };
     let sword_forging_bonus = if talents.contains(&10_093) { 3 } else { 0 };
     let moon_shadow_penalty = if talents.contains(&20_096) {
-        // TalentConfig 20096 otherParams[1]; Steam build 24217566: 7 -> 3; 25796222: 3 -> 7.
         7
     } else {
         0
@@ -196,7 +188,14 @@ pub(super) fn adapt_cheng_xin_card(
     let sharp_sword_pattern_penalty = if talents.contains(&30_094) { 2 } else { 0 };
     // Card_19.UpdateCardInfo：30096（无极）恒 +1 攻（num=1 后
     // cardConfig.attack += num），不以前置 92/20093 为条件。
-    let attack = card.attack.unwrap_or(0) + forged_sword_attack + sword_forging_bonus + wuji_bonus
+    // Card_19.UpdateCardFace (27200831): permanentBuffTempDatas[20088]
+    // (ZhuJianShiWaiYuanJiaGong) adds to attack independently of the
+    // talent-92 temp above; dictionary2 is the permanent map, not talents.
+    let attack = card.attack.unwrap_or(0)
+        + forged_sword_attack
+        + permanent_attack_bonus
+        + sword_forging_bonus
+        + wuji_bonus
         - if stable_sword_edge { 2 } else { 0 }
         - sharp_sword_pattern_penalty
         - moon_shadow_penalty;
@@ -216,6 +215,14 @@ pub(super) fn other_param_or(card: &CardDefinition, index: usize, default: i64) 
 }
 
 pub(super) fn wu_xing_count_in_deck(actor: &ReplayPlayer) -> i64 {
+    wu_xing_count_in_deck_mode(actor, false)
+}
+
+pub(super) fn wu_xing_count_in_deck_checked(actor: &ReplayPlayer) -> i64 {
+    wu_xing_count_in_deck_mode(actor, true)
+}
+
+fn wu_xing_count_in_deck_mode(actor: &ReplayPlayer, check_talent278: bool) -> i64 {
     let mut elements = std::collections::BTreeSet::new();
     let mut mirage_sky_seal_count = 0;
     let mut primordial_count = 0;
@@ -231,7 +238,7 @@ pub(super) fn wu_xing_count_in_deck(actor: &ReplayPlayer) -> i64 {
             primordial_count += other_param_or(card, 0, 1);
         }
     }
-    // BattleCharacter.GetWuXingCountInDeck (BattleCharacter.cs:12118-12177):
+    // BattleCharacter.GetWuXingCountInDeck :
     // with fate strategy 417 the talent-199 card params' names also count
     // toward the distinct 五行 set. oracle 锚点: mirror-32219000
     // pa_b5731607 checkpoint[4] 混元化灵 p1.anima 7 (引擎 6:
@@ -263,7 +270,19 @@ pub(super) fn wu_xing_count_in_deck(actor: &ReplayPlayer) -> i64 {
         } else {
             0
         };
-    elements.len() as i64 + mirage_sky_seal_count + primordial_count + ke_yin_bonus + fire_bonus
+    let base = if actor.identity.talents.contains(&278) {
+        5
+    } else {
+        elements.len() as i64
+    };
+    let mut count = base + mirage_sky_seal_count + primordial_count + ke_yin_bonus + fire_bonus;
+    if check_talent278 && actor.identity.talents.contains(&278) {
+        count = 1;
+    }
+    if !check_talent278 && actor.identity.xian_mo_strategies.contains(&31027) {
+        count = count.max(5);
+    }
+    count
 }
 
 pub(super) fn active_deck_cards(actor: &ReplayPlayer) -> impl Iterator<Item = &CardDefinition> {
@@ -292,12 +311,17 @@ pub(super) fn effective_anima_cost(
         .anima
         .filter(|value| *value < 0)
         .map_or(0, |value| -value);
-    let is_free = (base_id == 1_000_025 && actor.core.defense > 0)
+    let star_adjacent_free = base_id == 473
+        && source_slot.is_some_and(|slot| {
+            neighbor_card(actor, slot, -1).name.contains('星')
+                || neighbor_card(actor, slot, 1).name.contains('星')
+        });
+    let is_free = star_adjacent_free
+        || (base_id == 1_000_025 && actor.core.defense > 0)
         || ((base_id == 7_000_019 || base_id == 271) && check_water_billow_anima_free(actor));
-    let base = if is_free {
-        0
-    } else if matches!(base_id, 1_000_098 | 1_000_093 | 10_000_093) && has_cloud_chain(actor) {
-        // 原版 CheckAnima: 追风/旧碎骨在连云或 talent-14 下不耗灵。
+    let base = if is_free
+        || (matches!(base_id, 1_000_098 | 1_000_093 | 10_000_093) && has_cloud_chain(actor))
+    {
         0
     } else {
         printed_cost
@@ -307,8 +331,6 @@ pub(super) fn effective_anima_cost(
     } else {
         0
     };
-    // CardActionBase.cs:5026 — 7000095 五行灵击与 7000107 极•五行灵击
-    // 同分支：卡组每有 1 种不同五行少耗 1 灵气（上限 0 灵）。
     let five_elements_spirit_strike_reduction = if matches!(base_id, 7_000_095 | 7_000_107) {
         wu_xing_count_in_deck(actor)
     } else {
@@ -356,12 +378,12 @@ pub(super) fn effective_anima_cost(
 }
 
 fn check_water_billow_anima_free(actor: &ReplayPlayer) -> bool {
-    // CardActionBase.CheckAnima（build 24646245）：
+    // CardActionBase.CheckAnima（build 24646245）。
     // base 7000019/271 在 CheckWuXing(src, JiHuoShuiLing) 为真时不耗灵气。
-    // CheckWuXing（CardActionBase.cs:5322-5356）除激活/龙马精神/UsedWuXing
+    // CheckWuXing除激活/龙马精神/UsedWuXing
     // 相生链外，卡组含 7030077|7040077 五行刺恒真时恒真。
     // oracle 锚点：hf-32308000 pa_e24b4042 cp3（p2 卡组含
-    // 7030077，turn4 原版 0 灵气打出 7020019 水灵•波澜；引擎漏判恒真，
+    // 7030077，turn4 原版 0 灵气打出 7020019 水灵•波澜；引擎漏判恒真。
     // 灵气短缺跳过该回合 → actorTurn 4 vs 5）。
     actor.elements.activated_elements.contains(&Element::Water)
         || actor.identity.xian_mo_strategies.contains(&11003)
@@ -388,7 +410,9 @@ pub(super) fn is_beng_quan(base_id: i64) -> bool {
 }
 
 pub(super) fn is_beng_quan_card(card: &CardDefinition) -> bool {
-    is_beng_quan(normalized_base_id(card)) || has_card_trait(card, "bengQuan")
+    is_beng_quan(normalized_base_id(card))
+        || has_card_trait(card, "bengQuan")
+        || card.name.contains("崩拳")
 }
 
 pub(super) fn is_effective_beng_quan_card(actor: &ReplayPlayer, card: &CardDefinition) -> bool {
@@ -420,6 +444,7 @@ pub(super) fn is_cloud_sword(actor: &ReplayPlayer, card: &CardDefinition) -> boo
         || (actor.identity.talent_resonance_id == Some(109)
             && actor.identity.talent_resonance_temp_flags.contains(&109))
         || actor.sword.all_cards_as_cloud_sword > 0
+        || (actor.fate.yun_jian_bai_niao > 0 && is_spirit_sword_for_actor(actor, card))
 }
 
 pub(super) fn is_frenzy_sword(actor: &ReplayPlayer, card: &CardDefinition) -> bool {
@@ -439,9 +464,9 @@ pub(super) fn is_frenzy_sword_with_options(
         || (actor.sword.frenzy_dragon_swallows_cloud > 0
             && (has_card_trait(card, "cloudSword")
                 || card.name.contains("云剑")
-                // Card_19.UpdateCardInfo（Card_19.cs:511-519）把 19 改名
+                // Card_19.UpdateCardInfo把 19 改名
                 // 「云剑•澄心」；叠加狂龙吞云后 IsKuangJian 成立
-                // （BattleCharacter.cs:12354）。引擎不重命名卡，fixture 卡名
+                // 。引擎不重命名卡，fixture 卡名
                 // 仍是「澄心剑胚」，故按 is_cloud_sword 的 19+20096 同口径
                 // 在狂剑侧补改名等价分支。
                 || (base_id == 19 && actor.identity.talents.contains(&20_096))
@@ -466,6 +491,19 @@ pub(super) fn is_frenzy_sword_with_options(
 
 pub(super) fn is_frenzy_sword_for_actor(actor: &ReplayPlayer, card: &CardDefinition) -> bool {
     is_frenzy_sword(actor, card)
+}
+
+pub(super) fn xian_mo_31001_duplicate_sword_in_hand(
+    hand_card_ids: &[i64],
+    card: &CardDefinition,
+) -> bool {
+    if !card.name.contains('剑') {
+        return false;
+    }
+    let base_id = normalized_base_id(card);
+    hand_card_ids
+        .iter()
+        .any(|&id| normalize_base_id(id) == base_id)
 }
 
 pub(super) fn has_ke_yin_type(actor: &ReplayPlayer, type_id: i64) -> bool {
@@ -571,9 +609,6 @@ pub(super) fn element_from_card(card: &CardDefinition) -> Option<Element> {
     element_trait_by_base_id(base_id)
         .or_else(|| card_element(base_id))
         .or_else(|| {
-            // ActiveWuXingInName uses original config names even when the card
-            // body is not registered (e.g. 灵瓶 stores 7000112 / 7000116).
-            // CardDefinition.name.contains uses precomputed token bits.
             if card.name.contains("金灵") {
                 Some(Element::Metal)
             } else if card.name.contains("木灵") {
@@ -592,6 +627,10 @@ pub(super) fn element_from_card(card: &CardDefinition) -> Option<Element> {
 
 pub(super) fn is_five_element_card(card: &CardDefinition) -> bool {
     element_from_card(card).is_some()
+}
+
+pub(super) fn is_negative_state_buff_id(buff_id: i64) -> bool {
+    matches!(buff_id, 100 | 101 | 102 | 103 | 104 | 105 | 367 | 393)
 }
 
 pub(super) fn neighbor_slot_index(
@@ -639,7 +678,7 @@ pub(super) fn active_neighbor_slot_index(
     direction: i64,
 ) -> Option<usize> {
     let active_slot_count = actor.deck.active_slot_count.min(actor.deck.slots.len());
-    if active_slot_count == 0 || slot_index >= active_slot_count {
+    if active_slot_count == 0 {
         return None;
     }
     let effective_direction = if actor.fate.reverse_card_direction > 0 {
@@ -703,10 +742,10 @@ pub(super) fn is_frenzy_sword_base_id(base_id: i64) -> bool {
 }
 
 pub(super) fn is_sword_formation_base_id(base_id: i64) -> bool {
-    // 原版 IsJianZhen（BattleCharacter.cs:12444-12462）以名字含「剑阵」为
+    // 原版 IsJianZhen以名字含「剑阵」为
     // 主判据（id 列表仅为引擎侧枚举）。极•灵犀剑阵（1_000_100，卡面
     // 「防+{def}；将最多{otherParams[0]}[剑意]转为[灵气]；[再次行动]」）
-    // 名字含剑阵，属剑阵牌：缺它会导致百兽灵剑阵（49）的首次剑阵触发、
+    // 名字含剑阵，属剑阵牌：缺它会导致百兽灵剑阵（49）的首次剑阵触发。
     // 溟空剑阵诀追击与连环剑阵链对其失效（oracle 锚点：mirror-32299000
     // pa_5b24ea38 cp9 p1.hp 90 vs 98、cp13 83 vs 90）。
     matches!(
@@ -890,9 +929,6 @@ pub(super) fn div_ceil(value: i64, denominator: i64) -> i64 {
     }
 }
 
-/// True ceiling division for possibly-negative dividends (C# Mathf.CeilToInt
-/// semantics at these magnitudes). Unlike [`div_ceil`], negative inputs are
-/// not clamped to zero.
 pub(super) fn div_ceil_signed(value: i64, denominator: i64) -> i64 {
     debug_assert!(denominator > 0);
     let quotient = value / denominator;

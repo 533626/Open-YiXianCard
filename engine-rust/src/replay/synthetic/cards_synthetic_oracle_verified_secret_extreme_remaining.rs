@@ -69,12 +69,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn apply_wood_thorn_before_attack_segment(&mut self, actor_side: PlayerSide) -> i64 {
-        // 原版每段攻击前置钩子（BattleCharacter.cs:11761-11770，Attack 内、
-        // ApplyDamage 之前）：
-        //   1) MuCi(645) 木刺：持久层数伤害 + 等量回血（:11761-11764）；
-        //   2) GongJiXiQuShengMing(668) 攻击吸取生命：每段攻击消耗 1 层，
-        //      目标 -1 血、自身 +1 血（:11766-11769）。
-        // 两个效果互相独立，各自按存在与否触发（668 在木刺为 0 时仍生效）。
         let mut total = 0;
         let thorn = self.actor(actor_side).elements.wood_thorn.max(0);
         if thorn > 0 {
@@ -92,14 +86,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         total
     }
 
-    /// Card 10000065 无尽崩绝 synthetic fallback pool: base-rank, realm-level-1
-    /// (LianQi), non-hidden 崩拳 cards. CardConfig.json carries exactly three
-    /// such rows — 10000001/2/3 (崩拳•戳/封/弹); the level-1 梦• rows
-    /// (10000071/74/76/82/89) are hidden DreamCard rows and the +10000/+20000
-    /// ranks are upgraded variants, all excluded. Every candidate is
-    /// re-verified against original_config at runtime (trait + realm level +
-    /// base rank + visibility), so config drift shrinks the pool instead of
-    /// guessing.
     fn endless_collapse_level_one_beng_quan_pool() -> Vec<i64> {
         const CANDIDATES: [i64; 3] = [10_000_001, 10_000_002, 10_000_003];
         CANDIDATES
@@ -129,8 +115,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         };
         let pool = Self::endless_collapse_level_one_beng_quan_pool();
         if pool.is_empty() {
-            // No eligible Level-1 崩拳: same no-op skip the original takes for
-            // a -1 pick (cardItem.InitData(-1) resolves to an empty effect).
             return Some(-1);
         }
         self.decision_occurrence += 1;
@@ -151,9 +135,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             pool.len(),
         );
         let selected = pool[pick];
-        // Same audit split as consume_required_decision_or_synthetic
-        // (note_uncaptured_synthetic_seed is private to decisions.rs, so the
-        // uncaptured branch is inlined here like the sibling helper does).
         if self.capture_decision_events {
             self.decision_events.push(ReplayDecisionEvent {
                 provider: ReplayDecisionProvider::SeededSynthetic,

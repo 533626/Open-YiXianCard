@@ -63,6 +63,7 @@ fn player(cards: Vec<CardDefinition>, active_slot_count: usize) -> FixturePlayer
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count,
         initial_defense: 0,
         initial_anima: 0,
@@ -176,12 +177,12 @@ fn thunder_tune_uses_a_seeded_turn_roll_and_preserves_recorded_decisions() {
     apply_body(&mut battle, 192, 0, false);
     battle.actor_turn = 7;
     battle.synthetic_decision_fallback_seed = Some(11);
-    battle.apply_thunder_tune_turn_end(PlayerSide::P1); // seeded roll 5
+    battle.apply_thunder_tune_turn_end(PlayerSide::P1);
     assert_eq!(battle.p2.core.hp, 490);
-    battle.apply_thunder_tune_turn_end(PlayerSide::P2); // same seed, other side: 86
+    battle.apply_thunder_tune_turn_end(PlayerSide::P2);
     assert_eq!(battle.p1.core.hp, 510);
     battle.actor_turn = 8;
-    battle.apply_thunder_tune_turn_end(PlayerSide::P1); // next turn: 69
+    battle.apply_thunder_tune_turn_end(PlayerSide::P1);
     assert_eq!(battle.p2.core.hp, 490);
 
     battle.decision_tape = vec![10, 9];
@@ -278,7 +279,6 @@ fn reverse_gu_moves_every_debuff_layer_before_adding_flat_attack() {
     assert_eq!(state.p2.core.hp, 478);
     let before = state.p2.core.hp;
     state.apply_attack(PlayerSide::P1, 9, 0);
-    // The transferred Weakness applies to this same attack after the +5 flat bonus.
     assert_eq!(before - state.p2.core.hp, 8);
     assert_eq!(state.p1.status.internal_injury, 3);
     assert_eq!(state.p1.status.weakness, 2);

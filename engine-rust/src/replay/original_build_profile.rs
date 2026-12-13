@@ -18,7 +18,6 @@ static PROJECT_TARGET_STEAM_BUILD: LazyLock<String> = LazyLock::new(|| {
         .project_target_steam_build
 });
 
-/// 契约声明的当前 target build；调用方不得另行硬编码 build 号。
 pub(super) fn project_target_steam_build() -> &'static str {
     PROJECT_TARGET_STEAM_BUILD.as_str()
 }

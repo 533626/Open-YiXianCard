@@ -59,7 +59,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             428 => {
                 // 极•水灵春雨 Card_428.cs: ModifyBuffValue(ShuiShi, otherParams[0])
                 // → ModifyBuffValue(HaiChao, otherParams[1])。
-                // 24589371 起行为类型变更（BUILD_24589371_RULE_DELTA §3-a）：
+                // 24589371 起行为类型变更（BUILD_24589371_RULE_DELTA §3-a）。
                 // 旧「生命及上限+otherParams[0]」（与卡 17 同构）→ 新「水势+
                 // otherParams[0]、海潮+otherParams[1]」。卡 17 保持旧行为
                 // （Card_17.cs: ModifyMaxHp/ModifyHp + HaiChao）。10428/20428
@@ -77,7 +77,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 };
                 Some(self.attack_by_config(actor_side, card, bonus, slot))
             }
-            // Early five-elements cards used heavily by replay slice candidates.
             19 => {
                 let wuji_bonus = if self.actor(actor_side).identity.talents.contains(&30_096) {
                     1
@@ -94,7 +93,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.attack_by_config(actor_side, card, frenzy_heart_bonus, slot);
                 self.apply_configured_defense(actor_side, card);
                 if self.actor(actor_side).identity.talents.contains(&10_094) {
-                    // TalentConfig 10094 otherParams[0]; Steam build 24217566: 5 -> 6.
                     self.apply_attack(actor_side, 6 + wuji_bonus, slot);
                     attacked = true;
                 }
@@ -171,7 +169,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.modify_actor_hp(actor_side, hp_gain, false, false);
                 }
                 let actor = self.actor_mut(actor_side);
-                // Card_11000021.cs:82 用 ModifyBuffValue(DongZhuJiXian, ...)
+                // Card_11000021 用 ModifyBuffValue(DongZhuJiXian, ...)
                 // 累加次数：重复打出/多张命运轮回叠加跳过次数，不是覆盖。
                 actor.fate.fate_cycle += param1(card);
                 actor.fate.fate_cycle_slots[0] = param2(card);
@@ -225,7 +223,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             4_000_101 => {
                 // 极•螳螂捕蝉 Card_4000101.cs: Attack(attack, attackCount) →
                 // ModifyBuffValue(JiaGong, otherParams[0]) → CheckHouZhao 成功时
-                // 再 Attack(attack, attackCount)（后招与主攻击同数值同段数，
+                // 再 Attack(attack, attackCount)（后招与主攻击同数值同段数。
                 // 独立于主攻击是否命中）。4010101/4020101 数值由配置档位提供。
                 let mut attacked = self.attack_by_config(actor_side, card, 0, slot);
                 self.gain_attack_bonus(actor_side, param0(card));
@@ -236,7 +234,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             214 => {
                 self.apply_configured_anima(actor_side, card);
-                // Card_214.cs（build 25796222）：先 ModifyMaxHp / ModifyHp(otherParams[3])，
+                // Card_214.cs（build 25796222）：先 ModifyMaxHp / ModifyHp(otherParams[3])。
                 // 再虚弱、破绽，最后设阴符玉简。
                 let hp_gain = param3(card);
                 if hp_gain > 0 {
@@ -255,8 +253,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // → dst 阴符玉简(YinFuYuJian 440)=otherParams[2]（Set，非累加）→ src 再次行动(ExActionAgain 315)+1。
                 // CardConfig 457/10457/20457 otherParams=[1,2,50]/[2,2,50]/[3,2,50]，actionAgain=true；Sustain。
                 // 持续放大（破绽加伤/虚弱减伤从 40% 提至 YinFu 值%）由共享攻击结算承担
-                // （combat_core.rs factor_percent，对应 BattleCharacter.cs:12133-12155），与卡 214 同 buff。
-                // 显式 ExActionAgain 与配置 actionAgain 并存时仍单次再动（BattleExecuter.cs:2317 flag3 或分支，
+                // 与卡 214 同 buff。
+                // 显式 ExActionAgain 与配置 actionAgain 并存时仍单次再动（BattleExecuter flag3 或分支。
                 // Rust consume_action_again 以 Card 源优先并清 ExtraAction），与 4000105 同构。
                 let target_side = opponent_side(actor_side);
                 self.add_actor_negative_status(target_side, 101, param0(card));
@@ -266,11 +264,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             38 | 426 => {
-                // 锟铻金环 Card_38.cs 与极•锟铻金环 Card_426.cs 同构：
+                // 锟铻金环 Card_38.cs 与极•锟铻金环 Card_426.cs 同构。
                 // JiHuoTuLing+1、JiHuoJinLing+1、KunWuJinHuan+=otherParams[0]。
                 // 426 的持续效果（每次加防/加锋锐时多加层数）由共享结算中的
                 // metal_ring hook 承担（resources.rs gain_defense /
-                // gain_sharpness，对应 BattleCharacter.cs:8572-8574 / 10088-10090）。
+                // gain_sharpness，对应 BattleCharacter-8574 / 10088-10090）。
                 self.activate_element(actor_side, Element::Earth);
                 self.activate_element(actor_side, Element::Metal);
                 self.actor_mut(actor_side).sword.metal_ring += param0(card);
@@ -281,7 +279,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 被动（每获得/失去 1 层负面状态加 1 体魄）在共享
                 // add/remove_actor_negative_status hook 中承担，见 combat.rs
                 // apply_feng_mo_stance_physique。Min 的扣血副作用由
-                // apply_meditation_hp_delta 承担（BattleCharacter.cs:8715-8730）。
+                // apply_meditation_hp_delta 承担。
                 let amount = param0(card);
                 if amount > 0 {
                     self.add_actor_negative_status(actor_side, 367, amount);
@@ -289,9 +287,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             425 => {
-                // 极•飞鸿踏雪 Card_425.cs: ModifyAnima(anima)、
+                // 极•飞鸿踏雪 Card_425.cs: ModifyAnima(anima)。
                 // ModifyBuffValue(ShenFa, otherParams[0])、后招成功时
-                // ModifyHp(otherParams[1])。与卡 12 不同：无 rarity 分支，
+                // ModifyHp(otherParams[1])。与卡 12 不同：无 rarity 分支。
                 // 后招固定回血 otherParams[1]（10425/20425 数值由配置档位提供）。
                 self.apply_configured_anima(actor_side, card);
                 self.gain_agility(actor_side, param0(card));
@@ -305,10 +303,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // → ModifyBuffValue(ShengQiLingRen, otherParams[1])（气血消耗
                 // 2 由 hpCost 配置走通用费用结算，flow.rs pay_card_hp_cost）。
                 // 持续效果「每超过上限 1 气势或失去 1 气势 → 对方
-                // otherParams[1] 伤害」由既有 momentum hook 承担：
+                // otherParams[1] 伤害」由既有 momentum hook 承担。
                 // resources.rs modify_momentum_inner（失去）与
                 // modify_momentum_limit（超限）调用 apply_sheng_qi_ling_ren_damage
-                // （对应 BattleCharacter.cs:8818-8820 / 9079-9081）。与卡 70
+                // 。与卡 70
                 // 气势如虹同 buff（fate.sheng_qi_ling_ren）。
                 self.gain_agility(actor_side, param0(card));
                 self.actor_mut(actor_side).fate.sheng_qi_ling_ren += param1(card);
@@ -318,7 +316,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 水灵•劲浪：无 Card_423 专属类（§3-b），仅打印字段
                 // 攻击 9 / 灵气+1（10423/20423 数值由配置档位提供）。
                 // 水灵激活（攻击时每耗 1 锋锐 → 水势+1 且生命及上限+1）由
-                // 共享攻击结算 combat_core.rs 承担（BattleCharacter.cs:10819）。
+                // 共享攻击结算 combat_core.rs 承担。
                 self.apply_configured_anima(actor_side, card);
                 Some(self.attack_by_config(actor_side, card, 0, slot))
             }
@@ -329,7 +327,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // （反伤 hook 要求 HasBuff(YinFuJueZhen) 成立）。持续反伤
                 // （对方每获得 1 层负面状态 → 2×层数反伤，豁免「冥」）由共享
                 // 结算 combat.rs add_actor_negative_status 承担
-                // （BattleCharacter.cs:8644-8648，BuffConfig 759 YinFuJueZhen）。
                 let target_side = opponent_side(actor_side);
                 self.add_actor_negative_status(target_side, 101, param0(card));
                 self.actor_mut(target_side).status.yin_fu_jue_zhen += param1(card);
@@ -339,7 +336,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 极•五行灵击 Card_7000107.cs:
                 // Attack(dst, attack + anima * otherParams[0], attackCount)。
                 // 灵气减免（卡组每有 1 种不同五行少耗 1 灵气）由统一费用结算
-                // support.rs effective_anima_cost 承担（CardActionBase.cs:5026，
+                // support.rs effective_anima_cost 承担（CardActionBase。
                 // 与 7000095 同分支）。7010107/7020107 数值由配置档位提供。
                 let bonus = self.actor(actor_side).core.anima.max(0) * param0(card);
                 Some(self.attack_by_config(actor_side, card, bonus, slot))
@@ -362,7 +359,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             407 => {
                 // 雷闪二度 Card_407.cs（build 24610558，synthetic batch-027
                 // pair 2）：卦象 + cardConfig.guaXiang、LeiShanErDu(763) + 1。
-                // 灵气 -1 由 anima 配置走统一费用结算（flow.rs 出牌事务）；
+                // 灵气 -1 由 anima 配置走统一费用结算（flow.rs 出牌事务）。
                 // 「下一张名字含『雷』的牌连续生效 2 次」由重复源
                 // RepeatSource::LeiShanErDu 承担（flow.rs）。
                 // 10407/20407 卦象由配置档位提供（4/6）。
@@ -375,7 +372,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // pairs 3-6）：星力 + otherParams[0]、ZiMangXingBao(773) + 1
                 // （无攻击）。持续（共享结算）：耗灵气或卦象时优先用星力
                 // 代替，失去星力时获得等量加攻——flow.rs CheckAnima 星力代替
-                // 分支、resources.rs modify_star_power_inner 加攻转换、
+                // 分支、resources.rs modify_star_power_inner 加攻转换。
                 // combat_core_status.rs 卦象消耗先扣星力三处触发点均以
                 // buff 773 判定。10422/20422 星力由配置档位提供（2/3）。
                 self.modify_star_power(actor_side, param0(card));
@@ -389,7 +386,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // action-again 结算（action_again.rs）。持续「每次使用
                 // 『金灵』牌时加 otherParams[0] 锋锐」由既有五行相生共享
                 // hook 承担（elements.rs apply_selected_card_hooks_after_start
-                // 金灵阵分支，BattleCharacter.cs:2741-2743 OnBeforeExecuted）。
+                // 金灵阵分支，BattleCharacter-2743 OnBeforeExecuted）。
                 // 7010108/7020108 数值由配置档位提供（2/3）。
                 self.activate_element(actor_side, Element::Metal);
                 self.actor_mut(actor_side).elements.metal_formation += param0(card);
@@ -397,8 +394,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             221 => {
                 self.apply_configured_defense(actor_side, card);
+                let chai_gain = if self
+                    .actor(actor_side)
+                    .identity
+                    .xian_mo_strategies
+                    .contains(&7148)
+                {
+                    2
+                } else {
+                    1
+                };
                 let before = self.actor(actor_side).fate.dismantle_move;
-                self.actor_mut(actor_side).fate.dismantle_move += 1;
+                self.actor_mut(actor_side).fate.dismantle_move += chai_gain;
                 let after = self.actor(actor_side).fate.dismantle_move;
                 self.record_counter_transition(
                     actor_side,
@@ -411,7 +418,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.actor_mut(actor_side).fate.dismantle_move_reflect = param1(card);
                 Some(false)
             }
-            // Early talisman cards.
             3_000_001 => {
                 let damage = self.consume_random_range(
                     actor_side,
@@ -625,7 +631,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         card: &CardDefinition,
         slot: usize,
     ) -> bool {
-        let xiaoyao_bonus = self.actor(actor_side).music.xiaoyao_tune.max(0);
+        let xiaoyao_bonus = self.actor(actor_side).music.xiaoyao_tune.max(0)
+            + self.actor(actor_side).music.xiaoyao_xin_fa_bonus.max(0);
         let return_to_simplicity = self.apply_return_to_simplicity_basic_attack(actor_side);
         let attack =
             card.attack.unwrap_or(BASIC_ATTACK_DAMAGE) + xiaoyao_bonus + return_to_simplicity;

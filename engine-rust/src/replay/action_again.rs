@@ -1,5 +1,6 @@
 use super::support::{
     active_neighbor_card, card_rarity, element_from_card, is_five_element_control,
+    ELEMENT_NAME_TOKENS,
     is_pu_tong_gong_ji_base_id, is_sword_formation_card, neighbor_card, normalized_base_id,
     opponent_side, other_param,
 };
@@ -47,6 +48,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return result;
         }
         match base_id {
+            409 => {
+                // 金灵•悠然 Card_409: actionAgain := at least one element
+                // activated (the card body overwrites its own flag).
+                self.wu_xing_active_number(actor_side) >= 1
+            }
+            470 => self.active_effect_action_again(),
             126 => {
                 actor
                     .deck
@@ -59,14 +66,24 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             2 => actor.sword.frenzy_sword > 0,
             54 | 295 => self.active_effect_action_again(),
-            29 => actor.deck.queue.iter().any(|&index| {
-                index != slot
+            29 => {
+                actor.deck.queue.iter().any(|&index| {
+                    index != slot
+                        && actor
+                            .deck
+                            .slots
+                            .get(index)
+                            .is_some_and(|slot_state| slot_state.card.name.contains('雷'))
+                }) || (actor.identity.xian_mo_strategies.contains(&7154)
                     && actor
                         .deck
                         .slots
-                        .get(index)
-                        .is_some_and(|slot_state| slot_state.card.name.contains('雷'))
-            }),
+                        .iter()
+                        .filter(|slot_state| slot_state.card.name.contains("星弈"))
+                        .count()
+                        as i64
+                        >= 3)
+            }
             23 => actor.astrology.star_power >= other_param(card, 1),
             32 => is_five_element_control(
                 neighbor_card(actor, slot, -1),
@@ -85,15 +102,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             134 => self.check_wu_xing(actor_side, Element::Wood),
             143 => self.check_wu_xing(actor_side, Element::Metal),
             214 => card_rarity(card) == 0 && actor.fate.rear_move_succeeded,
-            294 => !actor.astrology.star_slots.contains(&slot),
+            294 => !self.check_xing_wei(actor_side, slot),
             // Card_405：cardConfig.actionAgain = CheckHouZhao || CheckXingWei(gridNumber)（星位或龙马精神）。
             405 => {
-                actor.fate.rear_move_succeeded
-                    || actor.astrology.star_slots.contains(&slot)
-                    || actor.elements.long_ma_spirit > 0
+                actor.fate.rear_move_succeeded || self.check_xing_wei(actor_side, slot)
             }
             4_000_033 => actor.fate.rear_move_succeeded,
-            4_000_038 => actor.astrology.star_slots.contains(&slot),
+            4_000_118 => {
+                self.check_xing_wei(actor_side, slot)
+            }
+            4_000_038 => self.active_effect_action_again(),
             4_000_054 => actor.fate.rear_move_succeeded,
             1_000_029 => actor.core.anima > other_param(card, 0),
             1_000_039 => cloud_chain_before_card,
@@ -106,7 +124,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     || self.yi_gua_self_resolution(actor_side)
             }
             4_000_094 => {
-                actor.astrology.star_slots.contains(&slot)
+                self.check_xing_wei(actor_side, slot)
                     && actor.astrology.star_power >= other_param(card, 1)
             }
             4_000_095 => actor.core.defense >= other_param(card, 2),
@@ -134,6 +152,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             // 在原版均统一调用 CheckWuXing。
             7_000_096 => self.check_wu_xing(actor_side, Element::Earth),
             8_000_014 => actor.formations.array_echo_persistent_card > 0,
+            // Card_7000073 itself only grants WuXingTianSuiJue; the
+            // BattleExecuter marrow leg in consume_action_again spends it.
+            7_000_073 => false,
             _ => false,
         }
     }
@@ -166,8 +187,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
         let binding_bypass = self.has_binding_bypass(actor_side)
             || self.dream_mirage_action_again_prevention_bypass(actor_side);
-        // BattleExecuter.cs:2096 gates both 215 天音困仙曲 and 561
-        // 本回合无法再次行动 with the same bypass and extra-action removal.
         if (self.actor(actor_side).music.immortal_binding_tune > 0
             || self.actor(actor_side).turn.action_again_blocked_turns > 0)
             && !binding_bypass
@@ -195,8 +214,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             ActionAgainSource::XiaoYaoGuQin => {}
             ActionAgainSource::ShadowOwlRabbit => {}
         }
-        // BattleExecuter removes ExActionAgain after any successful action-again,
-        // even when an earlier source (for example the card itself) won priority.
         if had_extra_action {
             let amount = self.actor(actor_side).turn.extra_actions;
             self.modify_extra_actions(actor_side, -amount);
@@ -215,9 +232,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         );
 
         if self.actor(actor_side).status.entangle > 0 && !binding_bypass {
-            // BattleExecuter 消耗困缚走 ModifyBuffValue(KunFu, -1)
-            // （BattleCharacter.cs:2051），因此会触发卡 415 疯魔架势被动；
-            // 走共享移除 hook 保持同一语义。
             self.remove_actor_negative_status(actor_side, 104, 1);
             let vine = self
                 .actor(opponent_side(actor_side))
@@ -233,8 +247,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return false;
         }
 
-        // BattleExecuter resolves KunFu/MengKunXian blocking before the
-        // successful-action rewards and YingXiaoTu life payment.
         if self
             .actor(actor_side)
             .identity
@@ -256,14 +268,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_hp(actor_side, -shadow_owl_rabbit, false, false);
         }
 
-        // 原版 BattleExecuter.cs:2089-2094：八门金锁阵的反击伤害在
+        // 原版 BattleExecuter-2094：八门金锁阵的反击伤害在
         // KunFu/MengKunXian 阻挡检查（:2050-2068）与再次行动奖励
-        // （FateStrategy340 / YingXiaoTu）之后、ShiXianGuTeng 之前结算；
+        // （FateStrategy340 / YingXiaoTu）之后、ShiXianGuTeng 之前结算。
         // 被困缚挡下的再次行动不会触发八门金锁阵。
         // oracle 锚点：hf-latest-32308000-16f9c778 pa_0f778f37
-        // （T17 冥月蟾光 身法 10 → 再次行动被荷重前行自缚的困缚挡下：
+        // （T17 冥月蟾光 身法 10 → 再次行动被荷重前行自缚的困缚挡下。
         // 原版 256 八门层数保持 2、T18 星弈虎 3×4 打在防御 5 上净 7 伤
-        // （0+3+4 两段）；引擎先前先结算八门 → 防御 5 被提前打穿、
+        // （0+3+4 两段）；引擎先前先结算八门 → 防御 5 被提前打穿。
         // 星弈虎净 12 伤）。
         self.apply_eight_gates_action_again_damage(actor_side);
 
@@ -286,11 +298,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
 
         self.apply_dream_mirage_successful_action_again_hooks(actor_side);
-        // BattleExecuter IL_3e00, after successful-action rewards; unlike
-        // ZaiCiXingDong, ZaiCiXingDongCiShu is never cleared at turn start.
         self.actor_mut(actor_side)
             .turn
             .successful_action_again_total += 1;
+
+        let xin_fa = self.actor(actor_side).fate.xiaoyao_xin_fa.max(0);
+        if xin_fa > 0 {
+            self.actor_mut(actor_side).music.xiaoyao_xin_fa_bonus += xin_fa;
+        }
 
         true
     }
@@ -327,7 +342,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
     // Card_0.OnExecuted 末尾：cardConfig.actionAgain = HasBuff(XiaoYaoGuQin)。
     // Card_286 直接调用 Card_0.OnExecuted，隐藏普通攻击同样再次行动；临时执行
-    // （如 Card_99000216 IL_03a8 复制对方普通攻击）随后读同一 cardConfig.actionAgain。
+    // （如 Card_99000216 复制对方普通攻击）随后读同一 cardConfig.actionAgain。
     pub(super) fn card_zero_xiaoyao_guqin_action_again(
         &self,
         actor_side: PlayerSide,
@@ -343,7 +358,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .identity
             .fate_strategies
             .contains(&348)
-            // BattleExecuter:2128 仙魔 7065 与 FS348 同样把身法换再动的门槛由 10 降为 9。
             || self.actor(actor_side).identity.xian_mo_strategies.contains(&7065)
         {
             9
@@ -376,7 +390,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) -> bool {
         self.actor(actor_side).elements.five_elements_marrow_art > 0
             && self.actor(actor_side).turn.turn_attack_segments == 0
-            && element_from_card(card).is_some()
+            && ELEMENT_NAME_TOKENS
+                .iter()
+                .any(|(token, _)| card.name.contains(token))
     }
 
     fn next_active_slot_card(&self, actor_side: PlayerSide, slot: usize) -> Option<CardDefinition> {

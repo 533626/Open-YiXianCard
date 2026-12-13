@@ -119,7 +119,6 @@ fn run() -> OracleResult<()> {
         None => BTreeMap::new(),
     };
 
-    // 全状态投影只在有冻结基线时消费声明与 buff 映射；diagnosis 无基线直接跳过。
     let declarations: Vec<OriginalOracleContractBuffDeclaration> = if diagnosis {
         Vec::new()
     } else {
@@ -142,7 +141,6 @@ fn run() -> OracleResult<()> {
         let _map = load_rust_buff_key_map(&map_path, &archive_path)?;
     }
 
-    // fixture 路径与 TS fixturePathFromRuntimeCase 同规则：必须仓库相对且不出根。
     let mut engines = BTreeMap::new();
     for runtime_case in &manifest.cases {
         if runtime_case.fixture.starts_with('/') || runtime_case.fixture.contains("..") {
@@ -158,8 +156,6 @@ fn run() -> OracleResult<()> {
         );
     }
 
-    // diagnosis 模式对齐 TS diagnosis 分支：不做 case 顺序检查，逐 case 用
-    // manifest 顺序比较（无冻结基线，全状态走 missing 义务分支）。
     let diffs = if diagnosis {
         manifest
             .cases
@@ -181,7 +177,6 @@ fn run() -> OracleResult<()> {
         compare_original_oracle_run(&manifest, &run, &engines, &frozen_baselines, &declarations)?
     };
 
-    // 报告顶层形状：batch 概览 + 逐 case 比较数组。
     let mut report = serde_json::Map::new();
     report.insert("batchId".into(), Value::String(run.batch_id.clone()));
     if let Some(run_id) = &run.run_id {

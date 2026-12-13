@@ -38,9 +38,7 @@ fn empty_tape_derives_segments_from_hand_count() {
     let card = original_card_definition(9).expect("card 9");
     let attack = card.attack.unwrap_or(0);
     let base = card.attack_count.unwrap_or(0);
-    // 语料 / live 33371977 R11：基础 2 段 + 手牌 3 张 = 队列 [5]
     assert_eq!(damage_dealt(3, Vec::new()), attack * (base + 3));
-    // 追加段数封顶 otherParams[0]
     assert_eq!(damage_dealt(12, Vec::new()), attack * (base + 3));
     assert_eq!(damage_dealt(0, Vec::new()), attack * base);
 }
@@ -75,13 +73,11 @@ fn strict_evaluation_fixture_with_synthetic_seed_derives_segments() {
         damage_dealt_strict(3, Vec::new(), Some(42)),
         attack * (base + 3)
     );
-    // 服务端队列仍优先
     assert_eq!(damage_dealt_strict(3, vec![2], Some(42)), attack * 2);
 }
 
 #[test]
 fn strict_replay_without_seed_still_fails_closed() {
-    // 真实回放（无合成种子）空队列不推导：照旧按缺失决策处理，不冒充服务端段数
     let card = original_card_definition(9).expect("card 9");
     let attack = card.attack.unwrap_or(0);
     let base = card.attack_count.unwrap_or(0);

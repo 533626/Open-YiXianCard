@@ -65,8 +65,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.actor(actor_side).chance.you_ming_xu_hun_quan <= 0 {
             return;
         }
-        // CardActionBase reads CardConfig.rarity here. Upgraded-looking ids
-        // with an explicit/default rarity of zero still become base attack.
         let rarity = drawn.card.rarity.unwrap_or(0);
         let replacement = super::original_config::original_card_definition(rarity * 10_000)
             .unwrap_or_else(super::support::basic_attack_card);
@@ -95,9 +93,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             return card.clone();
         }
-        // CardActionBase.Execute 灵阵回响（build 25796222）：仅 cardConfig.rarity > 0 时把
-        // cardInfo.id 换成 GetBaseCardId；配置 rarity 为 0 的境界变体（梦•金灵阵 7010074 等）
-        // 按自身 id 回响。
         if super::original_config::original_config_rarity(card.id) <= 0 {
             return card.clone();
         }

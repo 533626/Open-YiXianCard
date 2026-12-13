@@ -54,7 +54,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_044 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     self.modify_star_chess_break(opponent_side(actor_side), param0(card));
                 }
                 Some(attacked)
@@ -111,15 +111,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             // 活动甜粽牌 Card_94 鲜果宝粽：ModifyHp(p0) 后
-            // ModifyBuffValue(XianGuoBaoZong=399, p1)（Card_94.cs:80-81）。
+            // ModifyBuffValue(XianGuoBaoZong=399, p1)。
             // Buff 399 分类 Hidden，加层无钩子，直接计数。
             94 => {
                 self.modify_actor_hp(actor_side, other_param(card, 0), false, false);
                 self.actor_mut(actor_side).fate.xian_guo_bao_zong += param1(card);
                 Some(false)
             }
-            // 活动咸粽牌 Card_100 鲜肉粽：ModifyHp(p0) 后取一个战斗参数，
-            // 非 -1 则该 BuffType -p1 层（Card_100.cs:99-101）。参数域与
+            // 活动咸粽牌 Card_100 鲜肉粽：ModifyHp(p0) 后取一个战斗参数。
+            // 非 -1 则该 BuffType -p1 层。参数域与
             // 仙魔 13002 同口径（100..=105/367/393），域外 fail closed。
             100 => {
                 self.modify_actor_hp(actor_side, other_param(card, 0), false, false);
@@ -166,7 +166,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             // 活动咸粽牌 Card_102 麻辣粽：内伤+p0（走完整负面管线，206/
             // 鲜果宝粽/辟邪照常生效），两次独立 ModifyHp(p1)，再
-            // TryCostAnima(1)>0 时 ModifyHp(p2)（Card_102.cs:142-168）。
+            // TryCostAnima(1)>0 时 ModifyHp(p2)。
             // 两次回血必须分开调用：每次各自触发治疗钩子。
             102 => {
                 self.add_actor_negative_status(actor_side, 100, param0(card));
@@ -180,8 +180,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 Some(false)
             }
-            // 活动咸粽牌 Card_103 腊肉粽：印面灵气+anima（Fallback 字段），
-            // ModifyHp(p0)，ModifyBuffValue(BiXie=13, p1)（Card_103.cs:111/137）。
+            // 活动咸粽牌 Card_103 腊肉粽：印面灵气+anima（Fallback 字段）。
+            // ModifyHp(p0)，ModifyBuffValue(BiXie=13, p1)。
             103 => {
                 self.apply_configured_anima(actor_side, card);
                 self.modify_actor_hp(actor_side, other_param(card, 0), false, false);

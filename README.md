@@ -4,30 +4,31 @@
 
 ## 引擎
 
-引擎从已解析的战斗初始状态运行至终局，处理卡牌、状态、伤害、治疗、资源与行动，并提供战斗结果、事件和追踪数据。Rust 库同时支持原生和 WebAssembly 构建；规则以原作 Steam build **27055340** 为目标。
+引擎从已解析的战斗初始状态运行至终局，处理卡牌、状态、伤害、治疗、资源与行动，并提供战斗结果、事件和追踪数据。Rust 库同时支持原生和 WebAssembly 构建；规则以原作 Steam build **27321790** 为目标。
 
 ## 本地回放转换
 
-公开树附带 `replay_import`：读取本地原版客户端 `.bin` 对局记录，或第三方镜像 / Hugging Face 风格的 JSON / JSONL 记录，转换成引擎契约后直接运行。它只依赖公开的引擎卡表与等级生命表，不需要评测层或任何私有语料。
+用 `replay_import` 在本地复演原版客户端的 `.bin` 记录或第三方镜像的 JSON / JSONL 记录。工具会读取仙魔效果的选择参数，并用公开的引擎卡表与等级生命表还原战斗。
 
-安装 Rust 和 Cargo 后，在仓库根目录运行：
+安装 Rust 和 Cargo 后，在仓库根目录运行以下命令。
 
 ```bash
 cargo run --release --manifest-path engine-rust/Cargo.toml --bin replay_import -- <record.bin|record.json|record.jsonl>
 ```
 
-可选参数：
+可加 `--round N` 只跑第 N 轮，也可用 `--write-fixtures DIR` 将每轮的战斗输入写到指定目录。输入文件省略时间戳、玩家 UID 和姓名。工具只在本地处理记录，仓库不分发对局语料。
 
-- `--round N`：只跑第 N 轮；
-- `--write-fixtures DIR`：同时把每轮 fixture 写到 `DIR`。
+逐轮 JSON 报告对照记录值 `expected` 与复演值 `actual`。胜方、行动次数和双方生命值之差三项全部相同，`exact` 才为真。任一可执行轮次不匹配时，退出码非零。
 
-输出为逐轮的 `expected` / `actual` / `exact` JSON 报告；任一可执行轮次不精确匹配时退出码非 0。毫秒级时间戳、玩家 UID、姓名等身份字段不进入 fixture。记录只在本地读取和处理，工具不上传数据，仓库也不分发任何对局语料。
+## S10 天梯复核
+
+在 78 个房间的 10,039 条分轮记录中，按房间、轮次和对阵双方去重后共 5,154 战。**5,152 战**的三项结果与记录一致。另两战均涉及「水灵·泉涌」在仙魔效果生效前的结算。逐步复演中，引擎与目标版本原版客户端的行动、状态和终局均一致，胜方与记录不同。记录本身无法确认服务端构建版本。
 
 ## 回放验证
 
-开发仓使用本地采集的记录和[sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays) 的 **491,287 条**可执行回放中，**491,280 条**胜负、行动方、生命值变化与终局生命四项精确匹配（匹配率 **99.999%**）。其余 **7 条**为原作 Steam 客户端与服务端权威记录分歧（已逐局取证核验并登记为 verified mirror drift）。覆盖普通、练习、天梯模式的 120 个分片（34910000–35029000）。该语料及其 fixture 属于私有工程证据，不随公开树分发；持有对应记录的读者可以用上面的转换器在本地复跑同一流程。
+历史批次覆盖 [sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays) 的 120 个分片（34910000–35029000），包含普通、练习和天梯模式。开发仓当时核验了 491,287 条可执行回放，其中 491,280 条的四项终局指标完全匹配，另 7 条经逐局复核确认存在原版客户端与服务端记录分歧。这批历史结果与上面的 S10 天梯复核分开统计。
 
-致谢：感谢 Hugging Face 数据集 [sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays) 维护者 **sharpobject** 收集并持续公开弈仙牌对局语料，为引擎校验与规则精确复现提供了宝贵的数据基准。
+感谢 **sharpobject** 公开弈仙牌对局语料。
 
 ## 构建与使用
 

@@ -134,8 +134,6 @@ fn cloud_sword_hidden_dragon_body_uses_preexisting_chain_and_talent_222() {
     assert_eq!(ordinary.p1.turn.extra_actions, 0);
 
     let mut chained = ReplayState::test_from_fixture(&fixture(deck_with(hidden_dragon.clone())));
-    // Talent 14 is a virtual HasBuff(LianYun) source in the original, so it
-    // selects otherParams[1] even without a stored cloud-chain stack.
     chained.p1.identity.talents.extend([14, 222]);
     chained.p1.sword.frenzy_sword = 1;
     assert_eq!(

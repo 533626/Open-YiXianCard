@@ -1,14 +1,10 @@
 use super::support::{
-    active_neighbor_slot_index, div_ceil, has_base_card_in_deck, is_element_generated_by,
+    div_ceil, has_base_card_in_deck, is_element_generated_by,
     opponent_side,
 };
 use super::{NegativeStatusMutationReceipt, ReplayState};
 use crate::model::{CardDefinition, PlayerSide};
 
-/// Typed descriptor for a single damage resolution pipeline transaction.
-/// Encapsulates the 10 parameters previously passed separately to `apply_damage_to_inner`,
-/// maintaining zero behavioral drift, exact sequence of defense/wound/reflect hooks,
-/// and full backward-compatible convenience methods.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DamageIntent {
     pub actor_side: PlayerSide,
@@ -110,9 +106,6 @@ impl DamageIntent {
 }
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// Detail-entry identity for a negative-status stack, matching
-    /// snapshot.rs's detail_entries keys; unknown statuses stay unrecorded and
-    /// fall back to the sampling diff.
     fn negative_status_detail_key(
         status: i64,
     ) -> Option<(&'static str, &'static str, &'static str)> {
@@ -156,7 +149,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             // independent ModifyBuffValue calls: decrement the selected status
             // on src, then increment it on dst. The second call is unconditional
             // even when src had no stack to remove (Steam build 25981480,
-            // Card_10000024.cs:81-85 and CardActionBase.cs:3416-3420).
+            // Card_10000024-85 and CardActionBase-3420).
             self.remove_actor_negative_status(actor_side, status, 1);
             self.add_actor_negative_status(opponent_side(actor_side), status, 1);
         }
@@ -191,9 +184,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         amount: i64,
     ) -> NegativeStatusMutationReceipt {
         let before = self.negative_status_stack_value(actor_side, status);
-        // 疯魔架势（卡 415）被动覆盖「失去负面状态」方向：
-        // 每个实际移除的层数 +1 体魄（原版 ModifyBuffValue delta<0 分支，
-        // BattleCharacter.cs:8711-8713）。
         let removed = match status {
             100 => {
                 let actor = self.actor_mut(actor_side);
@@ -250,15 +240,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if removed > 0 {
             self.apply_feng_mo_stance_physique(actor_side, removed);
             if status == 367 {
-                // BattleCharacter.ModifyBuffValue applies the generic negative
-                // status hooks (including card 415's ModifyTiPo) before the
-                // Min-specific HP effect (BattleCharacter.cs:8960-8972).
-                // The order matters when the physique gain raises max HP before
-                // meditation heals character 4000003.
                 self.apply_meditation_hp_delta(actor_side, -removed);
             }
-            // ModifyBuffValue records the clamped Negative delta in buff 691
-            // (build 26965567, BattleCharacter.cs:8897-8901,9356-9359).
             self.record_diagnostic(actor_side, |d| d.negative_status_lost += removed);
         }
         let after = self.negative_status_stack_value(actor_side, status);
@@ -301,8 +284,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) -> NegativeStatusMutationReceipt {
         let requested = amount;
         let before = self.negative_status_stack_value(actor_side, status);
-        // BattleCharacter.ModifyBuffValue:8681. If delta == 0, return immediately;
-        // amplifiers (BeiXingShi, DengYanCuiXin, etc.) only trigger when delta > 0.
         if amount <= 0 {
             return NegativeStatusMutationReceipt {
                 status,
@@ -327,14 +308,22 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.actor_mut(actor_side).astrology.star_erosion = 0;
             }
         }
-        // BattleCharacter.ModifyBuffValue:8747, after star erosion and before resistance.
-        // Mark the reflection before calling the opponent, who may also have talent 256.
         if status != 367 && self.actor(actor_side).identity.talents.contains(&256)
             && self.actor(actor_side).fate.mirror_shadow == 0
         {
             let reflected = amount.min(2);
             self.actor_mut(actor_side).fate.mirror_shadow = reflected;
             self.add_actor_negative_status(opponent_side(actor_side), status, reflected);
+        }
+        if status != 367 && self.actor(actor_side).fate.xian_mo_31015_pending > 0 {
+            amount += self.actor(actor_side).fate.xian_mo_31015_pending;
+            self.actor_mut(actor_side).fate.xian_mo_31015_pending = 0;
+        }
+        if status == 100
+            && requested > 0
+            && self.is_xian_mo_effective(opponent_side(actor_side), 31017, 8)
+        {
+            self.modify_star_power(opponent_side(actor_side), 1);
         }
         if status == 100 && self.actor(actor_side).status.flame_heart_urging > 0 {
             self.actor_mut(actor_side).status.flame_heart_urging -= 1;
@@ -350,9 +339,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             amount += 2;
         }
-        // BattleCharacter.ModifyBuffValue（build 24666769:8558-8566）：
-        // 206 的拳/棍架势先把外伤/减攻 delta 减 1，随后 :8582-8588
-        // 辟邪才按剩余 delta 消耗。若架势已把 1 层抵成 0，辟邪不能白耗。
         if amount > 0
             && self.actor(actor_side).identity.talents.contains(&206)
             && ((status == 103 && self.actor(actor_side).beng.gun_stance > 0)
@@ -360,10 +346,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             amount -= 1;
         }
-        // BattleCharacter.ModifyBuffValue:8803-8808（26125017/26156693 同文）：
-        // 206 架势之后、辟邪之前，鲜果宝粽把任何 Negative 类正增量（豁免
-        // Min 367）转为等量恢复并 return（跳过辟邪与后续全部钩子）。
-        // 本管线只处理 Negative 状态，category 检查由漏斗位置保证。
         if amount > 0 && status != 367 && self.actor(actor_side).fate.xian_guo_bao_zong > 0 {
             self.actor_mut(actor_side).fate.xian_guo_bao_zong -= 1;
             self.actor_mut(actor_side).status.recovery += amount;
@@ -417,6 +399,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_dream_mirage_negative_status_gain_hooks(actor_side, status, actual);
                 self.apply_ronghui_negative_status_mirror(actor_side, status, actual);
                 self.apply_yin_fu_jue_zhen_reflect(actor_side, status, actual);
+                self.apply_xian_mo_31045_negative_gain(actor_side, status, actual);
                 return NegativeStatusMutationReceipt {
                     status,
                     requested,
@@ -427,11 +410,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             367 => {
                 // 原版 ModifyBuffValue 对 Negative 类 delta 的钩子顺序
-                // （BattleCharacter.cs:8634-8729）：talent 177 回血 →
+                // talent 177 回血 →
                 // YinFuJueZhen 反伤（豁免 Min）→ 415 疯魔架势
                 // ModifyTiPo(abs(delta)) → Min 分支 ModifyHp(abs(delta)*3)。
                 // 415 先涨体魄/生命上限，Min 回血按更高上限截断
-                // （oracle 锚点：pa_713c1d34 cp2 p1.hp 80：
+                // （oracle 锚点：pa_713c1d34 cp2 p1.hp 80。
                 // maxHp 77→80 后回 9 截断到 80；引擎原 77 = 先回 9 被 77
                 // 截断再涨上限）。整段自带尾钩并 return，避免共享尾部
                 // 重复触发 415。
@@ -456,10 +439,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             _ => 0,
         };
-        // BattleCharacter.ModifyBuffValue (build-24610558, lines 8822-8825):
-        // 辟邪之类 paths can grant anima to the opposing character when this
-        // side gains 虚弱.  FateStrategy 405 is the observed HF witness used
-        // by 阴符绝阵 (card 429); apply it after the weakness actually lands.
         if status == 101
             && actual > 0
             && (self
@@ -470,7 +449,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             self.gain_anima(opponent_side(actor_side), 1);
         }
-        // BattleCharacter.ModifyBuffValue:9082 仙魔 7080 (内伤 100 / 虚弱 101 / 破绽 102).
         if matches!(status, 100..=102)
             && actual > 0
             && self
@@ -486,6 +464,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_feng_mo_stance_physique(actor_side, actual);
         self.apply_ronghui_negative_status_mirror(actor_side, status, actual);
         self.apply_yin_fu_jue_zhen_reflect(actor_side, status, actual);
+        self.apply_xian_mo_31045_negative_gain(actor_side, status, actual);
         NegativeStatusMutationReceipt {
             status,
             requested,
@@ -495,18 +474,20 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// 阴符绝阵（卡 429）持续反伤：BattleCharacter.cs:8644-8648 —
-    /// ModifyBuffValue 对 Negative 类 buff 的 delta > 0 时（豁免
-    /// BuffType.Min「冥」367），造成
-    /// delta × YinFuJueZhen 层数的 ReflectDamage（skipWoundCheck）。原版虽
-    /// 在 `defaultOpponentTarget` 接收调用，但显式 `dst` 是 `this`，所以
-    /// 受击方仍是刚获得负面状态、同时持有阴符的一方。
-    /// delta 取实际生效值（扣除 206 架势减免 / 辟邪后），与同处
-    /// apply_negative_status_gain_hooks 的 talent 177 语义一致；
-    /// 位置在原版 talent 177 回血（8715-8718）之后、加防 hook 之前。
-    /// 注：引擎侧旧 build 无困龙绝阵（KunLongJueZhen）实现——
-    /// 24589371 起 BuffConfig 759 已更名 YinFuJueZhen，本实现只按
-    /// 新 build 语义落地。
+    fn apply_xian_mo_31045_negative_gain(&mut self, actor_side: PlayerSide, status: i64, actual: i64) {
+        // XianMo 31045 (BattleCharacter.cs:9261): post-reduction delta x 1 to
+        // the opponent while ZiShenHuiHe (own turn) is up.
+        if actual > 0
+            && status != 367
+            && super::support::is_negative_state_buff_id(status)
+            && self.is_xian_mo_effective(actor_side, 31045, 8)
+            && self.is_own_turn(actor_side)
+            && self.actor(actor_side).turn.own_turn_count > 0
+        {
+            self.apply_damage(actor_side, actual, false, false, false);
+        }
+    }
+
     fn apply_yin_fu_jue_zhen_reflect(&mut self, actor_side: PlayerSide, status: i64, actual: i64) {
         if actual <= 0 || status == 367 {
             return;
@@ -517,20 +498,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         let damage = actual * stacks;
         if damage > 0 {
-            // BattleCharacter.cs:8646-8647 calls
-            // `defaultOpponentTarget.ApplyDamage(this, ...)`: the opponent
-            // object applies damage to `this`, i.e. the character that just
-            // gained the negative status and holds YinFuJueZhen.  Do not use
-            // the ordinary source->opponent helper here; that would assign
-            // the reflect to the wrong side.
             self.apply_reflect_damage(opponent_side(actor_side), damage);
         }
     }
 
-    /// 疯魔架势（卡 415）被动：BattleCharacter.cs:8711-8713 —
-    /// ModifyBuffValue 对 Negative 类 buff 的 delta != 0 时，若牌组含 415，
-    /// 则 ModifyTiPo(abs(delta))。覆盖获得与失去两个方向；amount 取实际
-    /// 生效值（扣除 206 架势减免 / 辟邪后），与 8711 处 delta 语义一致。
     pub(super) fn apply_feng_mo_stance_physique(&mut self, actor_side: PlayerSide, amount: i64) {
         if amount <= 0 || !has_base_card_in_deck(self.actor(actor_side), 415) {
             return;
@@ -601,8 +572,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// 凶象/血光之灾 marker（buff 379，Neutral）专用入口：只做计数写入，
-    /// 不走 Negative 类的共享钩子（talent 177/415、阴符绝阵等）。
     pub(super) fn modify_blood_calamity(
         &mut self,
         actor_side: PlayerSide,
@@ -704,8 +673,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if amount <= 0 {
             return 0;
         }
-        // 206 架势减免已在 add_actor_negative_status 中按原版顺序先于
-        // 辟邪完成；这里只负责实际写入与共享增益钩子。
         let actual = amount;
         if actual > 0 {
             self.actor_mut(actor_side).status.external_injury += actual;
@@ -738,7 +705,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .primordial_infinity_formation
             > 0
             && self.actor(actor_side).turn.extra_actions <= 0
-            // ModifyBuffValue:9100 的门槛是 ZaiCiXingDong < battleTempData.actionAgainPerRound（逍遥游 435 等会把它加到 2+）。
             && self.actor(actor_side).turn.action_again_count
                 < self.dream_mirage_action_again_limit(actor_side)
         {
@@ -747,8 +713,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .primordial_infinity_formation -= 1;
             self.modify_extra_actions(actor_side, 1);
         }
-        // 原版 ModifyBuffValue 激活五行时序（BattleCharacter.cs:8835+）：
-        // talent 138 的 ModifyHp/ModifyMaxHp 在镇印 ApplyDamage 之前。
         self.apply_talent_138_element_activation(actor_side);
         if self.actor(actor_side).elements.seal_suppressing_mindset > 0 {
             self.trigger_seal_suppressing_mindset(actor_side);
@@ -757,27 +721,31 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             self.modify_actor_max_hp(actor_side, 2);
         }
-        // 花沁蕊 fate 411（BattleCharacter.cs:8987-8997，ModifyBuffValue 内
+        // 花沁蕊 fate 411（BattleCharacter-8997，ModifyBuffValue 内
         // 的五行钩子）：激活水灵时同步激活土灵；激活土灵时 ModifyDef
-        // (FateStrategyConfig(411).otherParams[0]，24666769=2、24705509=4、
-        // 24811621=8)。原版位置在 talent 138/202 之后、ModifyBuffValue 尾部，
+        // (FateStrategyConfig(411).otherParams[0]，24666769=2、24705509=4。
+        // 24811621=8)。原版位置在 talent 138/202 之后、ModifyBuffValue 尾部。
         // 重入的土激活走完整语义路径（talent 79/112 等钩子照常触发）。
         // 24705509 数值迁移证据：客户端首方 oracle pa_136b9a48
-        // cp0（p2.defense original=4 rust=2）、pa_5d1090cc cp3；
-        // 旧值锚点 mirror-32299000 pa_2ede11b6 cp0（24666769，
+        // cp0（p2.defense original=4 rust=2）、pa_5d1090cc cp3。
+        // 旧值锚点 mirror-32299000 pa_2ede11b6 cp0（24666769。
         // p2 def=1 = (0+2) 经 turn1 防御减半）。
         self.apply_fate_strategy_411_element_hook(actor_side, element);
+        if self.is_xian_mo_effective(actor_side, 31026, 13)
+            && self.actor(actor_side).fate.xian_mo_31026_triggered == 0
+        {
+            self.actor_mut(actor_side).fate.xian_mo_31026_triggered = 1;
+            self.modify_actor_hp(actor_side, -5, false, false);
+            self.modify_extra_actions(actor_side, 1);
+        }
         self.apply_synthetic_ding_feng_bo_activation_damage(actor_side);
     }
 
-    /// BattleCharacter.cs:8987-8997 fate 411 hook（见 activate_element 注释）。
     fn apply_fate_strategy_411_element_hook(
         &mut self,
         actor_side: PlayerSide,
         element: super::Element,
     ) {
-        // ModifyBuffValue 激活钩子里 FS411 之后紧跟仙魔 7084，同一 switch（水灵激活 → 再激活土灵；
-        // 土灵激活 → +otherParams[0]=8 防御），两者互相独立。
         let hooks = [
             self.actor(actor_side)
                 .identity
@@ -794,12 +762,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             match element {
                 super::Element::Water => {
-                    // 重入走完整语义路径，原版 ModifyBuffValue(JiHuoTuLing, 1)
-                    // 同样跑全部激活钩子（包括本函数的土分支 → ModifyDef(otherParams[0])）。
                     self.activate_element(actor_side, super::Element::Earth);
                 }
                 super::Element::Earth => {
-                    // 土灵激活时 ModifyDef(otherParams[0])；FS411 24811621 起 [8]，仙魔 7084 [8]。
                     self.gain_defense(actor_side, 8);
                 }
                 _ => {}
@@ -869,9 +834,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             super::Element::Earth => self.actor_mut(actor_side).elements.activated_earth = after,
         }
         self.record_counter_transition(actor_side, "五行", key, label, before, after);
-        // ModifyBuffValue(JiHuo*) owns this reward, so direct activation
-        // buffs and ActiveWuXing both enter it. Fate 310 and strategy 7048
-        // share the original per-turn trigger marker and do not double pay.
         if after > 1
             && self
                 .actor(actor_side)
@@ -896,9 +858,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// Direct `ModifyBuffValue(JiHuo*)` writes still make the element active
-    /// for later `CheckWuXing`/card predicates, but do not run the semantic
-    /// `ActiveWuXing` callbacks (for example Talent 138's HP loss).
     pub(super) fn add_direct_element_activation(
         &mut self,
         actor_side: PlayerSide,
@@ -906,14 +865,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) {
         // 原版 ActiveWuXingInName / 各卡 / 仙魔·天衍开局都只是 ModifyBuffValue(JiHuoXLing, 1)：五行激活的全部钩子
         // （202、79 系奖励、138、112、镇印、200、411/7084 …）都在 ModifyBuffValue 同一段里，与写入方无关
-        // （BattleCharacter.cs:8987–9250；oracle pa_56f0083e：仙魔 7028 直写火灵后 112 五行元灵
+        // （BattleCharacter–9250；oracle pa_56f0083e：仙魔 7028 直写火灵后 112 五行元灵
         // 对对手造成 7）。因此直写与 activate_element 完全等价。
         self.activate_element(actor_side, element);
     }
 
     pub(super) fn apply_talent_138_element_activation(&mut self, actor_side: PlayerSide) {
-        // Talent 138's verified build-24610558 contract is -3 HP and -3 max
-        // HP per JiHuo* buff gain (TalentConfig otherParams[1]=3).
         if self.actor(actor_side).identity.talents.contains(&138) {
             let amount = 3;
             self.modify_target_hp(actor_side, -amount);
@@ -957,8 +914,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_damage(actor_side, amount, false, false, false);
     }
 
-    /// 只含已激活列表与相生推导，是 `check_wu_xing` 的组成部分；卡牌效果的五行判定一律用
-    /// `check_wu_xing`（原版 CardActionBase.CheckWuXing，含龙马精神与牌组梦•五行刺覆盖）。
     pub(super) fn is_element_activated(
         &self,
         actor_side: PlayerSide,
@@ -970,6 +925,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             || actor.elements.last_element.is_some_and(|last| {
                 is_element_generated_by(last, required, actor.identity.talents.contains(&137))
             })
+    }
+
+    pub(super) fn check_xing_wei(&self, actor_side: PlayerSide, slot: usize) -> bool {
+        let actor = self.actor(actor_side);
+        let grid = self.active_grid_number().unwrap_or(slot as i64);
+        (grid >= 0 && actor.astrology.star_slots.contains(&(grid as usize)))
+            || actor.elements.long_ma_spirit > 0
     }
 
     pub(super) fn check_wu_xing(&self, actor_side: PlayerSide, required: super::Element) -> bool {
@@ -989,8 +951,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .any(|card| matches!(card.id, 7_030_077 | 7_040_077))
     }
 
-    /// BattleCharacter.GetWuXingActiveNumber: sum of activated-element buff stacks.
-    /// Counts stacks, not `activated_elements.len()`.
     pub(super) fn wu_xing_active_number(&self, actor_side: PlayerSide) -> i64 {
         let elements = &self.actor(actor_side).elements;
         elements.activated_metal
@@ -1006,13 +966,21 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         current_slot: usize,
         count: i64,
     ) {
-        let mut slot = current_slot;
+        let start = self
+            .active_grid_number()
+            .unwrap_or(current_slot as i64);
+        let active_count = self.actor(actor_side).deck.active_slot_count.max(1) as i64;
+        let reverse = self.actor(actor_side).fate.reverse_card_direction > 0;
+        let mut grid = start;
         for _ in 0..count.max(0) {
-            let Some(next_slot) = active_neighbor_slot_index(self.actor(actor_side), slot, 1)
-            else {
-                break;
-            };
-            slot = next_slot;
+            grid = if reverse { grid - 1 } else { grid + 1 };
+            if grid < 0 {
+                grid += active_count;
+            }
+            if grid >= active_count {
+                grid %= active_count;
+            }
+            let slot = grid as usize;
             if self.actor(actor_side).astrology.star_slots.contains(&slot) {
                 self.gain_anima(actor_side, 1);
             } else {
@@ -1032,9 +1000,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             {
                 self.add_actor_negative_status(opponent_side(actor_side), 101, 1);
             }
-            // CardActionBase.CheckHouZhao scans all four 后发制人 talent
-            // ranks independently. Keep every ModifyDef/ModifyMaxHp/ModifyHp
-            // transaction separate so HP-change hooks fire once per rank.
             let rear_move_talent_amounts = [(71, 2), (10_071, 3), (20_071, 4), (30_071, 5)]
                 .into_iter()
                 .filter_map(|(talent, amount)| {
@@ -1061,6 +1026,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if !succeeded && self.actor(actor_side).identity.talents.contains(&108) {
             succeeded = self.consume_percent_roll(actor_side) < 1;
+        }
+        if !succeeded
+            && !was_slot_used
+            && self.is_xian_mo_effective(actor_side, 31019, 6)
+            && self.actor(actor_side).astrology.star_power >= 1
+        {
+            self.modify_star_power(actor_side, -1);
+            succeeded = true;
         }
         self.actor_mut(actor_side).fate.rear_move_succeeded |= succeeded;
         succeeded
@@ -1091,7 +1064,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_damage_to_inner(intent);
     }
 
-    #[allow(clippy::too_many_arguments)] // hot-path damage API; grouping would hide the call contract
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn apply_attack_damage(
         &mut self,
         actor_side: PlayerSide,
@@ -1127,10 +1100,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_damage_to_inner(intent);
     }
 
-    /// `DamageInfo.Create(this, DamageType.ReflectDamage, n, skipWoundCheck: true)`：
-    /// 与 Damage 共用非攻击伤害管线（铁骨/拆招/防御/护体，ApplyDamage:11005-11046），
-    /// 唯一差别是 OnHit:11627 只对非反伤求值 `hp > 0 || CanRevive() || CheckSiZhan()`，
-    /// 反伤致死不当场把死战之志转为死战不倒，留给 DeathCheck。
     pub(super) fn apply_reflect_damage(&mut self, actor_side: PlayerSide, amount: i64) {
         self.apply_reflect_damage_to(actor_side, opponent_side(actor_side), amount);
     }
@@ -1163,10 +1132,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 remaining = (remaining - 5).max(1);
             }
             if remaining > 0 {
-                // BattleCharacter.ApplyDamage (26965567): add the percentage
-                // reductions for Damage/ReflectDamage, then truncate and clamp once.
                 let mut reduction = 0;
-                if target.fate.dismantle_move > 0 && target.beng.quan_stance > 0 {
+                if (target.fate.dismantle_move > 0 && target.beng.quan_stance > 0)
+                    || target.fate.xian_mo_30025_chai_zhao > 0
+                {
                     reduction += 50;
                 }
                 if self.actor(intent.actor_side).turn.own_turn_count == 3
@@ -1206,9 +1175,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             defense_absorbed = absorbed;
             remaining -= absorbed;
         }
-        // BattleCharacter.ApplyDamage:11202-11209. ZhuChenBu is the attacker's
-        // next-Attack converter: consume on any attack hit (even when defense absorbs
-        // the whole hit). Defense gain is evaluated post-hit from actual HP damage dealt (num / 3).
         let consume_zhu_chen_bu =
             intent.apply_wound_bonus && self.actor(intent.actor_side).elements.zhu_chen_bu > 0;
         if consume_zhu_chen_bu {
@@ -1260,6 +1226,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         let hp_receipt =
             self.mutate_actor_hp(intent.target, -remaining, false, intent.ignore_guard);
+        if intent.apply_wound_bonus
+            && remaining > 0
+            && hp_receipt.prevention != Some(super::HpMutationPrevention::Guard)
+        {
+            let percent = self.actor(intent.actor_side).elements.xian_mo_ji_qu_xue;
+            if percent > 0 {
+                let converted = remaining * percent / 100;
+                if converted > 0 {
+                    self.modify_actor_max_hp(intent.actor_side, converted);
+                    self.modify_actor_hp(intent.actor_side, converted, false, false);
+                }
+            }
+        }
         if consume_zhu_chen_bu && hp_receipt.prevention != Some(super::HpMutationPrevention::Guard)
         {
             let actual_wound = (-hp_receipt.applied).max(0);
@@ -1267,25 +1246,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.gain_defense(intent.actor_side, actual_wound / 3);
             }
         }
-        // BattleCharacter.OnHit:11627-11635：非反伤、伤害 > 0 且未被护体挡下时求值
-        // `hp > 0 || CanRevive() || CheckSiZhan()`——致命一击（Attack 与 Damage）当下即把死战之志转为死战不倒，
-        // 不等 DeathCheck；ReflectDamage 不求值。
-        if !intent.reflect
-            && remaining > 0
-            && hp_receipt.prevention != Some(super::HpMutationPrevention::Guard)
-            && self.actor(intent.target).core.hp <= 0
-            && !self.can_revive(intent.target)
-        {
-            self.check_last_stand(intent.target);
-        }
         if OBSERVE
             && hp_receipt.prevention == Some(super::HpMutationPrevention::Guard)
             && defense_absorbed > 0
         {
-            // Defense is still spent before guard in the original pipeline, but it
-            // has no marginal HP value on this hit: without that defense, the same
-            // guard layer would cancel the entire remaining loss. Keep the battle
-            // mutation untouched and only retract the derived prevention telemetry.
             self.actor_mut(intent.target)
                 .prevention
                 .hp_loss_prevented_by_defense -= defense_absorbed;

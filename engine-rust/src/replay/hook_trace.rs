@@ -29,14 +29,6 @@ pub struct ReplayHookTrace {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayHookTraceStep {
-    /// Index of the event this hook ran under.
-    ///
-    /// The parity stream a consumer renders drops the TurnEnd boundary of a turn
-    /// that never completed, which only ever happens on the final (lethal) turn,
-    /// so the two streams agree on every index a hook step references — except the
-    /// `BattleEnd` step, which can sit one past the parity stream. Consumers must
-    /// therefore ignore out-of-range indices instead of shifting them.
-    /// `hook_trace_event_indices_join_onto_the_parity_stream` pins this.
     pub event_index: usize,
     pub category: ReplayHookCategory,
     pub turn: i64,
@@ -46,11 +38,11 @@ pub struct ReplayHookTraceStep {
     pub card_name: Option<String>,
     pub p1_changes: Vec<ReplayHookTraceChange>,
     pub p2_changes: Vec<ReplayHookTraceChange>,
-    /// Per-hit attack segments for this step's turn, only populated for
-    /// MainEffect steps of multi-hit attack cards. Empty for all other steps.
-    /// The original client shows each hit as a separate floating damage number
-    /// (百杀 4 段 8 攻 → 4 个 -8); without this the hook trace would only show
-    /// the net hp/def diff folded across all hits.
+    // / Per-hit attack segments for this step's turn, only populated for
+    // / MainEffect steps of multi-hit attack cards. Empty for all other steps.
+    // / The original client shows each hit as a separate floating damage number
+    // / (百杀 4 段 8 攻 → 4 个 -8); without this the hook trace would only show
+    // / the net hp/def diff folded across all hits.
     pub attack_segments: Vec<ReplayAttackSegment>,
 }
 
@@ -62,29 +54,16 @@ pub struct ReplayHookTraceChange {
     pub label: &'static str,
     pub before: i64,
     pub after: i64,
-    /// Which card's effect produced this change. Receipt-attributed changes
-    /// carry the effective card of the invocation the mutation ran under
-    /// (temporary/nested invocations keep their own identity).
     pub card_id: Option<i64>,
     pub card_name: Option<String>,
 }
 
 pub fn trace_replay_fixture_hooks(fixture: &BattleFixture) -> Result<ReplayHookTrace> {
     let run = run_replay_fixture_with_detailed_events(fixture)?;
-    // The BattleStart step is recorded after the battle-start phase has already
-    // mutated state, so without a baseline it would fold every "战斗开始时加 X"
-    // effect (卜卦加卦象、筋骨健壮加上限、冥心烙印加内伤/恢复 …) into an empty
-    // diff and hide them. Rebuild the pre-opening state and snapshot its
-    // detail entries as the baseline the BattleStart step diffs against — this
-    // matches the original game's battle-replay view, which shows the opening
-    // state changes as part of the battle-start frame rather than as already-set
-    // state with no visible cause.
     let pre_opening = ReplayState::<true>::from_fixture_pre_opening(fixture, true).ok();
     let pre_opening_p1 = pre_opening.as_ref().map(|state| state.p1.detail_entries());
     let pre_opening_p2 = pre_opening.as_ref().map(|state| state.p2.detail_entries());
     let mut previous: Option<&ReplayDetailedStep> = None;
-    // After-card-hook receipts recorded inside a MainEffect window are deferred
-    // here and claimed by the matching AfterCard step.
     let mut deferred: Vec<ReplayMutationReceipt> = Vec::new();
     let mut steps = Vec::with_capacity(run.steps.len());
     for step in &run.steps {
@@ -98,11 +77,6 @@ pub fn trace_replay_fixture_hooks(fixture: &BattleFixture) -> Result<ReplayHookT
         };
         let window_start = previous.map_or(0, |earlier| earlier.mutation_receipt_offset);
         let window = &run.mutation_receipts[window_start..step.mutation_receipt_offset];
-        // Per-hit attack segments only belong on MainEffect steps: they sample
-        // inside the card effect's attack loop, which runs before this step is
-        // recorded. Group by event_index so segments attach to the exact card
-        // that fired them, not to other cards on the same turn (再动 can put
-        // multiple cards on one turn).
         let attack_segments = if step.category == ReplayHookCategory::MainEffect {
             run.attack_segments
                 .iter()
@@ -167,9 +141,6 @@ fn is_card_step(category: ReplayHookCategory) -> bool {
     )
 }
 
-/// Fold a receipt slice for one key into the net (before, after) pair the
-/// trace publishes, mirroring what a sample diff over the same mutations would
-/// produce.
 fn fold_receipts(receipts: &[&ReplayMutationReceipt]) -> Result<Option<(i64, i64)>> {
     let Some(first) = receipts.first() else {
         return Ok(None);
@@ -189,10 +160,6 @@ fn fold_receipts(receipts: &[&ReplayMutationReceipt]) -> Result<Option<(i64, i64
     Ok(Some((first.before, last.after)))
 }
 
-/// Builds one step's change list exclusively from semantic mutation receipts.
-/// Samples are an audit boundary, never an attribution source. After-card
-/// receipts recorded before the MainEffect sample are deferred to the
-/// matching AfterCard step.
 fn attributed_changes(
     step: &ReplayDetailedStep,
     earlier: Option<&[ReplayDetailEntry]>,
@@ -201,7 +168,6 @@ fn attributed_changes(
     deferred: &mut Vec<ReplayMutationReceipt>,
     side: PlayerSide,
 ) -> Result<Vec<ReplayHookTraceChange>> {
-    // Claim deferred after-card receipts whose event joins onto this step.
     let mut claimed = Vec::new();
     let mut unclaimed = Vec::new();
     for receipt in deferred.drain(..) {
@@ -221,12 +187,6 @@ fn attributed_changes(
         .filter(|receipt| receipt.actor == side)
         .collect();
     let mut changes = Vec::new();
-    // Deferred after-card receipts claimed by this step were recorded across
-    // distinct invocations of the transaction; each keeps its own change, in
-    // receipt order. Folding them would merge separate attacks into one
-    // (before, after) pair that contradicts the neighboring samples, and
-    // would keep only the last receipt's card identity. Emitted before the
-    // window pass: they predate this step's sample.
     for receipt in &claimed {
         if receipt.before != receipt.after {
             changes.push(ReplayHookTraceChange {
@@ -240,8 +200,6 @@ fn attributed_changes(
             });
         }
     }
-    // Keys in display order: later entries first, then earlier-only entries
-    // (fields that dropped back to zero stay visible).
     let mut keys: Vec<&str> = later.iter().map(|entry| entry.key).collect();
     for entry in earlier.into_iter().flatten() {
         if !keys.contains(&entry.key) {
@@ -288,14 +246,8 @@ fn attributed_changes(
             {
                 attributed.push(receipt);
             } else if receipt.category == ReplayHookCategory::AfterCard {
-                // Recorded inside this window but belongs to the card's
-                // AfterCard step, which is recorded later.
                 deferred.push(receipt.clone());
             } else if receipt.category == ReplayHookCategory::SelectCost {
-                // SelectCost is the attribution bucket for mutations that run
-                // outside any invocation or phase block (cost payment, card
-                // transforms). They belong to the step whose window contains
-                // them; folding is intentional, not a silent fallback.
                 attributed.push(receipt);
             } else {
                 return Err(crate::EngineError::Battle(super::BattleError::Invariant {
@@ -395,8 +347,6 @@ mod tests {
 
     #[test]
     fn extra_action_source_is_receipted_in_the_action_again_step() {
-        // 云剑•狂炎 (401) wounds, grants ExActionAgain, then consumes it
-        // when the completed card resolves its single action-again transaction.
         let fixture = invocation_fixture(&[401], &[0], Vec::new());
         let trace = trace_replay_fixture_hooks(&fixture).expect("hook trace");
         let main = trace
@@ -457,12 +407,6 @@ mod tests {
 
     #[test]
     fn gourd_source_and_entangle_block_are_receipted_in_action_again() {
-        // 天髓葫芦 (132) grants two gourd uses. 土灵印 (7_000_011)
-        // activates Earth before action-again resolution, making
-        // the gourd eligible. 困缚 then blocks the continuation, but both
-        // the gourd charge and the negative-status layer are still consumed in
-        // the explicit ActionAgain attribution scope.
-        // P2's 梦•缚仙古藤 (343) supplies the one 困缚 layer on turn 2.
         let mut fixture = invocation_fixture(&[132, 7_000_011], &[343], Vec::new());
         fixture.max_actor_turns = Some(3);
         let trace = trace_replay_fixture_hooks(&fixture).expect("hook trace");
@@ -488,9 +432,6 @@ mod tests {
         assert_eq!((entangle.before, entangle.after), (1, 0));
     }
 
-    /// Minimal two-player fixture for the temporary/nested invocation
-    /// contract tests. `initial_anima` is high so cost payment never blocks
-    /// the copied/replayed cards.
     fn invocation_fixture(p1_ids: &[i64], p2_ids: &[i64], decisions: Vec<i64>) -> BattleFixture {
         use crate::replay::original_config;
         let cards = |ids: &[i64]| -> Vec<CardDefinition> {
@@ -518,6 +459,7 @@ mod tests {
             fate_strategy_temp_datas: Default::default(),
             xian_mo_strategies: Vec::new(),
             xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
             active_slot_count: DECK_SIZE,
             initial_defense: 0,
             initial_anima: 10,
@@ -562,9 +504,6 @@ mod tests {
         }
     }
 
-    /// 战斗开始效果必须落在 BattleStart 步骤里，而不是被折叠进空基线。
-    /// 原版战斗播放界面在开局帧显示“战斗开始时加 X”的状态变化，hook trace
-    /// 要复现这一点：卜卦仙命（30）加 1 卦象应作为 BattleStart 的 p1 变更出现。
     #[test]
     fn battle_start_effects_report_as_battle_start_changes() {
         let mut fixture = contract_fixture();
@@ -580,7 +519,6 @@ mod tests {
         assert_eq!((hexagram.before, hexagram.after), (0, 1));
     }
 
-    /// 没有战斗开始效果的 fixture 保持原契约：BattleStart 步骤仍是空基线。
     #[test]
     fn battle_start_step_stays_empty_without_opening_effects() {
         let fixture = contract_fixture();
@@ -596,7 +534,6 @@ mod tests {
         let parity = run_replay_fixture_with_parity_events(&fixture).expect("parity replay");
         let plain = evaluate_replay_fixture_fallible(&fixture).expect("summary replay");
 
-        // Observing the battle must not change it.
         assert_eq!(trace.summary, parity.summary);
         assert_eq!(trace.summary, plain.summary);
     }
@@ -610,7 +547,7 @@ mod tests {
         assert_eq!(detailed.summary, parity.summary);
 
         // 原版 OnTurnEnded：formations 先于 梦狂耳，再先于 waterMomentum
-        // （BattleCharacter.cs IL_0b61 → IL_18c6 → IL_1cd0）。
+        // （BattleCharacter.cs → → ）。
         let expected = [
             "ronghui",
             "mirageRonghui",
@@ -645,9 +582,6 @@ mod tests {
             .is_empty());
     }
 
-    /// A step whose `event_index` landed on the wrong event would attribute one
-    /// hook's effect to a different card, so the join has to be checked by event
-    /// kind and turn rather than by a bound check that any index would pass.
     #[test]
     fn hook_trace_event_indices_join_onto_the_parity_stream() {
         let fixture = contract_fixture();
@@ -655,8 +589,6 @@ mod tests {
         let parity = run_replay_fixture_with_parity_events(&fixture).expect("parity replay");
 
         for step in &trace.steps {
-            // The parity stream omits an aborted turn's TurnEnd, which pushes the
-            // BattleEnd step one past its end; nothing else may fall out of range.
             if step.category == ReplayHookCategory::BattleEnd {
                 continue;
             }
@@ -689,13 +621,9 @@ mod tests {
             crate::run_replay_fixture_with_detailed_events(&fixture).expect("detailed replay");
         assert_eq!(trace.steps.len(), detailed.steps.len());
 
-        // The opening baseline has nothing to diff against.
         assert!(trace.steps[0].p1_changes.is_empty());
         assert!(trace.steps[0].p2_changes.is_empty());
 
-        // Reducing to changes has to actually reduce: a trace where every step
-        // republishes the whole state would pass the joins above and still be
-        // unreadable.
         let changed_fields = trace
             .steps
             .iter()
@@ -712,7 +640,6 @@ mod tests {
             "hook trace kept {changed_fields} of {sampled_fields} sampled fields",
         );
 
-        // Each published change must be a real diff against the previous sample.
         for (index, step) in trace.steps.iter().enumerate().skip(1) {
             let earlier = &detailed.steps[index - 1];
             let later = &detailed.steps[index];
@@ -766,10 +693,10 @@ mod tests {
             .map_or(0, |entry| entry.value)
     }
 
-    /// Per-hit attack segments must be sampled inside the `attack_by_config`
-    /// loop and attached to the MainEffect step of the turn that fired them.
-    /// Each segment carries the target's hp/def before and after one hit, so
-    /// the browser can show per-hit damage the way the original client does.
+    // / Per-hit attack segments must be sampled inside the `attack_by_config`
+    // / loop and attached to the MainEffect step of the turn that fired them.
+    // / Each segment carries the target's hp/def before and after one hit, so
+    // / the browser can show per-hit damage the way the original client does.
     #[test]
     fn attack_segments_sample_per_hit_on_main_effect() {
         let fixture = contract_fixture();
@@ -783,8 +710,6 @@ mod tests {
             !main_effect_steps.is_empty(),
             "no MainEffect step in contract fixture",
         );
-        // Every attack segment must be attached to a MainEffect step and carry
-        // a hit_index, target side, and before/after hp+def.
         for step in &trace.steps {
             for segment in &step.attack_segments {
                 assert_eq!(
@@ -808,7 +733,6 @@ mod tests {
                 );
             }
         }
-        // Non-MainEffect steps must have zero attack segments.
         for step in &trace.steps {
             if step.category != ReplayHookCategory::MainEffect {
                 assert!(
@@ -820,12 +744,6 @@ mod tests {
         }
     }
 
-    /// Custom attack loops that do not go through `attack_by_config` must be
-    /// covered by the per-hit sampling that lives in
-    /// `apply_attack_with_options`. 五雷轰顶 (4000046) repeats 5 times with a
-    /// 30% chance per hit (otherParams=[30,8]); with the decision tape forcing
-    /// all five rolls to hit, the MainEffect step must carry 5 segments with
-    /// continuous hit_index 0..5.
     #[test]
     fn attack_segments_cover_custom_attack_loops_like_wulei() {
         use crate::fixture::FixturePlayer;
@@ -836,7 +754,6 @@ mod tests {
             .expect("五雷轰顶 must be in original config");
         let basic = original_config::original_card_definition(0)
             .expect("普通攻击 must be in original config");
-        // 五雷轰顶 anima=-1 表示 1 灵气费用（原版编码），p1 初始给足灵气。
         fixture.players.p1 = FixturePlayer {
             cards: std::iter::once(wulei)
                 .chain(std::iter::repeat_n(basic, 7))
@@ -844,7 +761,6 @@ mod tests {
             initial_anima: 2,
             ..fixture.players.p1
         };
-        // 5 次 30% 判定全部命中（roll 值 0 < 30）。
         fixture.decision_tape = vec![0, 0, 0, 0, 0];
         fixture.max_actor_turns = Some(1);
 
@@ -872,9 +788,6 @@ mod tests {
         }
     }
 
-    /// Shared OnAfterExecuted attacks still belong to the card that opened the
-    /// execution. Closing the observation window immediately after the printed
-    /// body would hide this second segment (and any HP hooks it triggers).
     #[test]
     fn attack_segments_include_after_card_formation_follow_ups() {
         use crate::fixture::FixturePlayer;
@@ -891,7 +804,6 @@ mod tests {
                 .collect(),
             ..fixture.players.p1
         };
-        // p1 establishes the formation on turn 1 and attacks on turn 3.
         fixture.max_actor_turns = Some(3);
 
         let trace = trace_replay_fixture_hooks(&fixture).expect("hook trace");
@@ -909,9 +821,6 @@ mod tests {
         assert_eq!(attack.attack_segments[1].hit_index, 1);
     }
 
-    /// A card that attacks several times through `attack_by_config` (attackCount
-    /// `attackCount > 1`, e.g. 云剑•猫爪 4攻×2, must also number its segments continuously
-    /// from 0, sharing the same choke point as custom loops.
     #[test]
     fn attack_segments_number_continuously_across_attack_count() {
         use crate::fixture::FixturePlayer;
@@ -948,11 +857,6 @@ mod tests {
         }
     }
 
-    /// AfterCard misattribution class: after-card hooks (e.g. 周天剑阵's
-    /// follow-up attack) run in the AfterCardHooks phase, whose mutations the
-    /// MainEffect sample window straddles. The follow-up damage must be
-    /// attributed to the AfterCard step of the card that opened the
-    /// execution, not folded into that card's MainEffect step.
     #[test]
     fn after_card_hook_mutations_join_the_after_card_step() {
         use crate::fixture::FixturePlayer;
@@ -969,7 +873,6 @@ mod tests {
                 .collect(),
             ..fixture.players.p1
         };
-        // p1 establishes the formation on turn 1 and attacks on turn 3.
         fixture.max_actor_turns = Some(3);
 
         let trace = trace_replay_fixture_hooks(&fixture).expect("hook trace");
@@ -995,7 +898,6 @@ mod tests {
         let printed = &main_effect.attack_segments[0];
         let follow_up = &main_effect.attack_segments[1];
 
-        // The printed attack's damage stays on the MainEffect step…
         let main_hp = main_effect
             .p2_changes
             .iter()
@@ -1007,8 +909,6 @@ mod tests {
             "MainEffect step must carry only the printed attack damage",
         );
         assert_eq!(main_hp.card_name.as_deref(), Some("普通攻击"));
-        // …and the follow-up attack, which runs in the after-card hook phase,
-        // must join the AfterCard step instead of being folded into MainEffect.
         let after_hp = after_card
             .p2_changes
             .iter()
@@ -1022,19 +922,9 @@ mod tests {
         assert_eq!(after_hp.card_name.as_deref(), Some("普通攻击"));
     }
 
-    /// Multi-invocation transactions (梅开二度 repeat + a persistent
-    /// after-card follow-up) defer several same-key receipts into one AfterCard
-    /// step; each follow-up must keep its own (before, after) instead of being
-    /// merged into a single change spanning all of them.
     #[test]
     fn after_card_step_emits_one_change_per_deferred_follow_up() {
         use crate::replay::original_config;
-        // 溟空剑阵诀 (1_000_051) grants a persistent follow-up attack value;
-        // 梅开二度 (4_000_041) repeats the next card play, so the 周天剑阵
-        // (8_020_008) transaction on turn 5 runs two invocations (formation
-        // counter 2). Each invocation fires the dark-void follow-up, whose
-        // attack then satisfies 周天剑阵's own heaven-cycle follow-up — four
-        // after-card attacks in one transaction.
         let art_card = original_config::original_card_definition(1_000_051)
             .expect("溟空剑阵诀 must be in original config");
         let art = art_card.other_params.first().copied().unwrap_or(0);
@@ -1068,9 +958,6 @@ mod tests {
             "each after-card follow-up must keep its own change: {:#?}",
             step.p2_changes,
         );
-        // Turn 1's own 溟空剑阵诀 follow-up (500 → 500-art) landed on turn 1's
-        // AfterCard step; the turn-5 chain starts from 500-art and alternates
-        // dark-void (art) and heaven-cycle (heaven_damage) follow-ups.
         assert_eq!(hp_changes[0].before, 500 - art);
         let expected_deltas = [art, heaven_damage, art, heaven_damage];
         for (index, change) in hp_changes.iter().enumerate() {
@@ -1090,18 +977,8 @@ mod tests {
         }
     }
 
-    /// A temporary invocation's after-card follow-up is deferred from the outer
-    /// card's MainEffect window and claimed by the outer card's AfterCard step;
-    /// the claimed change must keep the copied (inner) card's identity instead
-    /// of falling back to the AfterCard step's own card.
     #[test]
     fn deferred_after_card_follow_up_keeps_the_copied_card_identity() {
-        // 灵韵御心琴 (177) copies the opponent's next card as a temporary
-        // invocation. FateStrategy 416 (促局飞袭) fires on temp executions too
-        // (flow_card_effect.rs hook, oracle-anchored): 火灵•赤焰's after-card
-        // phase consumes all 5 layers and attacks once more. That follow-up
-        // runs inside the copied invocation, so it is claimed by 灵韵御心琴's
-        // AfterCard step — and must keep 火灵•赤焰's identity.
         let mut fixture = invocation_fixture(&[177], &[7_000_022], Vec::new());
         fixture.players.p1.fate_strategies = vec![416];
         let trace = trace_replay_fixture_hooks(&fixture).expect("hook trace");
@@ -1120,8 +997,6 @@ mod tests {
             .expect("copied card's after-card follow-up change");
         assert_eq!(follow_up.card_name.as_deref(), Some("火灵•赤焰"));
         assert_eq!(follow_up.before - follow_up.after, 5);
-        // The AfterCard step belongs to 灵韵御心琴; no claimed change may
-        // masquerade as the outer card.
         assert!(step
             .p2_changes
             .iter()
@@ -1129,9 +1004,6 @@ mod tests {
             .all(|change| change.card_name.as_deref() != Some("灵韵御心琴")));
     }
 
-    /// 临时牌 misattribution class: a card copied as a temporary invocation
-    /// (灵韵御心琴 copying the opponent's next card) must keep the temporary
-    /// card's own identity on the mutations it produces, not the origin card's.
     #[test]
     fn temporary_card_mutations_keep_the_temporary_card_identity() {
         let fixture = invocation_fixture(&[177], &[0], Vec::new());
@@ -1150,22 +1022,12 @@ mod tests {
             .find(|change| change.key == "hp")
             .expect("copied attack hp change");
         assert_eq!((hp.before, hp.after), (500, 497));
-        // The copy runs the opponent's 普通攻击 as a temporary invocation; the
-        // damage belongs to the temporary card, not to 灵韵御心琴.
         assert_eq!(hp.card_id, Some(0));
         assert_eq!(hp.card_name.as_deref(), Some("普通攻击"));
     }
 
-    /// 嵌套效果 misattribution class: mutations produced by a three-deep
-    /// invocation chain (灵韵御心琴 → copied 狂剑•降神 → replayed 狂剑•炎舞)
-    /// must each carry the identity of the card whose effect produced them,
-    /// even though all of them run under the outer card's event index.
     #[test]
     fn nested_effect_mutations_keep_the_innermost_card_identity() {
-        // 灵韵御心琴 copies the opponent's next card (20_186 狂剑•降神:
-        // defense + def, then replays one selected 狂剑 — the tape supplies
-        // 20_002 狂剑•炎舞: attack 2 + 外伤). All mutations run inside 灵韵
-        // 御心琴's MainEffect window; each must keep its own card identity.
         let fixture = invocation_fixture(&[177], &[20_186], vec![20_002]);
         let trace = trace_replay_fixture_hooks(&fixture).expect("hook trace");
         let step = trace

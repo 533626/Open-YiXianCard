@@ -189,9 +189,6 @@ fn random_range_hexagram_keeps_seeded_and_replay_priorities_distinct() {
     let mut missing = ReplayState::test_from_fixture(&missing_fixture);
     missing.p1.astrology.hexagram = 1;
     missing.test_apply_card_effect(PlayerSide::P1, &card, 0);
-    // 真实 replay 中卦象只执行 GetNextRandomValue 副作用，不伪造区间上限
-    // （BUILD_24666769-to-24705509_RULE_DELTA.md「2026-08-15 复核与修复收口」第 4 条）；
-    // tape 缺值时落到 random_fallback_tape。
     assert_eq!(missing.p2.core.hp, 26);
     assert_eq!(missing.p1.astrology.hexagram, 0);
     assert_eq!(
@@ -243,12 +240,8 @@ fn set_hexagram_bypasses_modify_loss_hooks() {
     state.p1.astrology.hexagram = 3;
     state.p1.astrology.star_power = 2;
     state.p1.astrology.dream_thunder_hexagram = 1;
-    // 新语义下即使持有 buff 773，SetBuffValue 仍是纯替换：不得触发
-    // 星力消耗、加攻转换或 梦御雷 回合标记。
     state.p1.astrology.zi_mang_xing_bao = 1;
 
-    // SetBuffValue is replacement only: unlike ModifyBuffValue(-3), it must
-    // not overlap Star Power, grant Attack Bonus, or arm 梦御雷's turn marker.
     assert_eq!(state.set_hexagram(PlayerSide::P1, 0), -3);
     assert_eq!(state.p1.astrology.hexagram, 0);
     assert_eq!(state.p1.astrology.star_power, 2);
@@ -280,7 +273,6 @@ fn ronghui_optional_random_uses_shared_hexagram_side_effect_kernel() {
         Some(false),
     );
 
-    // build 24646245 else-if 链：星力分支命中后不再消耗卦象。
     assert_eq!(state.p1.astrology.star_power, 2);
     assert_eq!(state.p1.core.attack_bonus, 1);
     assert_eq!(state.p1.astrology.hexagram, 3);
@@ -308,8 +300,6 @@ fn dream_thunder_repeats_only_first_loss_and_turn_end_reopens_the_gate() {
     assert_eq!(state.p1.astrology.dream_thunder_round_limit, 0);
 
     assert_eq!(state.modify_hexagram(PlayerSide::P1, -1), -1);
-    // The played random card consumed one unrefunded Hexagram before turn end;
-    // clearing the marker then lets this post-turn loss refund back to three.
     assert_eq!(state.p1.astrology.hexagram, 3);
     assert_eq!(state.p1.astrology.dream_thunder_round_limit, 1);
     assert_eq!(state.original_lost_hexagram_ledger(PlayerSide::P1), 4);

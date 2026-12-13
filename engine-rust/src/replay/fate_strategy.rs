@@ -48,7 +48,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             super::support::is_spirit_sword_for_actor(self.actor(actor_side), card);
         let is_sword_energy_granted_card = has_base_card_in_deck(self.actor(actor_side), 1_000_075)
             && is_sword_card(self.actor(actor_side), card);
-        // CardActionBase:4688 的 JianQi 追加伤害条件：天衍 379 与仙魔 7067 都是「云剑」分支。
         let is_fate_379_cloud_sword = (self
             .actor(actor_side)
             .identity
@@ -81,11 +80,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_damage(actor_side, sword_energy, false, false, false);
     }
 
-    /// 万世如意（天衍 387 / 仙魔 7071）+ id 19：OnAfterExecuted 前段
-    /// （CardActionBase.cs:4354-4365）把剩余灵气全部转剑气，不打伤害。
-    /// 必须在梦•相邻被动等 after 钩子之前执行：被动采样的灵气是转后值。
-    /// oracle 锚点：pa_769c7d08 卡#3（1030069 被动采转后 0 得 +1；
-    /// 若采转前 5 则 +6、多 5 伤）。
+    // / 万世如意（天衍 387 / 仙魔 7071）+ id 19：OnAfterExecuted 前段
+    // / 把剩余灵气全部转剑气，不打伤害。
+    // / 必须在梦•相邻被动等 after 钩子之前执行：被动采样的灵气是转后值。
+    // / oracle 锚点：pa_769c7d08 卡#3（1030069 被动采转后 0 得 +1。
+    // / 若采转前 5 则 +6、多 5 伤）。
     pub(super) fn convert_wan_shi_ru_yi_anima_to_sword_energy(
         &mut self,
         actor_side: PlayerSide,
@@ -112,7 +111,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// 弯弓射虎先机回血量（Card_4000097.cs 读 otherParams[0]）。
+    // / 弯弓射虎先机回血量（Card_4000097.cs 读 otherParams[0]）。
     fn bow_shoot_tiger_first_move_gain(&self, card: &CardDefinition) -> i64 {
         other_param(card, 0).max(0)
     }
@@ -290,7 +289,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             4_000_093 => {
                 attacked |= self.attack_by_config(actor_side, card, 0, slot);
                 self.modify_star_power(actor_side, other_param(card, 0).max(0));
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     let gain = other_param(card, 1).max(0)
                         + self.actor(actor_side).astrology.star_power * other_param(card, 2).max(0);
                     if gain > 0 {
@@ -375,8 +374,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.add_actor_negative_status(actor_side, 102, other_param(card, 1).max(0));
                 if card_rarity(card) >= 2 || self.actor(actor_side).status.drunken_fist_stance == 0
                 {
-                    // 原版通过累加写入醉拳架势层数，证据：Card_10000090.cs:145-148。
-                    // 失去破绽时再由 BattleCharacter.cs:8684-8691 按当前层数计算一次加攻。
+                    // 原版通过累加写入醉拳架势层数，证据：Card_10000090-148。
+                    // 失去破绽时再由 BattleCharacter-8691 按当前层数计算一次加攻。
                     self.actor_mut(actor_side).status.drunken_fist_stance +=
                         other_param(card, 2).max(0);
                 }

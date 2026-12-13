@@ -24,7 +24,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     return Some(false);
                 }
                 self.actor_mut(actor_side).ronghui.fu_xi_copy_guard += 1;
-                // Card_177：dst.ShiftCard() 把对方队首的 skip 牌依次转到队尾（最多 8 次，满 8 次则当前牌重置为普攻），
+                // Card_177：dst.ShiftCard 把对方队首的 skip 牌依次转到队尾（最多 8 次，满 8 次则当前牌重置为普攻）。
                 // UnshiftCard 放回后 GetCurrentCardInDeck 才是复制对象；旋转对对方队列持续生效。
                 {
                     let deck = &mut self.actor_mut(target_side).deck;
@@ -65,6 +65,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             had_used_source: TemporaryHadUsedSource::PhysicalAtEntry,
                             deck_identity_mode: TemporaryDeckIdentityMode::ReplaceWithEffective,
                             inherit_parent_beng_quan: true,
+                            grid_number: slot as i64,
                         },
                     );
                     self.modify_star_chess_break(target_side, 1);
@@ -109,12 +110,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             physical_slot: slot,
                             invocation_slot: grid,
                             had_used_source: TemporaryHadUsedSource::Explicit(had_used),
-                            // 东皇钟 changes the outer CardItem's CardConfig and
-                            // gridNumber, but writes its own id back before the
-                            // nested ExecuteEffect. Deck-wide censuses therefore
-                            // continue to see the physical 东皇钟 identity.
                             deck_identity_mode: TemporaryDeckIdentityMode::PreservePhysical,
                             inherit_parent_beng_quan: true,
+                            grid_number: grid as i64,
                         },
                     );
                 }
@@ -149,6 +147,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                                 had_used_source: TemporaryHadUsedSource::PhysicalAtEntry,
                                 deck_identity_mode: TemporaryDeckIdentityMode::ReplaceWithEffective,
                                 inherit_parent_beng_quan: true,
+                                grid_number: slot as i64,
                             },
                         );
                     }
@@ -190,7 +189,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.add_actor_negative_status(target_side, 100, param0(card));
                 self.modify_actor_hp(actor_side, param1(card), false, false);
                 let hexagram = self.actor(actor_side).astrology.hexagram.max(0);
-                // Card_191.cs:84-87 consumes all Hexagram via
+                // Card_191-87 consumes all Hexagram via
                 // ModifyBuffValue before applying the captured amount.
                 self.modify_hexagram(actor_side, -hexagram);
                 self.add_actor_negative_status(target_side, 100, hexagram);
@@ -244,7 +243,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             196 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     let count = self.actor(actor_side).deck.active_slot_count.max(1);
                     let step: i64 = if self.actor(actor_side).fate.reverse_card_direction > 0 {
                         -1
@@ -327,7 +326,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             389 => {
                 self.apply_configured_anima(actor_side, card);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     self.add_actor_negative_status(target_side, 101, param0(card));
                     self.add_actor_negative_status(target_side, 102, param1(card));
                 }
@@ -351,7 +350,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let selected_id = self.actor(actor_side).ronghui.five_elements_bottle_card_id;
                 // Card_390.cs 读 talentDatas[199].commonParams[0]；玉瓶首格为空
                 // （cardId=0）时原版仍对 cardId 0 执行 ExecuteEffect ——
-                // cardId 0 即普通攻击（3攻），攻击照样结算。oracle 锚点：
+                // cardId 0 即普通攻击（3攻），攻击照样结算。oracle 锚点。
                 // mirror-32299000 pa_78ab0a36 cp6 p1.hp 67 vs 70
                 // （忘忧梦复制的空玉瓶打出 3 攻）。因此空玉瓶不再跳过，而是
                 // 以普通攻击定义执行临时卡。
@@ -365,6 +364,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             had_used_source: TemporaryHadUsedSource::PhysicalAtEntry,
                             deck_identity_mode: TemporaryDeckIdentityMode::ReplaceWithEffective,
                             inherit_parent_beng_quan: true,
+                            grid_number: slot as i64,
                         },
                     );
                 } else if let Some(basic) = super::original_config::original_card_definition(0) {
@@ -377,6 +377,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             had_used_source: TemporaryHadUsedSource::PhysicalAtEntry,
                             deck_identity_mode: TemporaryDeckIdentityMode::ReplaceWithEffective,
                             inherit_parent_beng_quan: true,
+                            grid_number: slot as i64,
                         },
                     );
                 }
@@ -390,7 +391,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // Card_402：灵气 → 云海 +otherParams[0] → 奇数格（gridNumber+1 为奇）FuYunLianHuanBu +1，偶数格身法 +otherParams[1]。
                 self.apply_configured_anima(actor_side, card);
                 self.actor_mut(actor_side).sword.cloud_sea += param0(card);
-                if (slot + 1) % 2 == 1 {
+                if self.active_grid_number().map_or((slot + 1) % 2 == 1, |g| (g + 1).rem_euclid(2) == 1) {
                     self.actor_mut(actor_side).ronghui.fu_yun_lian_huan_bu += 1;
                 } else {
                     self.gain_agility(actor_side, param1(card));
@@ -526,9 +527,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         attacked = true;
                     }
                 }
-                if self.actor(actor_side).astrology.star_slots.contains(&slot)
-                    || self.actor(actor_side).elements.long_ma_spirit > 0
-                {
+                if self.check_xing_wei(actor_side, slot) {
                     self.add_actor_negative_status(target_side, 104, param0(card));
                 }
                 Some(attacked)
@@ -578,8 +577,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) {
         if self.actor(actor_side).ronghui.alchemy_pot > 0 {
             self.actor_mut(actor_side).ronghui.alchemy_pot -= 1;
-            // CardActionBase reads the config field, never an id-derived
-            // upgrade rank. A missing rarity is CardConfig's default zero.
             if drawn.card.rarity.unwrap_or(0) >= 1 && drawn.card.id != 19 {
                 if let Some(lowered) = original_card_definition(drawn.card.id - 10_000) {
                     self.replace_ronghui_drawn_card(actor_side, drawn, lowered);
@@ -673,9 +670,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some("buff:cloudSwordHeavenCycle"),
             );
         }
-        // CardActionBase.OnAfterExecuted IL_0479 → IL_057a → IL_067b:
-        // 云剑周天 and 云剑•猫影 (403, buff 757) attack before 周天剑阵
-        // tests the per-card attack counter, even if the card body did not attack.
         let mao_ying = self.actor(actor_side).sword.yun_jian_mao_ying.max(0);
         if mao_ying > 0 && super::support::is_cloud_sword(self.actor(actor_side), card) {
             self.apply_attack_with_options(
@@ -695,8 +689,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         slot: usize,
     ) {
-        // CardActionBase.OnAfterExecuted IL_0f82：灵玄不息（LingXuanBuXi）在云剑猫影与五行共鸣 132 追加攻击之后，
-        // 追加 buff 层数 + 自身负面状态层数/2 点攻击。
         let ling_xuan = self.actor(actor_side).ronghui.ling_xuan_bu_xi.max(0);
         if ling_xuan > 0 {
             let amount = ling_xuan + self.negative_status_stack_count(actor_side) / 2;
@@ -712,9 +704,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.OnBeforeExecuted IL_14cc（:3589，无 isTempCard 守卫）天髓逆克诀：
-    /// 五行牌与上一张五行牌存在克制（IsCunZaiWuXingKeZhi）时 ExActionAgain+1。
-    /// 临时执行同样触发（五行阵旗临时执行土灵阵，oracle pa_92ebc763）。
+    // / CardActionBase.OnBeforeExecuted （:3589，无 isTempCard 守卫）天髓逆克诀。
+    // / 五行牌与上一张五行牌存在克制（IsCunZaiWuXingKeZhi）时 ExActionAgain+1。
+    // / 临时执行同样触发（五行阵旗临时执行土灵阵，oracle pa_92ebc763）。
     pub(super) fn apply_tian_sui_ni_ke_jue_before_card(
         &mut self,
         actor_side: PlayerSide,
@@ -961,7 +953,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return self.decision_tape.remove(0);
         }
         let Some(seed) = self.synthetic_seed_for(side) else {
-            return -1; // Original GetNextParam on an exhausted replay queue.
+            return -1;
         };
         if used_hexagram {
             return 0;
@@ -1020,6 +1012,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 selected,
                 &actor.identity.talents,
                 actor.identity.sword_forging_attack,
+                actor.identity.permanent_attack_bonus,
             );
         }
         if self.apply_temporary_card_effect_with_spec(actor_side, &selected, spec) {

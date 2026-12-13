@@ -13,14 +13,11 @@ use crate::{
     PlayerSide, ReplayEventKind, SolverStartingPerturbation, DECK_SIZE,
 };
 
-// ---- from tests_advisor.rs ----
 
-/// The advisor contract must not depend on mutable admission/corpus state.
 fn advisor_fixture() -> BattleFixture {
     engine_contract_fixture().expect("engine contract fixture builds")
 }
 
-/// 光标定位：目标方第 `nth`（1-based）次 CardCompleted 的事件下标。
 fn nth_card_completed_index(events: &[crate::ReplayEvent], side: PlayerSide, nth: usize) -> usize {
     events
         .iter()
@@ -49,7 +46,6 @@ fn advisor_baseline_is_consistent_and_slots_partition() {
 
     let baseline = report.baseline.as_ref().expect("baseline evaluated");
     assert!(baseline.is_baseline);
-    // 基线就是真实卡组：结局必须与真实回放一致。
     let real_delta = match report.side {
         PlayerSide::P1 => run.summary.hp_delta_p1_minus_p2,
         PlayerSide::P2 => -run.summary.hp_delta_p1_minus_p2,
@@ -60,7 +56,6 @@ fn advisor_baseline_is_consistent_and_slots_partition() {
         run.summary.winner_side == report.side
     );
 
-    // 锁定/开放槽位互斥且覆盖整副牌。
     let mut all: Vec<usize> = report
         .locked_slots
         .iter()
@@ -71,7 +66,6 @@ fn advisor_baseline_is_consistent_and_slots_partition() {
     assert_eq!(all, (0..DECK_SIZE).collect::<Vec<_>>());
     assert_eq!(report.locked_slots.len(), 2);
 
-    // 预算生效，且报告内候选全部通过前缀一致性（不一致的已被丢弃计数）。
     assert!(report.evaluated <= 64);
     assert!(report.truncated);
     assert!(!report.top.is_empty());
@@ -153,7 +147,6 @@ fn advisor_ranks_wins_before_hp_delta() {
 fn advisor_reports_no_candidates_when_all_slots_played() {
     let fixture = advisor_fixture();
     let run = run_replay_fixture_with_events(&fixture).expect("fixture replays");
-    // 光标推进到战斗结束：若该方 8 个槽位都出现过，开放槽为空。
     let last = run.events.len() - 1;
     let report = advise_remaining_order(
         &fixture,
@@ -167,8 +160,6 @@ fn advisor_reports_no_candidates_when_all_slots_played() {
         assert!(report.baseline.is_none());
         assert!(report.top.is_empty());
     } else {
-        // 部分对局结束时仍有未打出的槽（提前分出胜负）：所有候选前缀=全程事件，
-        // 结局与基线一致。
         let baseline = report.baseline.expect("baseline evaluated");
         for candidate in &report.top {
             assert_eq!(candidate.win_for_side, baseline.win_for_side);
@@ -209,16 +200,13 @@ fn advisor_candidate_run_baseline_matches_real_replay_summary() {
     );
 }
 
-// ---- from tests_solver.rs ----
 
-/// Use a code-owned contract fixture without depending on replay admission state.
 fn generated_value_fixture() -> BattleFixture {
     engine_contract_fixture().expect("engine contract fixture builds")
 }
 
 #[test]
 fn evaluate_exact_deck_matches_solve_deck_exact_path() {
-    // solve_deck_batch 改走 evaluate_exact_deck（省掉 baseline 那一场）：结果必须与原路径逐字段相同
     let fixture = generated_value_fixture();
     let mut deck: Vec<i64> = fixture
         .players
@@ -302,8 +290,6 @@ fn solver_starting_perturbations_cannot_run_under_exact_comparison_observation()
             amount: 3,
         });
 
-    // Parity feeds the golden winner / actorTurn / hpDelta comparison and the plain
-    // summary feeds replay admission. Neither may silently replay a perturbed battle.
     for message in [
         run_replay_fixture_with_parity_events(&fixture)
             .expect_err("parity observation rejects perturbations")
@@ -334,7 +320,6 @@ fn prevention_telemetry_accumulates_absorbed_damage_monotonically() {
         absorbed > 0,
         "contract fixture must exercise at least one absorption, otherwise this proves nothing"
     );
-    // 累计量只增不减：任何一步减少都说明记的是瞬时值而不是累计值。
     let mut previous = run.prevention[0];
     for pair in &run.prevention {
         assert!(pair.p1.hp_loss_prevented_by_guard >= previous.p1.hp_loss_prevented_by_guard);
@@ -418,8 +403,6 @@ fn borrowed_shared_sides_match_owned_variant_with_history_and_seed_overlays() {
     use crate::fixture::{HistoricalCardOverride, HistoricalCardPatch};
     let fixture = generated_value_fixture();
     let mut template = fixture.clone();
-    // The template's embedded sides are deliberately different. The shared
-    // sides must govern every initialization/opening predicate, in both orders.
     template.players.p1.base_max_hp += 500;
     template.players.p2.initial_defense += 500;
     for side in [PlayerSide::P1, PlayerSide::P2] {
@@ -555,7 +538,6 @@ fn uncaptured_decisions_preserve_full_evaluation_and_synthetic_seed_metadata() {
         }
     }
     fixture.source = None;
-    // Missing and invalid replay choices retain their failure diagnostics.
     for tape in [vec![], vec![999]] {
         fixture.decision_tape = tape;
         let mut expected =

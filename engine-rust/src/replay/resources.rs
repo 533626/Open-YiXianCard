@@ -12,9 +12,6 @@ enum CombatResource {
 }
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// Single clamped counter mutation with receipt recording. The named
-    /// `modify_*` wrappers below are the documented entry points; this generic
-    /// holds the before/after/clamp/record template.
     pub(super) fn modify_counter(
         &mut self,
         actor_side: PlayerSide,
@@ -32,9 +29,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 }
 
-/// Declares a thin [`ReplayState::modify_counter`] wrapper. Each counter only
-/// varies the (group, key, label, field) tuple; the clamp/record template
-/// lives in `modify_counter` exactly once.
 macro_rules! counter_writer {
     ($name:ident, $group:literal, $key:literal, $label:literal, $($field:ident).+) => {
         pub(super) fn $name(&mut self, actor_side: PlayerSide, delta: i64) {
@@ -127,9 +121,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.modify_dream_mirage_value(actor_side, DreamMirageValue::CloudSwordUsedCount, amount);
     }
 
-    /// BattleCharacter.ModifyHp/ModifyDef dispatch NiShi through ApplyDamage as
-    /// ReflectDamage. The non-attack damage path owns defense, guard, TieGu,
-    /// ChaiZhao + QuanJiaShi, and YiHuaJieMu semantics.
     pub(super) fn apply_heavenly_secret_reverse_from_gain(
         &mut self,
         actor_side: PlayerSide,
@@ -179,9 +170,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 after: before,
             };
         }
-        // 雪羽清风 FateStrategy 394（BattleCharacter.ModifyMaxHp 正向分支）：
-        // 每次正向生命上限请求额外 +1。tempData 缺失/0 表示开启，非零关闭；
-        // 只在共享上限入口加成，避免由此触发的回血再次被当作上限变化。
         if delta > 0
             && (self
                 .actor(actor_side)
@@ -208,9 +196,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             delta += 1;
         }
-        // BattleCharacter.ModifyMaxHp:9840-9882. This wrapper owns the full
-        // ordered modifier/hook path; ReplayPlayer only applies the final
-        // clamped vitals delta.
+        if delta > 0 && self.is_xian_mo_effective(actor_side, 31031, 12) {
+            delta += 2;
+        }
         delta = self.actor(actor_side).apply_adaptation_boost(delta);
         let molten = if delta < 0 {
             self.actor(opponent_side(actor_side))
@@ -260,9 +248,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// BattleCharacter.ModifyBuffValue:8537-8553. This is the only raw write
-    /// primitive for the four combat resources represented by CombatResource.
-    /// It clamps at zero and returns the actual committed delta.
     fn commit_combat_resource_value(
         &mut self,
         actor_side: PlayerSide,
@@ -320,10 +305,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
     fn modify_star_power_inner(&mut self, actor_side: PlayerSide, delta: i64) -> i64 {
         if delta > 0 && super::support::has_ke_yin_type(self.actor(actor_side), 29) {
-            // BattleCharacter.ModifyBuffValue:8532-8536. 刻印 29 redirects
-            // the requested Star Power into the opponent's Internal Injury
-            // before the resource is committed, so no Star Power post-hook
-            // (including Xing Yue Qian Kun Shan) may observe this request.
             self.add_actor_negative_status(opponent_side(actor_side), 100, delta);
             return 0;
         }
@@ -342,14 +323,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .unwrap_or(0)
                 == 0
         {
-            // BattleCharacter.ModifyBuffValue:8598-8601. FateStrategy 399
-            // redirects positive XingLi to the opponent's NeiShang before
-            // Star Power is committed; IsSwitchActive treats missing/zero
-            // tempData as active and any non-zero value as disabled.
             self.add_actor_negative_status(opponent_side(actor_side), 100, delta);
             return 0;
         }
-        // BattleCharacter.ModifyBuffValue:8842 仙魔 23069 紧随 FS399：开关开启时正向星力改为对手内伤。
         if delta > 0
             && self
                 .actor(actor_side)
@@ -375,15 +351,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             before + delta,
         );
         if actual_delta > 0 {
-            // BattleCharacter.ModifyBuffValue:8721-8724. The fan reacts after
-            // the value is committed and reads the lower-clamped actual delta.
             self.apply_six_yao_buff_gain_damage(actor_side, actual_delta);
         } else if actual_delta < 0 && self.actor(actor_side).astrology.zi_mang_xing_bao > 0 {
-            // BattleCharacter.ModifyBuffValue:8811-8816. Card 422 紫芒星爆
-            // (buff 773 ZiMangXingBao) converts each actually lost Star Power
-            // into Attack Bonus. 24589371/24610558 起触发条件从
-            // HasCardInDeck(422) 改写为 HasBuff(ZiMangXingBao)
-            // （BUILD_24589371_RULE_DELTA §2，synthetic batch-027 转正）。
             self.gain_attack_bonus(actor_side, -actual_delta);
         }
         actual_delta
@@ -393,15 +362,40 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.modify_combat_resource(actor_side, CombatResource::SwordIntent, delta)
     }
 
+    pub(super) fn remove_sword_intent_buff(&mut self, actor_side: PlayerSide) {
+        self.commit_combat_resource_value(actor_side, CombatResource::SwordIntent, 0);
+    }
+
     fn modify_sword_intent_inner(&mut self, actor_side: PlayerSide, delta: i64) -> i64 {
+        if delta > 0
+            && self.actor(actor_side).turn.own_turn_count > 0
+            && self
+                .actor(actor_side)
+                .identity
+                .xian_mo_strategies
+                .contains(&31008)
+        {
+            self.actor_mut(actor_side).sword.frenzy_sword += 1;
+        }
+        if delta > 0 && self.is_xian_mo_effective(actor_side, 31011, 8) {
+            self.apply_damage(actor_side, 3, false, false, false);
+        }
+        if delta < 0
+            && self.is_xian_mo_effective(actor_side, 31003, 13)
+            && self.actor(actor_side).fate.xian_mo_31003_triggered == 0
+        {
+            self.actor_mut(actor_side).fate.xian_mo_31003_triggered = 1;
+            let refund = (-delta * 100) / 100;
+            if refund > 0 {
+                self.modify_sword_intent(actor_side, refund);
+            }
+        }
         let before = self.actor(actor_side).sword.sword_intent;
         let actual_delta = self.commit_combat_resource_value(
             actor_side,
             CombatResource::SwordIntent,
             before + delta,
         );
-        // BattleCharacter.ModifyBuffValue:8766-8769. Dream Lingxi Formation
-        // reacts only after a positive Sword Intent delta has been committed.
         let defense = actual_delta.max(0)
             * self
                 .dream_mirage_value(actor_side, DreamMirageValue::SwordIntentGainDefense)
@@ -422,8 +416,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.commit_combat_resource_value(actor_side, CombatResource::Agility, before + delta);
         if actual_delta > 0 {
             self.record_diagnostic(actor_side, |d| d.agility_gained += actual_delta);
-            // BattleCharacter.ModifyBuffValue:8589-8597. Card 391 defense is
-            // resolved before PingXuYuFeng's post-gain damage.
             if has_active_base_card_in_deck(self.actor(actor_side), 391) {
                 self.gain_defense(actor_side, actual_delta);
             }
@@ -432,10 +424,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_reflect_damage(actor_side, actual_delta * multiplier);
             }
             if self.actor(actor_side).fate.tian_yan_feng_ling_duan_qu > 0 {
-                // 风灵锻躯（Fate 431）：BattleCharacter.cs:8733-8737 —
-                // ModifyBuffValue(ShenFa, delta>0) 时消耗 1 层
-                // TianYanFengLingDuanQu(771) 换 1 体魄。位于 391 加防与
-                // 凭虚御风自伤之后（原版对应 8589/8610 段早于 8733）。
                 self.actor_mut(actor_side).fate.tian_yan_feng_ling_duan_qu -= 1;
                 self.apply_physique_amount(actor_side, 1);
             }
@@ -443,8 +431,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actual_delta
     }
 
-    /// Card_291.cs:95-102 calls SetBuffValue(ShenFa, 5), deliberately
-    /// bypassing ModifyBuffValue gain/loss hooks.
+    // / Card_291-102 calls SetBuffValue(ShenFa, 5), deliberately
+    // / bypassing ModifyBuffValue gain/loss hooks.
     pub(super) fn set_agility_from_original_card_291(
         &mut self,
         actor_side: PlayerSide,
@@ -453,9 +441,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.commit_combat_resource_value(actor_side, CombatResource::Agility, value)
     }
 
-    /// 七星借命 FateStrategy 436 的清空星力（BattleExecuter.
-    /// CharacterResurrectionCheckAsync 的 RemoveBuff(XingLi)）：同为原始
-    /// 移除，绕过 ModifyBuffValue 的星力流失转换钩子（如 422 紫芒星爆）。
     pub(super) fn remove_all_star_power_for_qi_xing_jie_ming(
         &mut self,
         actor_side: PlayerSide,
@@ -487,7 +472,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if amount <= 0 {
             return;
         }
-        // 与 ModifyHp 同门 (BattleCharacter.cs:9802): YeDuZhiYin(364) 转 ExActionAgain
+        // 与 ModifyHp 同门 : YeDuZhiYin(364) 转 ExActionAgain
         // 要求 ZiShenHuiHe(9997), 即加灵气者须为本回合行动方。oracle 锚点同上
         // (pa_6f7c9169 [2] 对手回合加灵不消耗、[7] 自回合加灵消耗)。
         if self.is_own_turn(actor_side) && self.actor(actor_side).fate.wild_ferry_seal > 0 {
@@ -501,8 +486,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if amount <= 0 {
             return;
         }
-        // BattleCharacter.ModifyAnima:9629-9633, before all multipliers and
-        // reductions. The first positive request consumes the entire bonus.
         let bonus = self.actor(actor_side).fate.next_anima_gain_bonus;
         if bonus > 0 {
             self.actor_mut(actor_side).fate.next_anima_gain_bonus = 0;
@@ -518,10 +501,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if amount <= 0 {
             return;
         }
-        // BattleCharacter.ModifyAnima：凡躯(204) 把加灵转成体魄；但得炁(208) 后
-        // 入战按灵炁奔涌走棍/拳分支，共鸣·得炁(137) 也会关闭此转换
-        // （`!talents.contains(208) && resonance != 137`），否则李㵘棍系(再次行动加灵)
-        // 会被凡躯把灵气清成 0 → 卡灵。
         let identity = &self.actor(actor_side).identity;
         if identity.talents.contains(&204)
             && !identity.talents.contains(&208)
@@ -532,10 +511,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return;
         }
         if self.actor(actor_side).fate.wu_you_ling_niang > 0 {
-            // 天衍-无忧灵酿（FateStrategy 407 / BuffType 767）：原版
-            // 在所有加灵倍率、减半和凡躯转换完成后，确认实际增加了正向灵气
-            // 才消费一层；随后按 otherParams[0]=4 依次进入 ModifyMaxHp、
-            // ModifyHp。先扣层再进入 HP 管线，避免其递归副作用重复消费同一层。
             self.actor_mut(actor_side).fate.wu_you_ling_niang -= 1;
             self.modify_actor_max_hp(actor_side, 4);
             self.modify_actor_hp(actor_side, 4, false, false);
@@ -571,7 +546,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_hp(actor_side, quiet_healing, false, false);
         }
         if self.actor(actor_side).identity.talents.contains(&267) {
-            // TalentConfig 267 otherParams[0]; Steam build 24217566 lowered 5 -> 3.
             let remaining = (3 - self.actor(actor_side).turn.wind_spirit_body_forge_count).max(0);
             let physique_gain = amount.min(remaining);
             if physique_gain > 0 {
@@ -603,7 +577,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // 灵卦术（:9759-9762）。两仪治疗先落（可能触顶），再转卦象触发
         // 两仪卦象钩；反过来会把大额治疗提前触顶，吞掉天赋 64（每次生命
         // 变化 +1 防，按实际变化量触发）的第二次触发。
-        // oracle 锚点：pa_6a7a1f70 [35]（转弦合调灵气+2：
+        // oracle 锚点：pa_6a7a1f70 [35]（转弦合调灵气+2。
         // 两仪治疗 +6 先到 95，再卦象+4 的两仪治疗 +12 到顶 97，两次 64
         // 共 +2 防；旧顺序大治疗先触顶，64 只触发一次少 1 防）、同 match
         // round-16 [13]（灵元外放同理少 1 防，26 非 25）。
@@ -618,14 +592,22 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if dream_defense > 0 {
             self.gain_defense(actor_side, dream_defense);
         }
+        let yun_jian_bai_niao = self.actor(actor_side).fate.yun_jian_bai_niao.max(0);
+        if yun_jian_bai_niao > 0 {
+            self.apply_damage(
+                actor_side,
+                amount * yun_jian_bai_niao,
+                false,
+                false,
+                false,
+            );
+        }
         self.on_actor_anima_gained_hooks(actor_side, amount);
         let feng_ling_zhan_yi = self.actor(actor_side).fate.feng_ling_zhan_yi.max(0);
         if feng_ling_zhan_yi > 0 {
             self.actor_mut(actor_side).fate.feng_ling_zhan_yi = 0;
             self.gain_agility(actor_side, feng_ling_zhan_yi);
         }
-        // BattleCharacter.ModifyAnima:9827. Talent 47 consumes its once-per-battle trigger
-        // on a positive gain of at least TalentConfig[47].otherParams[0].
         if amount >= 3 && self.actor(actor_side).identity.talents.contains(&47)
             && self.actor(actor_side).fate.swift_sword_shadow == 0
         {
@@ -789,7 +771,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             };
         }
         let mut delta = amount;
-        // BattleCharacter.ModifyDef (BattleCharacter.cs:10075): every positive
+        // BattleCharacter.ModifyDef : every positive
         // defense gain gets +1 while fate strategy 382 (霜华守护) is active.
         // oracle 锚点: mirror-32219000 pa_f920d356 checkpoint[2]
         // 云剑•点星 p2.defense 3 (def 0+2+1；引擎缺 +1 为 2)。
@@ -802,8 +784,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             delta += 1;
         }
         let metal_ring = self.actor(actor_side).sword.metal_ring.max(0);
-        // BattleCharacter.ModifyDef 7133 (霜华守护): 26125017 起加
-        // IsXianMoStrategyEffective 门 (effectRound=13)。
         if self
             .actor(actor_side)
             .identity
@@ -827,6 +807,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             delta += div_ceil(delta * 40, 100);
         }
         delta += self.actor(actor_side).mirage_ronghui.molten_ring.max(0);
+        if self
+            .actor(actor_side)
+            .identity
+            .xian_mo_strategies
+            .contains(&33003)
+            && self.actor(actor_side).fate.xian_mo_33003_triggered == 0
+        {
+            self.actor_mut(actor_side).fate.xian_mo_33003_triggered = 1;
+            if self.actor(actor_side).core.defense + delta < 20 {
+                delta = 20 - self.actor(actor_side).core.defense;
+            }
+        }
         self.actor_mut(actor_side).core.defense += delta;
         self.actor_mut(actor_side)
             .dream_mirage
@@ -976,6 +968,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if amount <= 0 {
             return;
         }
+        if self.is_xian_mo_effective(actor_side, 31038, 8) {
+            self.modify_actor_hp(actor_side, 2, false, false);
+            self.modify_agility(actor_side, 1);
+        }
         let before = self.actor(actor_side).core.physique;
         let limit = self.actor(actor_side).core.physique_limit;
         self.actor_mut(actor_side).core.physique += amount;
@@ -993,10 +989,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         );
         // BattleCharacter.ModifyTiPo 源序：体魄 buff → 本场计数 → 天赋 184 →
         // 163/7042 灵气（含嵌套的 267 体魄，同步完成）→ 生命上限 → 溢出。
-        // 外层溢出 num3 按嵌套完成后的当前体魄算（min(本 delta, 当前-上限)），
+        // 外层溢出 num3 按嵌套完成后的当前体魄算（min(本 delta, 当前-上限)）。
         // 不能先于嵌套用本层 after 快照，否则嵌套体魄被漏数。
         // oracle 锚点：pa_80c00584 [2]（锻神开海体魄+4 嵌套
-        // 267 的 +1：62→66→67，上限 65，内层溢出 1 + 外层溢出 2 = 治疗 3；
+        // 267 的 +1：62→66→67，上限 65，内层溢出 1 + 外层溢出 2 = 治疗 3。
         // 旧顺序外层先算得 1 + 1 = 2，p1 生命 109 非 110）。
         if actual_delta > 0 {
             let gain_count_before = self.actor(actor_side).turn.battle_physique_gain_count;
@@ -1012,7 +1008,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             if self.actor(actor_side).identity.talents.contains(&184) {
                 self.gain_defense(actor_side, actual_delta.min(5));
             }
-            // ModifyTiPo:10518/10523 天衍 163 与仙魔 7042 共用 ChanXinJuLingYiChuFa 标记，标记清除后首次增加体魄时 +1 灵气。
             if (self
                 .actor(actor_side)
                 .identity
@@ -1030,8 +1025,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         }
         self.modify_actor_max_hp(actor_side, amount);
-        // 溢出 num3：delta>0 且当前体魄>上限时 min(本层 delta, 当前体魄-上限)。
-        // 无嵌套时当前体魄恒等于 after，与旧公式一致；有嵌套时含嵌套增量。
+        if self
+            .actor(actor_side)
+            .identity
+            .xian_mo_strategies
+            .contains(&7141)
+        {
+            self.modify_actor_hp(actor_side, amount, false, false);
+        }
         let current = self.actor(actor_side).core.physique;
         let overflow = if actual_delta > 0 {
             actual_delta.min((current - limit).max(0))
@@ -1106,8 +1107,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             (limit, (actor.beng.momentum - limit).max(0))
         };
         if overflow > 0 {
-            // BattleCharacter caps QiShi with SetBuffValue: this raw clamp
-            // intentionally bypasses ordinary momentum gain/loss hooks.
             self.commit_combat_resource_value(actor_side, CombatResource::Momentum, limit);
             self.gain_defense(actor_side, overflow);
             self.apply_sheng_qi_ling_ren_damage(actor_side, overflow);
@@ -1142,19 +1141,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if delta > 0 {
             let pending = self.actor(actor_side).beng.pending_momentum_bonus.max(0);
             if pending > 0 {
-                // Original ModifyBuffValue(QiShi) adds Buff 769 before the
-                // shared resource write and removes it immediately. Keep the
-                // adjusted delta on the same path so all existing positive
-                // hooks, upper-limit overflow and receipts observe it.
                 delta += pending;
                 self.actor_mut(actor_side).beng.pending_momentum_bonus = 0;
             }
         }
+        if delta > 0 && self.is_xian_mo_effective(actor_side, 31040, 10) {
+            self.modify_actor_hp(actor_side, delta * 2, false, false);
+        }
         let before = self.actor(actor_side).beng.momentum;
         let limit = self.actor(actor_side).beng.momentum_limit.max(0);
-        // BattleCharacter.ModifyBuffValue first clamps only at zero. QiShi's
-        // upper limit is a later post-hook, so positive hooks still observe
-        // gains that ultimately overflow into Defense.
         let hook_delta =
             self.commit_combat_resource_value(actor_side, CombatResource::Momentum, before + delta);
         if hook_delta < 0 {
@@ -1188,9 +1183,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 hook_delta,
             );
         }
-        // BattleCharacter.ModifyBuffValue:8979-8987. Both hooks observe the
-        // lower-clamped actual delta, and run before the upper-limit overflow
-        // is converted into Defense.
         if hook_delta != 0 {
             let ke_yin_109_multiplier = self
                 .actor(actor_side)
@@ -1227,9 +1219,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return;
         }
         let target_side = opponent_side(actor_side);
-        // BattleCharacter.ModifyBuffValue(QiShi) constructs DamageInfo.Damage
-        // with skipWoundCheck=true. The ordinary damage kernel still owns all
-        // non-wound mitigation, defense, guard and HP hooks.
         self.apply_damage_to(actor_side, target_side, amount, false, false, false);
     }
 }

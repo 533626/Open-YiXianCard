@@ -29,9 +29,6 @@ pub(super) const SYNTHETIC_ORACLE_WAVE017_CARD_IDS: [i64; 29] = [
     260, 261, 266, 269, 270, 271, 272, 273, 277, 395, 26, 79, 198,
 ];
 
-/// Exact original BuffType-backed values owned by the shared waves015-017
-/// runtime. Card bodies use this closed enum so an omitted persistent effect
-/// cannot silently degrade to an approximate local field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum DreamMirageValue {
     DreamUnmovingFormation,
@@ -207,10 +204,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.missing_decision("card:369:opponent same-grid card");
                     return;
                 };
-                // 原版 TriggerOpening case 369（BattleCharacter.cs:11204-11219）
-                // 读 cardItem.cardConfig.rarity（配置值，无 rarity 字段 = 0），
-                // 不是 id 档位；梦牌/隐藏牌配置 rarity=0 时不降级，改为
-                // AddMengEJieSkipPos（跳过该格）。
                 let rarity = super::original_config::original_config_rarity(target_card_id);
                 if rarity >= 1 && target_card_id != 19 {
                     if let Some(lower) = original_card_definition(target_card_id - 10_000) {
@@ -280,8 +273,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         || actor.core.attack_bonus >= other_param(card, 0)),
             ),
             4_000_081 => Some(realm >= 4 && actor.astrology.hexagram > other_param(card, 0)),
-            // CardConfig: 7020077 (金丹) has no actionAgain; 7030077/7040077
-            // (元婴/化神) carry the explicit [再次行动] flag.
             7_000_077 => Some(realm >= 4),
             7_000_080 => Some(
                 realm > 3 && (actor.elements.water_momentum > 0 || actor.core.attack_bonus > 0),
@@ -338,7 +329,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             335 => {
                 if !was_used_before_effect && self.actor(target_side).deck.queue.len() > 1 {
                     // Card_335.cs dst.RightMoveCardItems(1, CareSkip: true)
-                    // （BattleCharacter.cs:8268-8290）：把对方卡组末尾的牌移到
+                    // 把对方卡组末尾的牌移到
                     // 队首；末尾牌已跳过时该次移动不计入 R，继续移动新末尾牌
                     // （本轮已用/消耗的牌在快照里 skip=true）。
                     // oracle 锚点：mirror-32299000 pa_6f89a71f
@@ -428,13 +419,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             1_000_070 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 self.actor_mut(actor_side).sword.cloud_sea += param0(card);
-                // Card_1000070.cs:99-131（梦•云剑极意）：[连云] 剑意增益整段
+                // Card_1000070-131（梦•云剑极意）：[连云] 剑意增益整段
                 // 受 HasBuff(LianYun) 门控（化神档除外）。档位分支：筑基及
                 // 以下 +op[1] 平值；金丹~元婴 +op[1]×连云层数；化神
                 // +op[1] + op[1]×用过云剑次数（不受连云门控）。
                 // oracle 锚点：hf-32308000
-                // pa_2160419b cp16（p1 无连云 0→0 不发）、
-                // pa_aef2b91b cp10（p2 无连云，
+                // pa_2160419b cp16（p1 无连云 0→0 不发）。
+                // pa_aef2b91b cp10（p2 无连云。
                 // 攻击消耗 3 后不发 → 0）。
                 let mut intent = 0;
                 if realm >= 5 {
@@ -506,16 +497,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if realm >= 4 {
                     self.actor_mut(actor_side).sword.water_month_sword_formation += param1(card);
                 }
-                // Card_1000078.cs IL_012e：境界 ≤ 元婴 走 [连云] 分支——先读
-                // 当前 LianYun 计数（本卡完成时 classification hook 才 +1，
-                // 与 CardActionBase.cs:4602-4606 的补计数时序一致），再
+                // Card_1000078.cs ：境界 ≤ 元婴 走 [连云] 分支——先读
+                // 当前 LianYun 计数（本卡完成时 classification hook 才 +1。
+                // 与 CardActionBase-4606 的补计数时序一致），再
                 // ModifyDef(LianYun × otherParams[0])；境界 = 化神 走
                 // YongGuoYunJianJiShu（720 用过云剑计数）分支。原版两分支
                 // 互斥。oracle 锚点：mirror-32299000
-                // pa_c00c6d53 cp11（原版 p1.def=15 = 9+2×3）、
-                // pa_c04472b2 cp10（17 = 9+4×2）、
-                // pa_7b2adb56 cp2（12 = 9+1×3）、
-                // pa_ef2cc77d cp15（24 = 9+5×3）、
+                // pa_c00c6d53 cp11（原版 p1.def=15 = 9+2×3）。
+                // pa_c04472b2 cp10（17 = 9+4×2）。
+                // pa_7b2adb56 cp2（12 = 9+1×3）。
+                // pa_ef2cc77d cp15（24 = 9+5×3）。
                 // pa_ae6bd262 cp6（12 = 9+1×3）。
                 if realm <= 4 {
                     let lian_yun = self.actor(actor_side).sword.cloud_chain.max(0);
@@ -544,8 +535,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             1_000_080 => {
                 // Card_1000080.cs（梦•御空剑阵）：伤害 = otherParams[0] +
                 // 剑阵数加成。金丹及以下（realm ≤ 3）：遍历
-                // GetBattleDeckIdList 数剑阵牌（BattleCharacter.cs:12444
-                // IsJianZhen）；当前牌结算时仍在 m_BattleDeck 中、计入自身，
+                // GetBattleDeckIdList 数剑阵牌（BattleCharacter
+                // IsJianZhen）；当前牌结算时仍在 m_BattleDeck 中、计入自身。
                 // 每张 +otherParams[1]。元婴及以上（realm ≥ 4）：改加
                 // JianZhenCount(580)（已结算剑阵数，不含自身）×otherParams[1]
                 // —— 即 FormationUsedCount（complete_dream_mirage_card_classification
@@ -616,7 +607,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         1,
                     );
                 }
-                // Printed Sword Intent is applied by the central printed-field path.
                 Some(false)
             }
             1_000_086 => {
@@ -667,7 +657,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             4_000_069 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 self.apply_configured_defense(actor_side, card);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     self.gain_defense(
                         actor_side,
                         self.actor(actor_side).astrology.star_power.max(0) * param0(card),
@@ -776,21 +766,20 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_081 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
-                // Printed Hexagram is applied by the central printed-field path.
                 Some(attacked)
             }
             4_000_082 => {
                 let hp = param1(card);
                 self.modify_actor_max_hp(actor_side, hp);
                 self.modify_actor_hp(actor_side, hp, false, false);
-                // Card_4000082.cs 是三个独立 if（非 else-if）：
-                //   level <= JinDan → dst 内伤(100)
-                //   level == JinDan → dst 虚弱(101)
-                //   level >  JinDan → dst 蛇影 + 用过蛇卡时 src 身法 10
+                // Card_4000082.cs 是三个独立 if（非 else-if）。
+                // level <= JinDan → dst 内伤(100)
+                // level == JinDan → dst 虚弱(101)
+                // level > JinDan → dst 蛇影 + 用过蛇卡时 src 身法 10
                 // 金丹同时吃内伤+虚弱。oracle 锚点：hf-32308000
                 // pa_de597152 cp[16] p2.internalInjury 1（引擎
                 // 0）、pa_511cd508 cp[6] p2 内伤 2 虚弱 1
-                //（引擎 0/2）。
+                // （引擎 0/2）。
                 if realm <= 3 {
                     self.add_actor_negative_status(target_side, 100, param0(card));
                 }
@@ -817,7 +806,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // oracle 锚点：hf-latest-33912000 pa_4bf677b4
                 // cardCompleted[0] p1.anima 原版 2、引擎 1。
                 self.apply_configured_anima(actor_side, card);
-                // 炼气至元婴消耗印面次数；化神改为每回合一次的永久标记。
                 if original_card_realm_level(card.id).unwrap_or(0) <= 4 {
                     self.modify_dream_mirage_value(
                         actor_side,
@@ -842,13 +830,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_087 => {
                 // 梦•枯木逢春（Card_4000087.cs + BattleCharacter.CalculateAttack
-                // 11627-11641，decompiled build-24646245）：
-                //   4040087：每用过一次本家族牌，攻就翻倍一次 → ×2^count；
-                //   其余变体（4020087 等）：只要用过就翻倍一次 → count>0 时 ×2。
+                // 11627-11641，decompiled build-24646245）。
+                // 4040087：每用过一次本家族牌，攻就翻倍一次 → ×2^count。
+                // 其余变体（4020087 等）：只要用过就翻倍一次 → count>0 时 ×2。
                 // 翻倍点位于 CalculateAttack 百分比倍率之前，覆盖星力/加攻
                 // 等已累加平值（见 active_effect_attack_multiplier）。
                 // oracle 锚点：pa_64d923ab cp13 p2.hp 47 vs 49
-                // （梅开二度双执行：第二段 (12+星力2)×2）、
+                // （梅开二度双执行：第二段 (12+星力2)×2）。
                 // pa_dde0062c cp37/cp48/cp59 p1.hp
                 // （4020087 只翻倍一次，非指数）。
                 let times = self
@@ -882,7 +870,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 if realm > 3 {
                     self.modify_star_power(actor_side, param1(card));
-                } else if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                } else if self.check_xing_wei(actor_side, slot) {
                     self.add_actor_negative_status(target_side, 100, param0(card));
                 }
                 Some(attacked)
@@ -927,8 +915,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             7_000_077 => {
                 if realm <= 3 {
-                    // Card_7000077.cs:112-140：金丹及以下先攻击，再按
-                    // GetWuXingCountInDeck() × otherParams[0] 加防。
+                    // Card_7000077-140：金丹及以下先攻击，再按
+                    // GetWuXingCountInDeck × otherParams[0] 加防。
                     // 高境界分支读取 JiLuWuXingPaiShiYongCiShu，不能与低境界
                     // 的卡组五行种类计数混用。
                     let attacked = self.attack_by_config(actor_side, card, 0, slot);
@@ -995,16 +983,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             7_000_081 => {
                 self.activate_element(actor_side, Element::Wood);
                 self.apply_configured_anima(actor_side, card);
-                // 原版 Card_7000081.cs:97-108 按境界分段发放：
-                //   level <= 元婴: GongJiXiQuShengMing(668) += otherParams[0]
-                //     （攻击吸取生命 charge，每段攻击消耗 1 层：目标 -1 血、
-                //     自身 +1 血，BattleCharacter.cs:11766-11769）；
-                //   level >= 元婴: MuCi(645) += otherParams[1]（木刺，持久层数
-                //     伤害+等量回血，BattleCharacter.cs:11761-11764）；
-                //   level == 化神: maxHp += otherParams[2]，
-                //     JiaGongZhuanMuCi += otherParams[0]（加攻转木刺）。
+                // 原版 Card_7000081-108 按境界分段发放。
+                // level <= 元婴: GongJiXiQuShengMing(668) += otherParams[0]
+                // （攻击吸取生命 charge，每段攻击消耗 1 层：目标 -1 血。
+                // 自身 +1 血，BattleCharacter-11769）。
+                // level >= 元婴: MuCi(645) += otherParams[1]（木刺，持久层数
+                // 伤害+等量回血，BattleCharacter-11764）。
+                // level == 化神: maxHp += otherParams[2]。
+                // JiaGongZhuanMuCi += otherParams[0]（加攻转木刺）。
                 // oracle 锚点：mirror-32299000 pa_a5f90595 cp6
-                // p2.hp 62 vs 63（混元碎击缺 668 的 1 伤 1 回）、
+                // p2.hp 62 vs 63（混元碎击缺 668 的 1 伤 1 回）。
                 // pa_6b6299cf cp5 p1.hp 63 vs 65。
                 if realm <= 4 {
                     self.actor_mut(actor_side).elements.attack_life_drain += param0(card);
@@ -1160,11 +1148,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             10_000_077 => {
                 // 梦•冥影身法（Card_10000077.cs）：金丹及以下时，若自身有
-                // 负面状态，攻击 +1。原版脚本硬编码 +1（不是 otherParams[0]：
+                // 负面状态，攻击 +1。原版脚本硬编码 +1（不是 otherParams[0]。
                 // 10020077 的 otherParams[0] = 0，但持有 冥(367)/破绽/外伤
-                // 等负面状态时每段仍多 1 攻）。oracle 锚点：
+                // 等负面状态时每段仍多 1 攻）。oracle 锚点。
                 // pa_903c3f58 cp3 p1.hp 48 vs 50（冥 367 计为
-                // 负面）、pa_09cccd69 cp2 p2.hp 49 vs 51（破绽）、
+                // 负面）、pa_09cccd69 cp2 p2.hp 49 vs 51（破绽）。
                 // pa_361c6e3f cp8 p2.hp 4 vs 6（外伤）。
                 let extra = if realm <= 3 && self.negative_status_stack_count(actor_side) > 0 {
                     1
@@ -1216,7 +1204,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     card.attack_count.unwrap_or(1).max(0) + extra.max(0),
                     slot,
                 );
-                // Card_10000081.cs:67-115：炼气至元婴先完成主攻击，再读取
+                // Card_10000081-115：炼气至元婴先完成主攻击，再读取
                 // BuffType.JiLuJiaFang；曾经有过正向加防时追加
                 // Attack(otherParams[0], otherParams[1])。Rust 的
                 // DefenseLedger 是 BattleCharacter.ModifyDef 在
@@ -1485,7 +1473,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .max(1)
     }
 
-    fn dream_mirage_next_grid(&self, actor_side: PlayerSide, grid: usize) -> usize {
+    pub(super) fn dream_mirage_next_grid(&self, actor_side: PlayerSide, grid: usize) -> usize {
         let count = self.dream_mirage_active_slot_count(actor_side);
         let step = if self.actor(actor_side).fate.reverse_card_direction > 0 {
             -1
@@ -1513,8 +1501,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// BattleCharacter.OnBattleStarted 开头（:880-893，天赋循环之前）：卡组每张
-    /// 4000079 系梦•斗转星移把前后格补成星位（已是星位则跳过，不触发星位聚灵）。
     pub(super) fn place_dream_star_shift_star_slots_at_battle_start(
         &mut self,
         actor_side: PlayerSide,

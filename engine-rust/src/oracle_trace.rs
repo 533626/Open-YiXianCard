@@ -23,10 +23,7 @@
 
 use serde_json::Number as JsonNumber;
 
-// ---------- canonical JSON（对齐 JSON.stringify(sortJson(v))） ----------
 
-/// JSON 值树。Object 保持插入序，canonical 序列化时按 UTF-16 键序排序
-/// （serde_json 反序列化已去重且后者覆盖前者，与 JS `JSON.parse` 一致）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum JsonValue {
     Null,
@@ -56,9 +53,6 @@ impl From<&serde_json::Value> for JsonValue {
     }
 }
 
-/// JS `Number.prototype.toString`（radix 10）：最短往返数字，|x| ≥ 1e21 或
-/// < 1e-6 时用 `e+`/`e-` 指数形式；-0 → `"0"`；非有限值 JSON.stringify 永远
-/// 输出 `null`（在 `write_canonical` 处理，这里只防御）。
 fn js_number_to_string(x: f64) -> String {
     if x == 0.0 {
         return "0".to_string();
@@ -74,16 +68,14 @@ fn js_number_to_string(x: f64) -> String {
     }
     let negative = x < 0.0;
     let abs = x.abs();
-    // Rust 的 LowerExp 与 Display 共用最短往返数字（Grisu/Ryū），借它取有效数字与十进制阶。
     let exp_form = format!("{:e}", abs);
     let (mantissa, exponent) = exp_form.split_once('e').expect("LowerExp always has 'e'");
     let exponent: i32 = exponent.parse().expect("LowerExp exponent is an integer");
     let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
-    // 最短表示末位不会是 0，防御性剥离不影响正确值。
     let digits = digits.trim_end_matches('0');
     let digits = if digits.is_empty() { "0" } else { digits };
     let k = digits.len() as i32;
-    let n = exponent + 1; // value = 0.<digits> × 10^n
+    let n = exponent + 1;
     let body = if k <= n && n <= 21 {
         let mut s = digits.to_string();
         for _ in 0..(n - k) {
@@ -124,15 +116,12 @@ fn js_number_to_string(x: f64) -> String {
 
 fn canonical_number(n: &JsonNumber) -> String {
     if n.as_i64().is_some() || n.as_u64().is_some() {
-        // serde_json 的 itoa 整数输出与 JS 整数字面量一致（含 u64/i64 全域）。
         n.to_string()
     } else {
         js_number_to_string(n.as_f64().unwrap_or(f64::NAN))
     }
 }
 
-/// JS `JSON.stringify` 的字符串转义：`"` `\` 与 0x00-0x1F（其中 `\b\t\n\f\r` 用
-/// 两字符缩写，其余 `\u00xx` 小写十六进制）；0x7F 与非 ASCII 原样输出。
 fn canonical_string(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
@@ -153,22 +142,16 @@ fn canonical_string(s: &str) -> String {
     out
 }
 
-/// UTF-16 code unit 序（TS `compareText`）。非 BMP 字符（代理对 0xD800-0xDFFF）
-/// 排在所有 ≥0xE000 的 BMP 字符之前，与 UTF-8 字节序不同。
 fn utf16_key(key: &str) -> Vec<u16> {
     key.encode_utf16().collect()
 }
 
-/// JS array-index 键：规范十进制数字串且值 < 2^32−1（ES own-property 排序口径）。
-/// `sortJson` 虽按 UTF-16 排序，但 `Object.fromEntries` + `JSON.stringify` 会把这些
-/// 键重新提升到对象最前并按**数值升序**枚举（真实 trace 的 `buffs` 数字键即此路径），
-/// 故 canonical 输出顺序为：array-index 键按数值升序在前，其余键按 UTF-16 序在后。
 fn array_index_key(key: &str) -> Option<u64> {
     if key.is_empty() || key.len() > 10 || !key.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
     if key.len() > 1 && key.starts_with('0') {
-        return None; // "01" 等非规范数字串是普通字符串键
+        return None;
     }
     let value: u64 = key.parse().ok()?;
     if value <= 4_294_967_294 {
@@ -196,7 +179,6 @@ fn write_canonical(value: &JsonValue, out: &mut String) {
             out.push(']');
         }
         JsonValue::Object(entries) => {
-            // 输出顺序：array-index 键按数值升序在前，其余键按 UTF-16 序在后（见 array_index_key）。
             let mut indexed: Vec<(&String, u64, &JsonValue)> = Vec::new();
             let mut named: Vec<(&String, &JsonValue)> = Vec::new();
             for (key, child) in entries {
@@ -227,8 +209,6 @@ fn write_canonical(value: &JsonValue, out: &mut String) {
     }
 }
 
-/// TS `stableJson`：递归排序（array-index 键数值升序在前，其余 UTF-16 键序）后的
-/// 紧凑 JSON 文本，与 `JSON.stringify(sortJson(v))` 逐字节一致。
 pub fn stable_json(value: &JsonValue) -> String {
     let mut out = String::new();
     write_canonical(value, &mut out);
@@ -319,14 +299,12 @@ mod sha256 {
     }
 }
 
-/// TS `sha256Text`：UTF-8 文本的 sha256 十六进制摘要。
+// / TS `sha256Text`：UTF-8 文本的 sha256 十六进制摘要。
 pub fn sha256_text(value: &str) -> String {
     sha256::hex(value.as_bytes())
 }
 
-// ---------- 切片 ----------
 
-/// TS `OriginalOracleTraceSliceEvidence`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TraceSliceEvidence {
     pub batch_id: String,
@@ -337,14 +315,12 @@ pub struct TraceSliceEvidence {
     pub sha256: String,
 }
 
-/// TS `OriginalOracleTraceSlice`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TraceSlice {
     pub evidence: TraceSliceEvidence,
     pub jsonl: String,
 }
 
-/// TS `OriginalOracleTraceSliceReport`（`format: "canonical-jsonl-seq-v1"`）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TraceSliceReport {
     pub combined_sha256: String,
@@ -352,7 +328,6 @@ pub struct TraceSliceReport {
     pub reverse: TraceSliceEvidence,
 }
 
-/// 错误文案与 TS `throw new Error(...)` 逐字一致（对拍比较 stderr 用）。
 #[derive(Debug, thiserror::Error)]
 #[error("{message}")]
 pub struct TraceSliceError {
@@ -402,20 +377,18 @@ impl ParsedTraceRecord {
     }
 }
 
-/// TS `Number.isSafeInteger`：有限且整值、|x| ≤ 2^53−1。
 fn is_safe_integer(n: &JsonNumber) -> bool {
     if let Some(i) = n.as_i64() {
         return i.abs() <= 9_007_199_254_740_991;
     }
     if n.as_u64().is_some() {
-        return false; // > i64::MAX 必然超出 2^53−1
+        return false;
     }
     let f = n.as_f64().unwrap_or(f64::NAN);
     f.is_finite() && f.fract() == 0.0 && f.abs() <= 9_007_199_254_740_991.0
 }
 
 fn parse_trace_records(jsonl: &str) -> Result<Vec<ParsedTraceRecord>, TraceSliceError> {
-    // TS `split(/\r?\n/)`：按 "\n" 或 "\r\n" 切；孤 "\r" 不切。
     let mut records = Vec::new();
     for (index, raw_line) in jsonl.split('\n').enumerate() {
         let line = raw_line.strip_suffix('\r').unwrap_or(raw_line);
@@ -424,7 +397,6 @@ fn parse_trace_records(jsonl: &str) -> Result<Vec<ParsedTraceRecord>, TraceSlice
         }
         let parsed: serde_json::Value = match serde_json::from_str(line) {
             Ok(value) => value,
-            // TS 错误文案含 JSON.parse 原始 message，两者实现不同、文本不逐字对齐。
             Err(error) => return err(format!("invalid trace JSONL line {}: {error}", index + 1)),
         };
         if !parsed.is_object() {
@@ -445,7 +417,6 @@ fn parse_trace_records(jsonl: &str) -> Result<Vec<ParsedTraceRecord>, TraceSlice
                 index + 1
             ));
         }
-        // 安全整数已验证，i64 无损。
         let seq = seq_number
             .as_i64()
             .unwrap_or_else(|| seq_number.as_f64().unwrap() as i64);
@@ -490,8 +461,6 @@ fn assert_single_oracle_run_interval(
     Ok(())
 }
 
-/// 从 append-only trace 切出最后一次完成的 exact batch/run 区间。
-/// Key-sorted JSONL 使区间外的后续 append 不影响已 admit 的 hash。
 pub fn slice_original_oracle_run_trace(
     jsonl: &str,
     batch_id: &str,
@@ -564,7 +533,6 @@ fn ranges_overlap(left: &TraceSliceEvidence, right: &TraceSliceEvidence) -> bool
 }
 
 impl TraceSliceEvidence {
-    /// camelCase JSON 形状（键序由 canonical 序列化决定，与 TS 对象形状一致）。
     pub fn to_json(&self) -> JsonValue {
         JsonValue::Object(vec![
             ("batchId".into(), JsonValue::String(self.batch_id.clone())),
@@ -581,7 +549,6 @@ impl TraceSliceEvidence {
 }
 
 impl TraceSlice {
-    /// `{ evidence, jsonl }`，与 TS 内存对象同形。
     pub fn to_json(&self) -> JsonValue {
         JsonValue::Object(vec![
             ("evidence".into(), self.evidence.to_json()),
@@ -591,8 +558,8 @@ impl TraceSlice {
 }
 
 impl TraceSliceReport {
-    /// forward/reverse 区间重叠即 fail closed；`combinedSha256` 为
-    /// `sha256(stableJson({ forward, reverse }))`。
+    // / forward/reverse 区间重叠即 fail closed；`combinedSha256` 为
+    // / `sha256(stableJson({ forward, reverse }))`。
     pub fn to_json(&self) -> JsonValue {
         JsonValue::Object(vec![
             (
@@ -609,7 +576,6 @@ impl TraceSliceReport {
     }
 }
 
-/// TS `buildOriginalOracleTraceSliceReport`。
 pub fn build_original_oracle_trace_slice_report(
     forward: &TraceSliceEvidence,
     reverse: &TraceSliceEvidence,
@@ -633,7 +599,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    // ---------- TS synthetic-oracle-trace-slice.test.ts 的 fixture 构造器 ----------
 
     fn record(seq: i64, kind: &str) -> serde_json::Value {
         json!({"seq": seq, "kind": kind, "utc": format!("t{seq}")})
@@ -692,7 +657,6 @@ mod tests {
         slice_original_oracle_run_trace(jsonl, batch, run).unwrap()
     }
 
-    // ---------- TS test 1：append 后 admitted run hash 不变 ----------
 
     #[test]
     fn keeps_admitted_run_hashes_stable_when_trace_is_appended() {
@@ -737,7 +701,6 @@ mod tests {
         assert_eq!(rev_before.evidence.end_seq, 11);
         assert_eq!(rev_before.evidence.record_count, 5);
 
-        // canonical JSONL 逐字节固定（key-sorted、无空格、换行结尾）。
         assert_eq!(
             fwd_before.jsonl,
             concat!(
@@ -750,7 +713,6 @@ mod tests {
         );
     }
 
-    // ---------- TS test 2：选最后一次完成的确切 run ----------
 
     #[test]
     fn selects_latest_completed_exact_run_without_older_retry() {
@@ -816,7 +778,6 @@ mod tests {
         );
     }
 
-    // ---------- TS test 4：嵌套/外来的 oracle run 拒绝、无 batchId 的 card 行保留 ----------
 
     #[test]
     fn rejects_nested_or_foreign_oracle_runs_keeping_unscoped_card_rows() {
@@ -862,7 +823,6 @@ mod tests {
         );
     }
 
-    // ---------- TS verify-synthetic-oracle-trace.test.ts 的 fixture 期望 ----------
 
     #[test]
     fn reextracts_canonical_slices_for_exact_schema_4_and_5_fixture() {
@@ -895,7 +855,6 @@ mod tests {
         assert!(stable_json(&report_json).contains("\"format\":\"canonical-jsonl-seq-v1\""));
     }
 
-    // ---------- canonical JSON 与 JSON.stringify 的字节对齐 ----------
 
     #[test]
     fn sha256_known_vectors() {
@@ -913,7 +872,7 @@ mod tests {
     fn canonical_numbers_match_js_json_stringify() {
         let f = |v: serde_json::Value| stable_json(&JsonValue::from(&v));
         assert_eq!(f(json!(3)), "3");
-        assert_eq!(f(json!(3.0)), "3"); // JSON.parse("3.0") → 3 → "3"
+        assert_eq!(f(json!(3.0)), "3");
         assert_eq!(f(json!(0.1)), "0.1");
         assert_eq!(f(json!(-2.5)), "-2.5");
         assert_eq!(f(json!(0)), "0");
@@ -928,7 +887,6 @@ mod tests {
         assert_eq!(f(json!(123456789012345678.0)), "123456789012345680");
         assert_eq!(f(json!(1.5e-8)), "1.5e-8");
         assert_eq!(f(json!(14792.38)), "14792.38");
-        // serde 整数全域（JS 侧 parse 后同为 double，stringify 输出相同十进制）。
         assert_eq!(f(json!(u64::MAX)), "18446744073709551615");
         assert_eq!(f(json!(i64::MIN)), "-9223372036854775808");
     }
@@ -941,8 +899,7 @@ mod tests {
             f(json!("\u{1}\u{8}\t\n\u{c}\r\u{1f}")),
             "\"\\u0001\\b\\t\\n\\f\\r\\u001f\""
         );
-        assert_eq!(f(json!("中文/emoji😀")), "\"中文/emoji😀\""); // 非 ASCII 原样
-                                                                  // 键序：UTF-16 code unit 序；非 BMP 键排在 ≥0xE000 BMP 键之前（与 UTF-8 字节序不同）。
+        assert_eq!(f(json!("中文/emoji😀")), "\"中文/emoji😀\"");
         assert_eq!(
             f(json!({"b": 1, "A": 2, "a": 3})),
             "{\"A\":2,\"a\":3,\"b\":1}"
@@ -952,27 +909,22 @@ mod tests {
         )
         .unwrap());
         assert_eq!(non_bmp_first, "{\"😀\":2,\"\u{e000}\":1}");
-        // array-index 键：数值升序提升到最前，与 UTF-16 序无关（ES own-property 枚举）。
         assert_eq!(
             f(json!({"10024": 1, "298": 2, "6": 3, "660": 4, "b": 5})),
             "{\"6\":3,\"298\":2,\"660\":4,\"10024\":1,\"b\":5}"
         );
-        // 越界（2^32-1）与带前导零的数字串是普通字符串键，走 UTF-16 序；"2" 仍是 index 键。
         assert_eq!(
             f(json!({"4294967295": 1, "2": 2, "01": 3})),
             "{\"2\":2,\"01\":3,\"4294967295\":1}"
         );
-        // 2^32-2 是最后一个 index 键。
         assert_eq!(
             f(json!({"4294967295": 1, "4294967294": 2})),
             "{\"4294967294\":2,\"4294967295\":1}"
         );
-        // 重复键：后者覆盖（JSON.parse 语义）。
         assert_eq!(
             f(serde_json::from_str::<serde_json::Value>("{\"a\":1,\"a\":2}").unwrap()),
             "{\"a\":2}"
         );
-        // 嵌套数组与 null/bool。
         assert_eq!(
             f(json!([1, null, true, {"z": [], "y": {}}])),
             "[1,null,true,{\"y\":{},\"z\":[]}]"
@@ -999,7 +951,6 @@ mod tests {
             err.message,
             "invalid trace JSONL line 1: record is not an object"
         );
-        // /\r?\n/ 切分、空白行跳过、行号按切分序号。
         let ok = parse_trace_records("\r\n{\"seq\":1}\r\n   \n{\"seq\":2}\n\n").unwrap();
         assert_eq!(ok.len(), 2);
         assert_eq!(ok[0].line, 2);

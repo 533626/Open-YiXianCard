@@ -182,9 +182,6 @@ struct CandidateEvaluationOptions<'a> {
     battle_seeds: Option<&'a [u32]>,
 }
 
-/// 求解器可用的工作线程数：默认 `available_parallelism()`；环境变量 `SOLVE_DECK_THREADS`（正整数）
-/// 可压低。多局并行的离线仿真里每局单线程最省 CPU（多线程定序每次评估的 CPU 约是单线程的 2.5 倍）；
-/// 各分块按顺序拼接，结果与线程数无关。
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn solver_parallelism() -> usize {
     use std::sync::OnceLock;
@@ -210,10 +207,6 @@ pub fn solve_deck(
     Ok(solve_deck_normalized(fixture, options))
 }
 
-/// 只评估指定阵型，不跑 fixture 原阵型的 baseline 战斗。
-///
-/// 结果与 `solve_deck(exact_deck_ids = deck_ids)` 的 `results[0].evaluation` 相同；`solve_deck` 在这条路径上
-/// 会先把原阵型完整打一场作 baseline，批量逐阵型评估（`solve_deck_batch`）用不到它，等于每个请求打两场。
 pub fn evaluate_exact_deck(
     fixture: &BattleFixture,
     side: PlayerSide,
@@ -230,7 +223,6 @@ pub fn evaluate_exact_deck(
     )
 }
 
-/// Keep RNG and synthetic-seed metadata while omitting unrequested events.
 pub fn evaluate_exact_deck_with_capture(
     fixture: &BattleFixture,
     side: PlayerSide,
@@ -249,8 +241,6 @@ pub fn evaluate_exact_deck_with_capture(
     Ok(evaluation)
 }
 
-/// Borrow shared sides through exact evaluation instead of cloning a fixture
-/// per request. Validation and all deck/seed normalization remain identical.
 #[allow(clippy::too_many_arguments)]
 pub fn evaluate_exact_deck_with_players(
     template: &BattleFixture,
@@ -322,8 +312,6 @@ fn evaluate_exact_deck_view(
     ))
 }
 
-/// Diagnostic preparation uses the production deck completion/variant path.
-/// Restrict to a single unique seed; callers must compare all emitted rows.
 #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
 pub fn prepare_exact_fixture(
     fixture: &BattleFixture,

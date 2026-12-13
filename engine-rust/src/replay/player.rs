@@ -12,7 +12,6 @@ pub(super) use crate::fixture::ORIGINAL_HP_MUTATION_RUNTIME_BUFF_NAMES;
 use crate::fixture::{apply_historical_card_patch, FixturePlayer, HistoricalCardOverride};
 use crate::model::{CardDefinition, PlayerSide};
 
-/// BattleCharacter.AfterHpModifyEffect:9774-9834, in current-build source order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum AfterHpModifyPhase {
     SpiritTurtleFootwork,
@@ -27,7 +26,6 @@ pub(super) enum AfterHpModifyPhase {
     HpLossLedgers,
 }
 
-/// OnTurnEnded 的 虚弱/破绽/困缚 逐层衰减量（BattleCharacter.cs:5686-5695）。
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct TurnEndStatusDecay {
     pub weakness: i64,
@@ -61,7 +59,6 @@ pub(super) const HP_MUTATION_SCOPE_EXCLUSIONS: [(&str, &str); 2] = [
 ];
 
 impl ReplayPlayer {
-    /// Original `AddHpCount`, whose lifetime is the whole battle.
     pub(super) fn add_hp_count(&self) -> i64 {
         self.hp_mutation.add_hp_count.max(0)
     }
@@ -78,7 +75,7 @@ impl ReplayPlayer {
         let mut hp = fixture.base_max_hp + fixture.extra_max_hp.unwrap_or(0);
         let max_hp_base = hp;
         // FateStrategy 140 (天衍-猛虎之躯) 的 hp/10 增益在开局钩子结算
-        // （apply_battle_start_opening_effects）中按当时当前生命计算：
+        // （apply_battle_start_opening_effects）中按当时当前生命计算。
         // 先手方开局伤害（如 11_000_001 天谕系）先扣血，140 再按扣后生命
         // 采样（oracle 锚点：mirror-32299000 pa_1c8ad428 cp0
         // p2.hp 97 vs 98：100 - 3 = 97 → 97/10 = 9，引擎构造期 100/10 = 10）。
@@ -104,8 +101,8 @@ impl ReplayPlayer {
         let initial_temp_life = fixture.last_round_life.unwrap_or(max_hp_base).max(0);
         let initial_defense = fixture.initial_defense.max(0);
         // 筋骨健壮（176 系）的战斗开始加血（ModifyHp(floor(TiPo / 7)) 等）在
-        // battle_start.rs 的 OnBattleStarted 天赋循环位置采样当前体魄执行，
-        // 不在构造期预置：原版 case 176（BattleCharacter.cs IL_1411）读取的是
+        // battle_start.rs 的 OnBattleStarted 天赋循环位置采样当前体魄执行。
+        // 不在构造期预置：原版 case 176（BattleCharacter.cs ）读取的是
         // 该天赋在天赋循环中的实时 TiPo，入冥（179）先触发 415 疯魔架势
         // ModifyTiPo(+1) 再被 20176 采样（oracle 锚点：pa_fcf69621
         // cp0 p2 10 = 70/7，构造期 69/7 = 9 少 1 血）。
@@ -123,22 +120,6 @@ impl ReplayPlayer {
             0
         };
         let initial_gun_stance = if endless_staff_stance { 1 } else { 0 };
-        let initial_sword_intent = (if fixture.talents.contains(&16) { 1 } else { 0 })
-            + (if fixture.talents.contains(&10_016) {
-                1
-            } else {
-                0
-            })
-            + (if fixture.talents.contains(&20_016) {
-                1
-            } else {
-                0
-            })
-            + (if fixture.talents.contains(&30_016) {
-                2
-            } else {
-                0
-            });
         let initial_star_power = 0;
         let initial_anima = fixture.initial_anima.max(0);
         let initial_hexagram = 0;
@@ -155,9 +136,6 @@ impl ReplayPlayer {
             && character_id != Some(4_000_003)
             && !fixture.xian_mo_strategies.contains(&27021)
         {
-            // Other characters pay the setup HP loss directly. The forging
-            // character's positive conversion is applied after ReplayState is
-            // assembled so it can enter the normal HP mutation pipeline.
             hp -= initial_meditation * 3;
         }
         let generating_interaction_upgrade = (if fixture.talents.contains(&127) { 1 } else { 0 })
@@ -194,12 +172,19 @@ impl ReplayPlayer {
                 fate_strategy_temp_datas: fixture.fate_strategy_temp_datas.clone(),
                 xian_mo_strategies: fixture.xian_mo_strategies.clone().into(),
                 xian_mo_temp_datas: fixture.xian_mo_temp_datas.clone(),
+                xian_mo_temp_arr_datas: fixture.xian_mo_temp_arr_datas.clone(),
                 talents: fixture.talents.clone().into(),
                 sword_forging_attack: fixture.talent_temp_datas.get("92").copied().unwrap_or(0),
+                permanent_attack_bonus: fixture
+                    .permanent_buff_temp_datas
+                    .get("20088")
+                    .copied()
+                    .unwrap_or(0),
                 talent_resonance_id: fixture.talent_resonance_id,
                 talent_resonance_temp_flags: Vec::new(),
                 ke_yin_card_ids: fixture.used_ke_yin_cards.clone(),
                 last_round_exp: fixture.last_round_exp,
+                last_round_life: initial_temp_life,
                 talent_199_card_ids: fixture
                     .talent_card_params
                     .get("199")
@@ -210,18 +195,16 @@ impl ReplayPlayer {
             .into(),
             core: ReplayCoreVitals {
                 hp,
+                battle_start_hp_snapshot: max_hp_base,
+                largest_single_hp_loss: 0,
                 max_hp: max_hp_base + initial_physique,
                 temp_life: initial_temp_life,
                 defense: initial_defense,
                 anima: initial_anima,
                 guard: fixture.initial_guard.max(0),
                 temporary_guard: 0,
-                // Talent 171's JiaGong is also an OnBattleStarted mutation;
-                // keep it beside WaiShang so opening order remains observable.
                 attack_bonus: 0,
                 physique: initial_physique,
-                // BattleCharacter.cs:149-153 只在上场永久值 > 0 时 SetBuffValue(TiPoShangXian)；
-                // 缺失时 GetBuffValue 为 0，:10256 的溢出判定按 0 比较。
                 physique_limit: fixture
                     .permanent_buff_temp_datas
                     .get("10024")
@@ -230,13 +213,9 @@ impl ReplayPlayer {
                 lost_max_hp_count: 0,
             },
             sword: ReplaySwordState {
-                sword_intent: initial_sword_intent,
+                sword_intent: 0,
                 pending_sword_intent_outside_card: 0,
                 sword_energy: 0,
-                // FateStrategy 333's metal activation + +2 sharpness now
-                // route through ReplayState::activate_element/gain_sharpness
-                // in battle_start.rs (post-construction) so the shared
-                // activate-element side-effect hooks run.
                 sharpness: 0,
                 metal_ring: 0,
                 cloud_chain: 0,
@@ -288,6 +267,7 @@ impl ReplayPlayer {
                 spring_flow: 0,
                 water_stealth: 0,
                 metal_iron_bone: 0,
+                xian_mo_ji_qu_xue: 0,
                 swift_burn_seal: if fixture.talents.contains(&140) { 1 } else { 0 },
                 metal_cauldron_drop: 0,
                 no_sharpness_for_attack: 0,
@@ -314,8 +294,6 @@ impl ReplayPlayer {
                 seal_suppressing_mindset: 0,
                 water_momentum_gain_count: 0,
                 five_elements_gourd: 0,
-                // FateStrategy 333's metal activation now routes through
-                // ReplayState::activate_element in battle_start.rs.
                 activated_elements: Vec::new(),
                 last_element: None,
                 used_water_spirit_card: 0,
@@ -357,6 +335,7 @@ impl ReplayPlayer {
                 six_yao_formation: 0,
                 spirit_formation_echo: 0,
                 spirit_formation_echo_triggered: false,
+                xian_mo_30014_echo: 0,
             }
             .into(),
             beng: ReplayBengQuanState {
@@ -418,10 +397,6 @@ impl ReplayPlayer {
             }
             .into(),
             status: ReplayStatusState {
-                // Talent 171's opening 外伤 is an OnBattleStarted ModifyBuffValue,
-                // not constructor state.  It must pass through the shared
-                // negative-status kernel so opposing 星蚀 (30103) can amplify
-                // the first negative-status gain.
                 external_injury: 0,
                 internal_injury: 0,
                 transient_internal_injury: 0,
@@ -495,9 +470,9 @@ impl ReplayPlayer {
                     .copied()
                     .unwrap_or(0)
                     .max(0),
-                qi_xing_jie_ming: 0, // FateStrategyFunctions.OnBattleStart 在 battle_start.rs 发放
-                jie_quan_shi: 0,     // FateStrategyFunctions.OnBattleStart 在 battle_start.rs 发放
-                tian_yan_feng_ling_duan_qu: 0, // 同上（431 风灵锻躯）
+                qi_xing_jie_ming: 0,
+                jie_quan_shi: 0,
+                tian_yan_feng_ling_duan_qu: 0,
                 next_anima_gain_bonus: 0,
                 dragon_first_attack_stealth: 0,
                 normal_attack_copy_previous: 0,
@@ -507,14 +482,33 @@ impl ReplayPlayer {
                 next_card_downgrade: 0,
                 xian_mo_13006_triggered: 0,
                 xian_mo_5011_pending_pu_gong: 0,
+                xian_mo_5012_triggered: false,
+                xian_mo_5013_triggered: 0,
+                xian_mo_5014_triggered: 0,
+                xian_mo_33003_triggered: 0,
+                xian_mo_33008_triggered: 0,
+                xian_mo_30017_revive: 0,
+                xian_mo_30025_chai_zhao: 0,
+                xian_mo_31003_triggered: 0,
+                xian_mo_31020_triggered: 0,
+                xian_mo_31023_triggered: 0,
+                xian_mo_31024_triggered: 0,
+                xian_mo_31026_triggered: 0,
+                xian_mo_31034_extra_actions: 0,
+                xian_mo_31015_pending: 0,
+                next_card_temporary_upgrade: 0,
+                mo_jian_zui_hun: 0,
+                mo_jian_used_count: 0,
+                yun_jian_bai_niao: 0,
+                xiaoyao_xin_fa: 0,
                 xian_mo_11003_wuxing_upgrades: 0,
                 xian_mo_7110_upgrades: 0,
                 skip_hp_deltas: Vec::new(),
-                cu_ju_fei_xi: 0,      // 同上（416 促局飞袭）
-                wu_you_ling_niang: 0, // 同上（407 无忧灵酿）
-                wu_jing_gua_yan: 0,   // 同上（395 无尽卦衍）
-                xing_yuan: 0,         // 同上（402 星缘）
-                ke_yin_jing_lei: 0,   // 同上（396 惊雷破敌）
+                cu_ju_fei_xi: 0,
+                wu_you_ling_niang: 0,
+                wu_jing_gua_yan: 0,
+                xing_yuan: 0,
+                ke_yin_jing_lei: 0,
                 fate_cycle: 0,
                 fate_cycle_slots: [0, 0],
                 plum_blossom_twice: 0,
@@ -586,6 +580,7 @@ impl ReplayPlayer {
                 ignore_weakness_attacks: 0,
                 next_attack_shatter_defense: 0,
                 attack_segments_performed: 0,
+                battle_attack_segments_total: 0,
                 extra_actions: 0,
                 agility: fixture.initial_agility.max(0),
                 action_again_count: 0,
@@ -598,6 +593,8 @@ impl ReplayPlayer {
                 lose_hp_count: 0,
                 lose_hp_times_count: 0,
                 actual_damage_carry: 0,
+                turn_damage_total: 0,
+                prev_turn_damage: 0,
                 wounded_count_carry: 0,
                 dan_ka_gong_ji_ji_shu: 0,
                 ji_lu_zong_ji_shang_zhi: 0,
@@ -620,10 +617,6 @@ impl ReplayPlayer {
                     .iter()
                     .enumerate()
                     .map(|(slot_index, card)| ReplayCardSlot {
-                        // 牌组升级（虎体 125 / 孤虚金书 198/338）不在构造期
-                        // 执行：原版在各自 OnBattleStarted 的天赋循环里做，
-                        // 晚于首位 actor 的 [开局] 降级（见 battle_start.rs
-                        // apply_actor_deck_start_effects 的注释与 oracle 锚点）。
                         card: prepare_fixture_deck_card(
                             fixture,
                             historical_overrides,
@@ -643,13 +636,6 @@ impl ReplayPlayer {
     }
 }
 
-/// Per-slot deck preparation shared by deck construction and the
-/// battle-start deck-upgrade boundary (battle_start.rs
-/// `apply_actor_deck_start_effects`): the fixture card is completed with
-/// the original config, Talent-52/FateStrategy-120 replacements applied,
-/// historical overrides patched and replay adaptation applied. Talent
-/// 125/198 upgrades intentionally run outside this helper, on the
-/// constructed slots, at each actor's own OnBattleStarted boundary.
 pub(super) fn prepare_fixture_deck_card(
     fixture: &FixturePlayer,
     historical_overrides: &[HistoricalCardOverride],
@@ -681,7 +667,6 @@ pub(super) fn prepare_fixture_deck_card(
 }
 
 impl ReplayPlayer {
-    /// XianMoStrategyFunctions.IsSwitchActive：先要求持有策略，缺省 tempData 视为 0（开启）。
     pub(super) fn xian_mo_switch_active(&self, strategy: i64) -> bool {
         self.identity.xian_mo_strategies.contains(&strategy)
             && self
@@ -762,8 +747,6 @@ impl ReplayPlayer {
     }
 
     fn hp_change_ke_yin_defense(&self) -> i64 {
-        // KeYinCardConfig 50147 拂清风 has otherParams[0] = 1. The original
-        // GetTotalKeYinOtherparam sums every matching battle entry.
         self.identity
             .ke_yin_card_ids
             .iter()
@@ -817,7 +800,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     fn on_actor_hp_mutated_hooks(&mut self, actor_side: PlayerSide, receipt: &HpMutationReceipt) {
         // Card_55 grants YeDuZhiYin(364); BattleCharacter.ModifyHp only converts it to
         // ExActionAgain on the owner's own turn (HasBuff(YeDuZhiYin) &&
-        // HasBuff(ZiShenHuiHe), BattleCharacter.cs:10124; ZiShenHuiHe is set at
+        // HasBuff(ZiShenHuiHe), BattleCharacter; ZiShenHuiHe is set at
         // OnTurnStarted and removed at OnTurnEnded, :3654/:6892). `is_own_turn`
         // covers the whole turn including its start/end phases, matching that lifetime.
         // oracle 锚点: hf-auto-deafedf4a321-0000 pa_6f7c9169 [2]
@@ -855,10 +838,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor(actor_side).core.hp,
             receipt.applied,
         );
-        // The three ledger fields are written inside the runtime layer
-        // (`apply_hp_delta_raw`) in lockstep with `ledger`; derive their
-        // receipts from it so a new ledger side effect cannot silently escape
-        // the observation contract.
         if receipt.ledger > 0 {
             self.record_counter_transition(
                 actor_side,
@@ -897,9 +876,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) -> HpMutationReceipt {
         let requested = delta;
         let mut delta = delta;
-        // 雪羽清风 FateStrategy 394（BattleCharacter.ModifyHp 正向分支）:
-        // 每次正向生命请求额外 +1。IsSwitchActive 的 tempData 缺失/0 视为开启，
-        // 非零关闭；成本、负向生命变化及被拒绝的变化不进入该分支。
         if !is_cost
             && delta > 0
             && (self
@@ -928,8 +904,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             delta += 1;
         }
-        // BattleCharacter.ModifyHp:9600-9603. HP requests do not consume the
-        // marker; the owner's turn-start phase decrements it.
         if !is_cost
             && delta < 0
             && self
@@ -953,8 +927,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.gain_sharpness(actor_side, delta);
                 return HpMutationReceipt::prevented(requested);
             }
-            // The verified current build globally permits healing to revive,
-            // but JinZhiFuHuo overrides both that flag and explicit permission.
             if self.actor(actor_side).core.hp <= 0
                 && self.actor(actor_side).chance.cannot_revive > 0
             {
@@ -965,8 +937,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             let temporary_guard = self.actor(actor_side).core.temporary_guard;
             self.modify_guard(actor_side, -1);
             self.actor_mut(actor_side).core.temporary_guard = (temporary_guard - 1).max(0);
-            // 一层护体抵挡整笔损失，所以记的是 delta（已过 no-hp-loss 标记）而不是 requested：
-            // requested 在被标记吞掉时是 0，会把"什么都没挡"记成挡了一大笔。
             if OBSERVE {
                 self.actor_mut(actor_side)
                     .prevention
@@ -990,11 +960,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
         }
+        if !is_cost && delta > 0 {
+            if delta >= 10
+                && self.is_xian_mo_effective(actor_side, 31022, 8)
+                && self.consume_card_random(actor_side, 31022) < 1
+            {
+                delta += delta * 50 / 100;
+            }
+            if self.is_xian_mo_effective(actor_side, 31031, 12) {
+                delta += 2;
+            }
+        }
         let mut bloom_fills_max_hp = false;
         if !is_cost && delta > 0 {
-            // BattleCharacter.ModifyHp:9650-9673. Egg-yolk zongzi increases
-            // Appetite before every positive modifier reads it; red-date
-            // zongzi is one-shot.
             if self.actor(actor_side).hp_mutation.egg_yolk_zongzi > 0 {
                 self.actor_mut(actor_side).hp_mutation.appetite += 1;
                 self.actor_mut(actor_side).hp_mutation.egg_yolk_zongzi -= 1;
@@ -1019,8 +997,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             );
             if overflow > 0 {
                 self.modify_actor_max_hp(actor_side, overflow);
-                // ModifyHp:10061-10072 sets hp to the new max even when
-                // ShunYing amplified the bloom's ModifyMaxHp request.
                 bloom_fills_max_hp = true;
             }
         }
@@ -1039,9 +1015,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 d.peak_hp = d.peak_hp.max(hp);
             });
         }
+        let single_loss = (-receipt.effect_delta()).max(0);
+        if single_loss > 0 {
+            let core = &mut self.actor_mut(actor_side).core;
+            if single_loss > core.largest_single_hp_loss {
+                core.largest_single_hp_loss = single_loss;
+            }
+        }
         self.apply_after_hp_modify_pipeline(actor_side, receipt.effect_delta());
-        // ModifyHp:10107 precedes LingYuanWaiFang:10112. Both can re-enter
-        // the target's defense hooks, so their order affects subsequent hits.
         if !is_cost && receipt.resolved > 0 {
             self.apply_heavenly_secret_reverse_from_gain(actor_side, receipt.resolved);
         }
@@ -1087,7 +1068,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         receipt
     }
 
-    /// The single executable entry for BattleCharacter.AfterHpModifyEffect.
     fn apply_after_hp_modify_pipeline(&mut self, actor_side: PlayerSide, actual_delta: i64) {
         static_phases! { phase in ORIGINAL_AFTER_HP_MODIFY_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] {
             match phase {
@@ -1149,11 +1129,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 AfterHpModifyPhase::BloodCalamity => {
                     if actual_delta < 0 && self.actor(actor_side).status.blood_calamity > 0 {
-                        // 原版 BattleCharacter.cs:10182-10186：
-                        // ModifyBuffValue(BuffType.XueGuangZhiZai, -1) 先于
-                        // ModifyBuffValue(BuffType.WaiShang, 1)。
-                        // 必须先扣减血光之灾层数，再走负面状态共享管线（避免负面状态
-                        // 触发反伤等二次扣血重入 ModifyHp 时递归无限触发）。
                         self.modify_blood_calamity(actor_side, -1);
                         self.add_actor_negative_status(actor_side, 105, 1);
                     }
@@ -1205,9 +1180,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } }
     }
 
-    /// Shared YanQi continuation for both ModifyHp and ModifyMaxHp. The nested
-    /// healing must re-enter the public HP pipeline; raw vitals mutation is not
-    /// an executable hook surface.
     pub(super) fn apply_yan_qi_healing(&mut self, actor_side: PlayerSide) {
         if self.actor(actor_side).fate.yan_qi <= 0 {
             return;

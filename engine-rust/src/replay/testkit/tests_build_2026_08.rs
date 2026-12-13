@@ -32,8 +32,6 @@ fn fixture(p1_cards: Vec<CardDefinition>, p2_cards: Vec<CardDefinition>) -> Batt
 
 #[test]
 fn talent_134_guard_is_granted_at_opponent_opening_boundary_after_fire_damage() {
-    // Talent 112 的火灵开局伤害来自 40_109 的先天火标记；p2 的桃枝如意
-    // 必须在 p1 opening 完成后才获得护体，故这笔 7 点伤害不能被护体消费。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.talents = vec![110, 40_109, 112];
     battle.players.p2.talents = vec![134];
@@ -42,7 +40,6 @@ fn talent_134_guard_is_granted_at_opponent_opening_boundary_after_fire_damage() 
     assert_eq!(state.p2.core.max_hp, 23);
     assert_eq!(state.p2.core.guard, 1);
 
-    // 无 Talent134 对照：伤害相同，但不应凭构造期默认获得护体。
     battle.players.p2.talents.clear();
     let control = ReplayState::test_from_fixture(&battle);
     assert_eq!(control.p2.core.hp, 23);
@@ -85,8 +82,6 @@ fn first_actor_talent_134_guard_precedes_opponent_golden_shuttle() {
 
 #[test]
 fn talent_184_defense_is_granted_at_opponent_opening_boundary_after_fire_damage() {
-    // Talent 112 的火灵开局伤害应先命中 p2；Talent 183 + FateStrategy 166
-    // 的体魄转防则要等 p2 自己进入 OnBattleStarted 才结算。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.talents = vec![110, 40_109, 112];
     battle.players.p2.talents = vec![183, 184];
@@ -96,8 +91,6 @@ fn talent_184_defense_is_granted_at_opponent_opening_boundary_after_fire_damage(
     assert_eq!(state.p2.core.physique, 2);
     assert_eq!(state.p2.core.defense, 2);
 
-    // Control: without Talent 184, the same opening damage has no defense
-    // to consume and no constructor-time Talent184 defense is present.
     battle.players.p2.talents = vec![183];
     let control = ReplayState::test_from_fixture(&battle);
     assert_eq!(control.p2.core.hp, 23);
@@ -113,8 +106,6 @@ fn first_actor_guard_and_defense_precede_opponent_innate_fire() {
     battle.players.p2.talents = vec![110, 40_109, 112];
 
     let state = ReplayState::test_from_fixture(&battle);
-    // P1's opening grants guard/defense before P2's innate fire. Fire spends
-    // guard first; it must not erase the two defense granted by Talent184.
     assert_eq!(state.p1.core.hp, 25);
     assert_eq!(state.p1.core.guard, 0);
     assert_eq!(state.p1.core.defense, 2);
@@ -144,7 +135,6 @@ fn cloud_sword_raging_flame_config_matches_build_24610558() {
     assert_eq!(base.attack_count, Some(1));
     assert_eq!(base.other_params, vec![1]);
     assert_eq!(base.action_again, Some(true));
-    // 稀有度档位：10401 攻击 10、20401 攻击 16，otherParams[0] 恒为 1。
     assert_eq!(
         original_card_definition_by_id(10_401).unwrap().attack,
         Some(10)
@@ -173,9 +163,9 @@ fn cloud_sword_raging_flame_attacks_and_grants_external_injury_and_extra_action(
 
     let action_again = state.test_execute_one_card(PlayerSide::P1);
 
-    assert!(action_again); // CardConfig actionAgain=true
-    assert_eq!(state.p2.core.hp, 26); // 4 攻
-    assert_eq!(state.p2.status.external_injury, 1); // 击伤 → 外伤+1
+    assert!(action_again);
+    assert_eq!(state.p2.core.hp, 26);
+    assert_eq!(state.p2.status.external_injury, 1);
                                                     // ExActionAgain+1 在同一事务的再次行动结算后被消费
                                                     // （BattleExecuter.cs:2040-2042 在成功再次行动后 RemoveBuff），
                                                     // 与配置 actionAgain 合并为一次重复行动。
@@ -211,7 +201,6 @@ fn cloud_sword_raging_flame_attack_fully_absorbed_by_defense_is_not_a_wound() {
 fn frenzy_stance_config_matches_build_24610558() {
     let base = original_card_definition_by_id(415).expect("missing 疯魔架势");
     assert_eq!(base.other_params, vec![3]);
-    // 稀有度档位 冥 4/5。
     assert_eq!(
         original_card_definition_by_id(10_415).unwrap().other_params,
         vec![4]
@@ -232,44 +221,39 @@ fn frenzy_stance_grants_min_and_physique_on_own_negative_status_gain() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    assert_eq!(state.p1.status.meditation, 3); // 冥+3
+    assert_eq!(state.p1.status.meditation, 3);
     assert_eq!(state.p1.core.hp, 21); // 冥副作用 abs(delta)*3（BattleCharacter.cs:8715-8730）
-    assert_eq!(state.p1.core.physique, 3); // 被动：获得 3 层负面状态 → 3 体魄
-    assert_eq!(state.p1.core.max_hp, 33); // 体魄同步生命上限
+    assert_eq!(state.p1.core.physique, 3);
+    assert_eq!(state.p1.core.max_hp, 33);
 }
 
 #[test]
 fn frenzy_stance_passive_fires_on_both_gain_and_loss_of_negative_statuses() {
     let stance = original_card_definition_by_id(415).expect("missing 疯魔架势");
     let mut state = ReplayState::test_from_fixture(&fixture(deck(stance), deck(basic_attack())));
-    // 原版体魄上限 5；体魄超过上限的部分按 1:1 回血。
     state.test_configure_p1(|player| player.core.physique_limit = 5);
 
-    // 获得 2 层内伤 → 2 体魄。
     state.modify_actor_negative_status(PlayerSide::P1, 100, 2);
     assert_eq!(state.p1.status.internal_injury, 2);
     assert_eq!(state.p1.core.physique, 2);
     assert_eq!(state.p1.core.hp, 30);
 
-    // 失去 1 层 → 再 +1 体魄。
     state.modify_actor_negative_status(PlayerSide::P1, 100, -1);
     assert_eq!(state.p1.status.internal_injury, 1);
     assert_eq!(state.p1.core.physique, 3);
     assert_eq!(state.p1.core.hp, 30);
 
-    // 获得/失去冥（367）同样触发被动，并附带冥的扣血/回血副作用。
-    // 冥 +3：体魄 3→6（上限 5，超出 1 → 回血 1）；冥副作用 -9。
     state.modify_actor_negative_status(PlayerSide::P1, 367, 3);
     assert_eq!(state.p1.status.meditation, 3);
-    assert_eq!(state.p1.core.hp, 22); // 30 - 9 + 1
-    assert_eq!(state.p1.core.physique, 6); // +3
+    assert_eq!(state.p1.core.hp, 22);
+    assert_eq!(state.p1.core.physique, 6);
 
     // 冥 -1：冥副作用再扣 3（BattleCharacter.cs:8715-8730 对非 4000003
     // 角色获得与失去都按 abs(delta)*3 扣血）；被动 +1 体魄 → 超限回血 1。
     state.modify_actor_negative_status(PlayerSide::P1, 367, -1);
     assert_eq!(state.p1.status.meditation, 2);
-    assert_eq!(state.p1.core.hp, 20); // 22 - 3 + 1
-    assert_eq!(state.p1.core.physique, 7); // 失去也触发被动 +1
+    assert_eq!(state.p1.core.hp, 20);
+    assert_eq!(state.p1.core.physique, 7);
 }
 
 #[test]
@@ -298,8 +282,6 @@ fn frenzy_stance_raises_max_hp_before_meditation_removal_heals_4000003() {
 
 #[test]
 fn frenzy_stance_passive_requires_card_415_in_deck() {
-    // 被动以 HasCardInDeck(415) 为条件；无 415 的角色获得/失去负面状态
-    // 不获得体魄。
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
 
@@ -317,7 +299,6 @@ fn frenzy_stance_passive_fires_on_entangle_consumed_by_action_again() {
     let mut state = ReplayState::test_from_fixture(&fixture(deck(stance), deck(basic_attack())));
     state.test_configure_p1(|player| player.status.entangle = 2);
 
-    // 直接走 action-again 消费路径：缠绕 1 层被消耗。
     state.modify_actor_negative_status(PlayerSide::P1, 104, -1);
     assert_eq!(state.p1.status.entangle, 1);
     assert_eq!(state.p1.core.physique, 1);
@@ -335,10 +316,10 @@ fn frenzy_stance_battle_start_meditation_triggers_passive_and_hp_side_effect() {
     battle.players.p1.talents = vec![179];
     let state = ReplayState::test_from_fixture(&battle);
 
-    assert_eq!(state.p1.status.meditation, 1); // 开局冥+1
-    assert_eq!(state.p1.core.physique, 1); // 415 被动：+1 体魄
-    assert_eq!(state.p1.core.max_hp, 31); // 体魄同步生命上限
-    assert_eq!(state.p1.core.hp, 27); // 冥副作用 -3（非 4000003）
+    assert_eq!(state.p1.status.meditation, 1);
+    assert_eq!(state.p1.core.physique, 1);
+    assert_eq!(state.p1.core.max_hp, 31);
+    assert_eq!(state.p1.core.hp, 27);
 }
 
 #[test]
@@ -363,9 +344,6 @@ fn frenzy_stance_battle_start_meditation_heals_character_4000003() {
 
 #[test]
 fn battle_start_orders_later_meditation_after_earlier_opening_damage() {
-    // BattleCharacter.OnBattleStarted is actor-owned and ordered by the first
-    // player.  A先手卜命 opening hit must land before the后手 4000003 Talent
-    // 179 冥 gain, so the latter's +3 healing is not capped at full HP.
     let divination =
         original_card_definition_by_id(11_000_001).expect("missing current-build fate divination");
     let mut battle = fixture(deck(basic_attack()), deck(divination));
@@ -399,7 +377,6 @@ fn wan_shi_ru_yi_opening_reads_downgraded_deck_slot_params() {
     assert_eq!(state.p1.deck.slots[0].card.id, 11_000_013);
     assert_eq!(state.p1.fate.exorcism, 1);
 
-    // 对照：无厄劫缠身降级时按原卡参数发 2 层辟邪。
     let mut battle = fixture(deck(wan_shi_ru_yi), deck(basic_attack()));
     battle.first_player_side = PlayerSide::P2;
     let control = ReplayState::test_from_fixture(&battle);
@@ -424,13 +401,10 @@ fn hard_branch_bamboo_sustain_divisor_survives_plain_variant() {
     battle.players.p2.active_slot_count = 2;
     battle.max_actor_turns = Some(4);
     let mut state = ReplayState::test_from_fixture(&battle);
-    // p1 回合 1：普通攻击。
     state.test_play_actor_turn();
-    // p2 回合 1：9020027（防 8，count 1，per 4）→ 回合结束 p1 受 8/4=2。
     state.test_advance_actor();
     state.test_play_actor_turn();
     assert_eq!(state.p1.core.hp, 28);
-    // p1 回合 2：普通攻击（p2 防 8→5）。
     state.test_advance_actor();
     state.test_play_actor_turn();
     // p2 回合 2 开始：防御减半（5→2，BattleCharacter.cs OnTurnStarted
@@ -439,7 +413,7 @@ fn hard_branch_bamboo_sustain_divisor_survives_plain_variant() {
     state.test_advance_actor();
     state.test_play_actor_turn();
     assert_eq!(state.p2.core.defense, 8);
-    assert_eq!(state.p1.core.hp, 26); // 30 - 2 - 2；除数被清零则停在 28
+    assert_eq!(state.p1.core.hp, 26);
 }
 
 #[test]
@@ -457,10 +431,7 @@ fn calamity_opening_damage_reads_current_downgraded_slot_card() {
     let mut battle = fixture(deck(calamity_r2), deck(calamity_base));
     battle.first_player_side = PlayerSide::P2;
     let state = ReplayState::test_from_fixture(&battle);
-    // p2 先结算开局：把 p1 格 0 的 11020018 降级为 11010018。
     assert_eq!(state.p1.deck.slots[0].card.id, 11_010_018);
-    // p1 再结算：目标 p2 格 0 的 11000018（rarity 0，无法降级）→
-    // 造成当前格位卡（11010018）otherParams[1]=9 伤害给 p2。
     assert_eq!(state.p2.core.hp, 30 - 9);
 }
 
@@ -476,13 +447,11 @@ fn frenzy_stance_turn_end_decay_triggers_passive() {
         player.status.entangle = 1;
     });
 
-    // p1 行动一整回合：415 冥+3 → 3 体魄；turn-end 衰减（虚弱 1 层 +
-    // 困缚 1 层，每回合每状态各衰减 1 层）→ +2 体魄。
     state.test_play_actor_turn();
 
     assert_eq!(state.p1.status.weakness, 1);
     assert_eq!(state.p1.status.entangle, 0);
-    assert_eq!(state.p1.core.physique, 5); // 3（冥）+ 2（衰减）
+    assert_eq!(state.p1.core.physique, 5);
 }
 
 #[test]
@@ -495,7 +464,6 @@ fn water_spring_rain_config_matches_build_24610558() {
         Some(3),
         "Sustain"
     );
-    // 10428/20428 水势 4/6、海潮 1（24589371 起数值档位）。
     assert_eq!(
         original_card_definition_by_id(10_428).unwrap().other_params,
         vec![4, 1]
@@ -521,10 +489,10 @@ fn water_spring_rain_grants_water_momentum_and_tide_not_hp() {
         0,
     );
 
-    assert_eq!(state.p1.elements.water_momentum, 2); // 水势+otherParams[0]
-    assert_eq!(state.p1.fate.tide, 1); // 海潮+otherParams[1]
-    assert_eq!(state.p1.core.hp, 30); // 不再加生命
-    assert_eq!(state.p1.core.max_hp, 30); // 不再加生命上限
+    assert_eq!(state.p1.elements.water_momentum, 2);
+    assert_eq!(state.p1.fate.tide, 1);
+    assert_eq!(state.p1.core.hp, 30);
+    assert_eq!(state.p1.core.max_hp, 30);
 }
 
 #[test]
@@ -540,10 +508,10 @@ fn water_spring_rain_card_17_keeps_old_hp_behavior() {
         0,
     );
 
-    assert_eq!(state.p1.elements.water_momentum, 0); // 17 不加直接水势
-    assert_eq!(state.p1.fate.tide, 1); // 海潮+otherParams[1]
-    assert_eq!(state.p1.core.hp, 34); // 生命+otherParams[0]=4
-    assert_eq!(state.p1.core.max_hp, 34); // 生命上限+4
+    assert_eq!(state.p1.elements.water_momentum, 0);
+    assert_eq!(state.p1.fate.tide, 1);
+    assert_eq!(state.p1.core.hp, 34);
+    assert_eq!(state.p1.core.max_hp, 34);
 }
 
 #[test]
@@ -561,11 +529,9 @@ fn water_spring_rain_tide_converts_to_water_momentum_at_turn_start() {
     assert_eq!(state.p1.fate.tide, 1);
     assert_eq!(state.p1.elements.water_momentum, 2);
 
-    // 完整回合：回合开始海潮 1 层转水势（槽位已被直接结算标记使用，
-    // 本回合打出后续普通攻击，不再重复 428 效果）。
     state.test_play_actor_turn();
-    assert_eq!(state.p1.elements.water_momentum, 3); // 2 + 1（海潮转换）
-    assert_eq!(state.p1.fate.tide, 1); // 海潮不消耗
+    assert_eq!(state.p1.elements.water_momentum, 3);
+    assert_eq!(state.p1.fate.tide, 1);
 }
 
 #[test]
@@ -601,25 +567,22 @@ fn extreme_flying_snow_step_grants_anima_and_agility_without_rear_move() {
     battle.players.p1.initial_anima = 3;
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    // 走牌体直调路径（不做再次行动结算），直接观察身法 +10。
     state.test_apply_card_effect(PlayerSide::P1, &step, 0);
 
-    assert_eq!(state.p1.core.anima, 6); // 灵气+3
-    assert_eq!(state.p1.turn.agility, 10); // 身法+10
-    assert_eq!(state.p1.core.hp, 30); // 无后招 → 不回血
+    assert_eq!(state.p1.core.anima, 6);
+    assert_eq!(state.p1.turn.agility, 10);
+    assert_eq!(state.p1.core.hp, 30);
 }
 
 #[test]
 fn extreme_flying_snow_step_transaction_grants_agility_action_again() {
-    // 完整事务：身法 10 达到再次行动阈值（BattleExecuter 身法>=10 消耗 10
-    // 再次行动），身法被消费为 0。
     let step = original_card_definition_by_id(425).expect("missing 极•飞鸿踏雪");
     let mut state = ReplayState::test_from_fixture(&fixture(deck(step), deck(basic_attack())));
 
     let action_again = state.test_execute_one_card(PlayerSide::P1);
 
-    assert!(action_again); // 身法再次行动
-    assert_eq!(state.p1.turn.agility, 0); // 身法 10 被再次行动消耗
+    assert!(action_again);
+    assert_eq!(state.p1.turn.agility, 0);
     assert_eq!(state.p1.core.anima, 3);
 }
 
@@ -630,13 +593,13 @@ fn extreme_flying_snow_step_heals_on_rear_move() {
     battle.players.p1.initial_anima = 1;
     let mut state = ReplayState::test_from_fixture(&battle);
     state.test_configure_p1(|player| player.fate.next_rear_move_bypass = 1);
-    state.modify_actor_hp(PlayerSide::P1, -10, false, false); // 留出回血空间
+    state.modify_actor_hp(PlayerSide::P1, -10, false, false);
 
     state.test_apply_card_effect(PlayerSide::P1, &step, 0);
 
     assert_eq!(state.p1.core.anima, 4);
     assert_eq!(state.p1.turn.agility, 10);
-    assert_eq!(state.p1.core.hp, 26); // 20 + 后招回血 6
+    assert_eq!(state.p1.core.hp, 26);
 }
 
 #[test]
@@ -669,13 +632,12 @@ fn extreme_kunwu_metal_ring_activates_elements_and_enhances_defense_and_sharpnes
 
     let action_again = state.test_execute_one_card(PlayerSide::P1);
 
-    assert!(action_again); // 再次行动
+    assert!(action_again);
     assert_eq!(state.p1.elements.activated_earth, 1);
     assert_eq!(state.p1.elements.activated_metal, 1);
     assert_eq!(state.p1.sword.metal_ring, 1);
-    assert!(state.p1.deck.slots[0].skipped); // Sustain 卡用后移除
+    assert!(state.p1.deck.slots[0].skipped);
 
-    // 持续：每次加防或加锋锐时多加 1。
     state.gain_defense(PlayerSide::P1, 3);
     assert_eq!(state.p1.core.defense, 4);
     state.gain_sharpness(PlayerSide::P1, 2);
@@ -684,8 +646,6 @@ fn extreme_kunwu_metal_ring_activates_elements_and_enhances_defense_and_sharpnes
 
 #[test]
 fn extreme_kunwu_metal_ring_rarity_tiers_scale_the_persistent_amount() {
-    // 10426/20426 的持续层数 2/3，走 base id 归一化后由同一 handler 读取
-    // otherParams[0] 自动覆盖。
     let mut state = ReplayState::test_from_fixture(&fixture(
         deck(original_card_definition_by_id(20_426).expect("missing 20426")),
         deck(basic_attack()),
@@ -719,23 +679,21 @@ fn card_19_with_talent_20096_is_frenzy_sword_under_frenzy_dragon_swallows_cloud(
         },
         deck(basic_attack()),
     );
-    battle.players.p1.character_id = Some(1_000_005); // 剑修
+    battle.players.p1.character_id = Some(1_000_005);
     battle.players.p1.talents = vec![20_096];
-    battle.players.p1.active_slot_count = 8; // 多卡按牌组顺序逐张打出
+    battle.players.p1.active_slot_count = 8;
     let mut state = ReplayState::test_from_fixture(&battle);
 
     let cheng_xin = original_card_definition_by_id(19).expect("missing 澄心剑胚");
-    // 无狂龙吞云时 19+20096 只是云剑（IsYunJian），不是狂剑（IsKuangJian）。
     assert!(super::support::is_cloud_sword(&state.p1, &cheng_xin));
     assert!(!super::support::is_frenzy_sword_for_actor(
         &state.p1, &cheng_xin
     ));
 
-    state.test_execute_one_card(PlayerSide::P1); // 50 狂龙吞云
+    state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.p1.sword.frenzy_dragon_swallows_cloud, 1);
     assert_eq!(state.p1.sword.frenzy_sword, 1);
 
-    // 19 澄心剑胚（运行时已改名「云剑•澄心」）→ 狂剑+1：1→2。
     state.test_execute_one_card(PlayerSide::P1);
     assert!(super::support::is_frenzy_sword_for_actor(
         &state.p1, &cheng_xin
@@ -747,7 +705,7 @@ fn card_19_with_talent_20096_is_frenzy_sword_under_frenzy_dragon_swallows_cloud(
     let hp_before = state.p2.core.hp;
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(hp_before - state.p2.core.hp, 14);
-    assert_eq!(state.p1.sword.frenzy_sword, 3); // 一式自身也计入狂剑
+    assert_eq!(state.p1.sword.frenzy_sword, 3);
 
     // 1000035 狂剑•二式：Card_1000035.cs:85,125 命中数 = 1 + 狂剑层数。
     // 此时狂剑 3 层 → 4 段 × attack（0 防目标全段命中）。
@@ -761,7 +719,6 @@ fn card_19_with_talent_20096_is_frenzy_sword_under_frenzy_dragon_swallows_cloud(
     assert_eq!(state.p1.sword.frenzy_sword, 4);
 }
 
-// ---- 第二批 build 24610558 极卡（HF 语料 mirror-32219000-human-01）----
 
 #[test]
 fn extreme_frenzy_sword_first_form_config_matches_build_24610558() {
@@ -794,20 +751,15 @@ fn extreme_frenzy_sword_first_form_adds_kuang_jian_count_per_use() {
     // 本牌 body 先读（不含本次）、OnAfterExecuted 狂剑+1 后计数才含本次。
     let form = original_card_definition_by_id(1000099).expect("missing 极•狂剑一式");
     let mut battle = fixture(deck(form.clone()), deck(basic_attack()));
-    battle.players.p1.initial_anima = 1; // 满足费用
+    battle.players.p1.initial_anima = 1;
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.sword.frenzy_sword = 2;
 
     state.test_apply_card_effect(PlayerSide::P1, &form, 0);
 
-    // 1 攻 + 狂剑 2 层 × otherParams[0]=1 = 3；body 阶段读取的是本次前的计数。
     assert_eq!(state.p2.core.hp, 30 - 3);
-    // test_apply_card_effect 走完整出牌事务：OnAfterExecuted 狂剑+1
-    // （极•狂剑一式自身算狂剑）。
     assert_eq!(state.p1.sword.frenzy_sword, 3);
 
-    // 完整事务：OnAfterExecuted 狂剑+1（极•狂剑一式自身算狂剑），
-    // 配置 actionAgain → 再次行动。
     let mut state = ReplayState::test_from_fixture(&fixture(deck(form), deck(basic_attack())));
     state.p1.sword.frenzy_sword = 2;
     let action_again = state.test_execute_one_card(PlayerSide::P1);
@@ -836,23 +788,22 @@ fn extreme_ling_xi_sword_formation_converts_capped_sword_intent_to_anima() {
     // 24811621 起 def=6（24705509 为 4，24666769 为 2）。
     let formation = original_card_definition_by_id(1000100).expect("missing 极•灵犀剑阵");
     let mut battle = fixture(deck(formation.clone()), deck(basic_attack()));
-    battle.players.p1.initial_anima = 1; // 满足费用
+    battle.players.p1.initial_anima = 1;
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.sword.sword_intent = 5;
 
     state.test_apply_card_effect(PlayerSide::P1, &formation, 0);
 
-    assert_eq!(state.p1.core.defense, 6); // 防+6
-    assert_eq!(state.p1.core.anima, 6); // 灵气 1 + 剑意 5
+    assert_eq!(state.p1.core.defense, 6);
+    assert_eq!(state.p1.core.anima, 6);
     assert_eq!(state.p1.sword.sword_intent, 0);
 
-    // 超过 otherParams[0]=8 的部分保留。
     let mut battle = fixture(deck(formation.clone()), deck(basic_attack()));
     battle.players.p1.initial_anima = 1;
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.sword.sword_intent = 10;
     state.test_apply_card_effect(PlayerSide::P1, &formation, 0);
-    assert_eq!(state.p1.core.anima, 9); // 1 + 8
+    assert_eq!(state.p1.core.anima, 9);
     assert_eq!(state.p1.sword.sword_intent, 2);
 }
 
@@ -866,8 +817,6 @@ fn spirit_claw_negative_anima_card_grants_bonus() {
 
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 双鬼拍门：7 攻 × 2 段 + 灵爪 +3/段 = 10/段；先给双方外伤 1，
-    // 目标带外伤 → 每段 +1 → 共 22。
     assert_eq!(state.p2.core.hp, 30 - 22);
     assert_eq!(state.p2.status.internal_injury, 2);
     assert_eq!(state.p2.status.external_injury, 1);
@@ -875,7 +824,6 @@ fn spirit_claw_negative_anima_card_grants_bonus() {
 
 #[test]
 fn spirit_claw_anima_card_desc_anima_still_grants_bonus() {
-    // desc 含「灵气」的卡（势如破竹 10010033）保持 +3（既有行为）。
     let card = original_card_definition_by_id(10_010_033).expect("missing 势如破竹");
     let mut battle = fixture(deck(card.clone()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![152];
@@ -885,14 +833,11 @@ fn spirit_claw_anima_card_desc_anima_still_grants_bonus() {
 
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 势如破竹 10010033：11 攻 + 3（耗 3 灵气 ×1 攻）+ 灵爪 3 = 23，
-    // 耗灵获得的 3 气势 → +30% → 23×1.3 = 29.9 → 29。
     assert_eq!(state.p2.core.hp, 1);
 }
 
 #[test]
 fn spirit_claw_non_anima_card_grants_nothing() {
-    // 迎风掌 10000028：desc 无「灵气」、anima 无（非负）→ 不触发。
     let palm = original_card_definition_by_id(10_000_028).expect("missing 迎风掌");
     let mut battle = fixture(deck(palm.clone()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![152];
@@ -901,7 +846,6 @@ fn spirit_claw_non_anima_card_grants_nothing() {
 
     state.test_apply_card_effect(PlayerSide::P1, &palm, 0);
 
-    // 迎风掌 10000028：4 攻 × 2 段 = 8。
     assert_eq!(state.p2.core.hp, 30 - 8);
 }
 
@@ -920,17 +864,16 @@ fn seven_stars_borrowed_life_converts_star_power_on_first_death() {
     battle.players.p1.fate_strategies = vec![436];
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    assert_eq!(state.p1.fate.qi_xing_jie_ming, 3); // 开局发放
+    assert_eq!(state.p1.fate.qi_xing_jie_ming, 3);
     state.modify_star_power(PlayerSide::P1, 5);
-    state.modify_actor_hp(PlayerSide::P1, -33, false, false); // 30 → -3
+    state.modify_actor_hp(PlayerSide::P1, -33, false, false);
 
-    assert!(state.death_winner().is_none()); // 转换后生命 > 0，继续战斗
-    assert_eq!(state.p1.core.hp, 12); // -3 + 5×3
-    assert_eq!(state.p1.core.max_hp, 45); // 30 + 5×3
+    assert!(state.death_winner().is_none());
+    assert_eq!(state.p1.core.hp, 12);
+    assert_eq!(state.p1.core.max_hp, 45);
     assert_eq!(state.p1.astrology.star_power, 0);
-    assert_eq!(state.p1.fate.qi_xing_jie_ming, 0); // 标记一次性消耗
+    assert_eq!(state.p1.fate.qi_xing_jie_ming, 0);
 
-    // 标记已消耗：再次生命 ≤ 0 → 正常判负。
     state.modify_actor_hp(PlayerSide::P1, -40, false, false);
     assert_eq!(state.death_winner(), Some(PlayerSide::P2));
 }
@@ -942,7 +885,7 @@ fn seven_stars_borrowed_life_without_marker_does_not_revive() {
     let mut state = ReplayState::test_from_fixture(&battle);
 
     state.modify_star_power(PlayerSide::P1, 5);
-    state.actor_mut(PlayerSide::P1).fate.qi_xing_jie_ming = 0; // 标记已消耗
+    state.actor_mut(PlayerSide::P1).fate.qi_xing_jie_ming = 0;
     state.modify_actor_hp(PlayerSide::P1, -33, false, false);
 
     assert_eq!(state.death_winner(), Some(PlayerSide::P2));

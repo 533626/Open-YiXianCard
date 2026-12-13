@@ -18,8 +18,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         match base_id {
             136 => {
                 self.gain_water_momentum(actor_side, param0(card));
-                // Card_136.cs:88-89 directly calls ModifyBuffValue on the
-                // two JiHuo* counters.  This is deliberately not the
+                // Card_136-89 directly calls ModifyBuffValue on the
+                // two JiHuo* counters. This is deliberately not the
                 // semantic ActiveWuXing/activate_element path: generated
                 // element/full semantic callbacks do not run, while direct
                 // JiHuo gain hooks such as Talent 138 still do.

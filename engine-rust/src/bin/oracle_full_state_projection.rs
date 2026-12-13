@@ -55,8 +55,8 @@ fn run() -> Result<(), String> {
             other => return Err(format!("unknown option: {other}")),
         }
     }
-    let case_id = case_id.ok_or_else(|| "--case-id is required")?;
-    let fixture_path = fixture.ok_or_else(|| "--fixture is required")?;
+    let case_id = case_id.ok_or("--case-id is required")?;
+    let fixture_path = fixture.ok_or("--fixture is required")?;
     let declarations_path = declarations.unwrap_or_else(|| {
         default_path(
             &repo_root,

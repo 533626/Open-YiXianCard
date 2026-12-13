@@ -2,9 +2,9 @@ use super::support::{normalized_base_id, opponent_side, other_param};
 use super::{Element, ReplayState};
 use crate::model::{CardDefinition, PlayerSide};
 
-/// Base ids handled by `apply_body_card_effect` (kept in sync with the
-/// match arms below). `card_routing` uses this to pin the sect-routing
-/// invariant: the body kernel must never claim another sect's ids.
+// / Base ids handled by `apply_body_card_effect` (kept in sync with the
+// / match arms below). `card_routing` uses this to pin the sect-routing
+// / invariant: the body kernel must never claim another sect's ids.
 #[cfg(test)]
 pub(super) const BODY_HANDLED_IDS: &[i64] = &[
     10_000_102, 10_000_103, 10_000_104, 10_000_105, 10_000_106, 10_000_107, 10_000_108, 10_000_109,
@@ -40,7 +40,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 attacked |= self.attack_by_config(actor_side, card, bonus, slot);
             }
             10_000_104 => {
-                if slot.is_multiple_of(2) {
+                if self.active_grid_number().map_or(slot.is_multiple_of(2), |g| g.rem_euclid(2) == 0) {
                     self.apply_configured_physique(actor_side, card);
                 } else {
                     self.modify_momentum(actor_side, other_param(card, 0));
@@ -82,7 +82,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.gain_agility(actor_side, gain);
             }
             10_000_109 => {
-                // Both segment inputs are frozen before either attack.
                 let first = card.attack.unwrap_or(0) + self.actor(actor_side).core.anima;
                 let second =
                     card.attack.unwrap_or(0) + self.known_negative_status_count(actor_side);
@@ -121,13 +120,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         self.actor_mut(actor_side).beng.quan_stance += 1;
                     }
                 }
-                // BattleCharacter.SwitchJiaShi (CardActionBase.cs:5570) runs
-                // 335/349/429 fate bonuses on every stance-switch card,
-                // locked or not; 429 (强攻架势) needs the post-switch stance.
                 self.apply_fate_strategy_stance_switch(actor_side);
             }
             222 => {
-                // Card_222.cs（build 25796222）：先无条件身法 otherParams[0]；拳 → 再加 [1]；
+                // Card_222.cs（build 25796222）：先无条件身法 otherParams[0]；拳 → 再加 [1]。
                 // 棍 → 攻击。两种架势都没有（如幻羽鹦复制给无架势方）时只加 [0]、不攻击。
                 // 旧 build 无架势不加身法（oracle：hf-latest-33333000 pa_f24529a3）。
                 self.gain_agility(actor_side, other_param(card, 0).max(0));
@@ -136,9 +132,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 } else if self.actor(actor_side).beng.gun_stance > 0 {
                     attacked |= self.attack_by_config(actor_side, card, 0, slot);
                 }
-                // CardActionBase.SwitchJiaShi：拳→棍、棍→拳；两者皆无时不加任何架势。
                 if self.has_locked_li_stance(actor_side) {
-                    // 335/349 锁定架势：不切换，只结算命运策略效果。
                 } else if self.actor(actor_side).beng.quan_stance > 0 {
                     self.actor_mut(actor_side).beng.quan_stance -= 1;
                     self.actor_mut(actor_side).beng.gun_stance += 1;
@@ -146,7 +140,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.actor_mut(actor_side).beng.gun_stance -= 1;
                     self.actor_mut(actor_side).beng.quan_stance += 1;
                 }
-                // 429 强攻架势按切换后的最终架势发奖（拳→+1 气势，棍→+1 加攻）。
                 self.apply_fate_strategy_stance_switch(actor_side);
             }
             73 => {
@@ -168,7 +161,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             381 => {
-                // 灵羽 Card_381.cs：先 Attack(dst, attack, attackCount)，
+                // 灵羽 Card_381.cs：先 Attack(dst, attack, attackCount)。
                 // 攻击完成后才 ModifyAnima(anima) → ModifyTiPo(physique) →
                 // ShenFa+otherParams[0]。顺序影响 F432 等按攻击时刻灵气
                 // 读数的命运策略（oracle 锚点：mirror-32219000-human-01
@@ -222,7 +215,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     other_param(card, 0).max(0);
                 // 原版：Card_9000027.cs 只在 otherParams[0] > 0 时安装
                 // YingZhiZhu；回合结束伤害除数固定读 9020027 配置
-                // otherParams[1]=4（BattleCharacter.cs:6080），非持续变体
+                // otherParams[1]=4，非持续变体
                 // （9000027/9010027）不得把已安装的除数清零。
                 if other_param(card, 1) > 0 {
                     self.actor_mut(actor_side)
@@ -231,7 +224,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             377 => {
-                // 原版 Card_377.cs:81-83 水灵激活时读持有者持久
+                // 原版 Card_377-83 水灵激活时读持有者持久
                 // ActualDamage(302)（残留 + 本卡）转水势。
                 let bonus = (self.actor(actor_side).turn.anima_gain_count
                     + self.actor(actor_side).elements.water_momentum_gain_count)
@@ -273,10 +266,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let tries = self.actor(actor_side).core.physique / step;
                 let mut removed = 0;
                 for ordinal in 0..tries {
-                    // Card_82 对任何非 -1 参数都 ModifyBuffValue((BuffType)param, -1) 并计 1；
+                    // Card_82 对任何非 -1 参数都 ModifyBuffValue((BuffType)param, -1) 并计 1。
                     // 不存在的 buff 负增量直接 return（BattleCharacter.ModifyBuffValue:8847）。
                     // 镜像带错位时会读到非负面状态值（oracle pa_834a2de3 读到
-                    // 7000029）：0 与卡牌 id 量级不是 BuffConfig 类型 → 只计数；3 为星力 → -1；
+                    // 7000029）：0 与卡牌 id 量级不是 BuffConfig 类型 → 只计数；3 为星力 → -1。
                     // 其余类型仍按非法决策 fail closed。
                     if self.synthetic_decision_seed.is_none() {
                         if let Some(&value) = self.decision_tape.first() {
@@ -309,8 +302,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // physique (ModifyTiPo) before the agility gain.
                 self.apply_configured_physique(actor_side, card);
                 self.gain_agility(actor_side, other_param(card, 0).max(0));
-                // Build 25981480: divide before the HuaShen multiplier, so
-                // odd agility still loses its remainder at level 5 and above.
                 let damage = self.actor(actor_side).turn.agility.max(0) / 2
                     * if self.actor(actor_side).identity.level >= 5 {
                         2
@@ -325,10 +316,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             392 => {
                 self.modify_actor_hp(actor_side, other_param(card, 0).max(0), false, false);
                 self.gain_agility(actor_side, other_param(card, 1).max(0));
-                // Card_392.cs:80-82 adds PingXuYuFeng after this card's own
-                // ShenFa gain.  Keep every resolved Sustain instance: the
+                // Card_392-82 adds PingXuYuFeng after this card's own
+                // ShenFa gain. Keep every resolved Sustain instance: the
                 // shared ShenFa hook multiplies future gains by the stacked
-                // BuffType.PingXuYuFeng value (BattleCharacter.cs:8659-8662).
+                // BuffType.PingXuYuFeng value .
                 self.actor_mut(actor_side).turn.agility_gain_damage += 1;
             }
             74 => {
@@ -372,7 +363,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let segment_count = card.attack_count.unwrap_or(1).max(0) + extra_count;
                 let base_attack = card.attack.unwrap_or(0).max(0) + attack_bonus;
                 for _ in 0..segment_count {
-                    // Per-hit sampling happens inside apply_attack_with_options.
                     self.apply_attack(actor_side, base_attack, slot);
                     attacked = true;
                 }
@@ -434,7 +424,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.add_actor_negative_status(actor_side, 100, other_param(card, 0).max(0));
             }
             10_000_008 => {
-                // Card_10000008.cs:63 攻击 → :80 加灵 → :93 自身外伤。
+                // Card_10000008 攻击 → :80 加灵 → :93 自身外伤。
                 // 攻击先于加灵：气沉（灵气×10% 攻）采样的是加前灵气。
                 // oracle 锚点：pa_8a0e52f4 卡#16（采 1 得 factor
                 // 120；先加灵采 2 得 130，多 1 伤）。
@@ -566,10 +556,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 极•锻骨 Card_10000100.cs: ModifyTiPo(physique) →
                 // ModifyBuffValue(DuanGu, otherParams[0]) → ModifyBuffValue(
                 // ShenFa, otherParams[2])。DuanGu 消耗在共享攻击结算
-                // （BattleCharacter.cs:11499-11503：每次攻击消耗 1 层、加
+                // （BattleCharacter-11503：每次攻击消耗 1 层、加
                 // cardConfigDict[10000027].otherParams[2] 攻并 +1 体魄），引擎由
                 // formations.forge_bone_attacks / forge_bone_attack_bonus 承担
-                // （10_000_027 同款）。原版消耗固定读 10000027 的配置而非发牌方，
+                // （10_000_027 同款）。原版消耗固定读 10000027 的配置而非发牌方。
                 // 此处按同一来源补齐 attack bonus，避免只打 10000100（未打
                 // 10000027）时攻击加成为 0。10010100/10020100 数值由配置档位提供。
                 self.apply_configured_physique(actor_side, card);
@@ -589,7 +579,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // BenLunWuShiFangYu, 1) → Attack(attack, attackCount) → 自身与
                 // 对方 ModifyBuffValue(XuRuo, otherParams[0])（攻击之后施加）。
                 // BenLunWuShiFangYu 是「本轮无视防御」非消耗 buff（ApplyDamage
-                // BattleCharacter.cs:10747 只查不扣；OnAfterExecuted 统一移除），
+                // BattleCharacter 只查不扣；OnAfterExecuted 统一移除）。
                 // 引擎用 turn.current_turn_ignore_defense 表达，作用域模式同
                 // swords.rs 卡 8 云剑•猫爪。10010101/10020101 数值由配置档位提供。
                 let previous = self.actor(actor_side).turn.current_turn_ignore_defense;
@@ -713,7 +703,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.apply_damage(actor_side, 3, false, false, false);
             handled = true;
         }
-        // CardActionBase:6233 仙魔 7113 紧随 FS349，追加 otherParams[0]=5 点伤害。
         if self
             .actor(actor_side)
             .identity
@@ -723,11 +712,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.apply_damage(actor_side, 5, false, false, false);
             handled = true;
         }
-        // 强攻架势 FateStrategy 429（otherParams=[1,1]）：切换架势后按最终架势
-        // 发奖——变为拳 → +1 气势，变为棍 → +1 加攻。BattleCharacter.SwitchJiaShi
-        // (CardActionBase.cs:5604-5614) 在切换完成后按 QuanJiaShi buff 判断。
-        // 349 在原版只追加伤害，架势仍由各卡牌正常切换；只有 335
-        // 将切换改写为棍架势。429 的最终架势判断因此读取实际切换结果。
         if self
             .actor(actor_side)
             .identity
@@ -754,9 +738,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             handled = true;
         }
-        // The original runs the stance effects before casting the animator. Only
-        // 4000005 has the required subclass. ExecuteEffect catches the failed
-        // PlayAnimation call and returns before OnAfterExecuted (build 26965567).
         if self
             .actor(actor_side)
             .identity

@@ -66,7 +66,6 @@ fn extreme_yin_fu_457_sets_debuffs_and_extra_action() {
         let battle = fixture(deck(jade.clone()), deck(basic_attack()));
         let mut state = ReplayState::test_from_fixture(&battle);
         let (hp, max_hp) = (state.p1.core.hp, state.p1.core.max_hp);
-        // Set 语义：预置 30，打出后应覆写为 50 而非累加到 80。
         state.p2.status.yin_fu = 30;
         state.test_apply_card_effect(PlayerSide::P1, &jade, 0);
         assert_eq!(other_param(&jade, 0), expected_weakness, "id={id}");
@@ -103,7 +102,6 @@ fn ling_ping_activates_original_named_element_of_unimplemented_card() {
         .elements
         .activated_elements
         .contains(&Element::Wood));
-    // Only metadata is needed for a card stored in the bottle.
 }
 
 #[test]
@@ -204,7 +202,6 @@ fn ran_jin_mie_uses_fire_earth_metal_bonuses_without_attack() {
     state.p2.core.max_hp = 100;
     state.p2.core.defense = 99;
     state.test_apply_card_effect(PlayerSide::P1, &original(7_000_113), 0);
-    // Build 25981480: base 9 + fire 2*2 + earth 9/3 + metal 4/2 = 18.
     assert_eq!(
         (
             state.p2.core.hp,
@@ -246,7 +243,7 @@ fn shen_long_bai_wei_heals_then_uses_first_strike_jump_or_turn_healing_defense()
     state.p1.fate.next_rear_move_bypass = 1;
     state.p1.dream_mirage.turn_hp_gained = 2;
     state.test_apply_card_effect(PlayerSide::P1, &dragon, 0);
-    assert_eq!(state.p1.core.defense, 4); // (2 + 7) / 2, after the heal.
+    assert_eq!(state.p1.core.defense, 4);
 }
 
 #[test]
@@ -273,7 +270,7 @@ fn ling_yuan_wai_fang_overflow_heal_damages_opponent() {
 fn xing_yi_lian_marks_current_star_grid_or_gains_star_power() {
     // CardActionBase.OnBeforeExecuted:3618-3629 and Card_4000104.
     let card = original(4_000_104);
-    let follow = original(4_000_028); // 星弈•点
+    let follow = original(4_000_028);
     let mut state = ReplayState::test_from_fixture(&fixture(
         super::test_support::resize_deck(vec![card.clone(), follow.clone()], basic_attack()),
         deck(basic_attack()),
@@ -295,7 +292,6 @@ fn xing_yi_lian_marks_current_star_grid_or_gains_star_power() {
 
 #[test]
 fn zhu_chen_bu_grants_defense_to_the_attacker() {
-    // BattleCharacter.ApplyDamage:11202-11209: attacker's ZhuChenBu, num/3 after def.
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
     state.p1.elements.zhu_chen_bu = 1;
@@ -317,7 +313,6 @@ fn zhu_chen_bu_grants_defense_to_the_attacker() {
     assert_eq!(state.p1.core.defense, 0);
     assert_eq!(state.p2.core.defense, 11);
 
-    // Guard (HuTi) absorbs all HP damage: ZhuChenBu consumes, but grants 0 defense.
     state.p1.elements.zhu_chen_bu = 1;
     state.p1.core.defense = 0;
     state.p2.core.hp = 100;
@@ -329,8 +324,6 @@ fn zhu_chen_bu_grants_defense_to_the_attacker() {
     assert_eq!(state.p2.core.guard, 0);
     assert_eq!(state.p2.core.hp, 100);
 
-    // Damage multiplier (metal_cauldron_drop / 巨鼎落) doubles post-defense wound:
-    // 9 atk against 7 def => 2 post-defense, doubled to 4 damage => 4 / 3 = 1 defense.
     state.p1.elements.zhu_chen_bu = 1;
     state.p1.elements.metal_cauldron_drop = 1;
     state.p1.core.defense = 0;
@@ -367,8 +360,6 @@ fn beng_quan_fei_zhou_inherits_flaw_on_effective_beng_quan() {
 
 #[test]
 fn zero_negative_status_does_not_trigger_star_erosion() {
-    // BattleCharacter.ModifyBuffValue:8681 delta==0 return.
-    // 拨草寻蛇(4000105) otherParams[0]=0 internal injury must not trigger or consume BeiXingShi/StarErosion.
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
     state.p2.astrology.star_erosion = 2;
@@ -417,7 +408,6 @@ fn mirage_flow_activates_both_wrapped_neighbors_on_generation() {
         "已激活数 2 × otherParams[0]"
     );
 
-    // 无相生对照：相邻皆为普通攻击，不激活、不再动、不加防。
     let mut battle = fixture(deck(flow.clone()), deck(basic_attack()));
     battle.players.p1.active_slot_count = 8;
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -488,14 +478,11 @@ fn first_use_upgrade_runs_before_paint_finishing_touch() {
     battle.players.p1.xian_mo_strategies = vec![13003];
     battle.players.p2.xian_mo_strategies = vec![1007];
     let mut state = ReplayState::test_from_fixture(&battle);
-    // 开局双方画龙 =1（p2 的 1007 授予；缺 tempData 视为 0 即开启）。
     assert_eq!(state.p1.fate.paint_finishing_touch, 1);
     assert_eq!(state.p2.fate.paint_finishing_touch, 1);
-    // t2：0 槽升阶到 4020027，画龙保留。
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.test_actor_card(PlayerSide::P1, 0).id, 4020027);
     assert_eq!(state.p1.fate.paint_finishing_touch, 1);
-    // t4：1 槽非伏魔格，13003 跳过，画龙消耗并升阶到 4010033。
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.test_actor_card(PlayerSide::P1, 1).id, 4010033);
     assert_eq!(state.p1.fate.paint_finishing_touch, 0);

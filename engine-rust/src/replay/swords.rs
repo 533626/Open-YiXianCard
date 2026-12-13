@@ -8,9 +8,9 @@ use super::ReplayState;
 use crate::model::{CardDefinition, PlayerSide};
 use std::collections::HashSet;
 
-/// Base ids handled by `apply_sword_card_effect` (kept in sync with the
-/// match arms below). `card_routing` uses this to pin the sect-routing
-/// invariant: the sword kernel must never claim another sect's ids.
+// / Base ids handled by `apply_sword_card_effect` (kept in sync with the
+// / match arms below). `card_routing` uses this to pin the sect-routing
+// / invariant: the sword kernel must never claim another sect's ids.
 #[cfg(test)]
 pub(super) const SWORD_HANDLED_IDS: &[i64] = &[
     1_000_102, 1_000_103, 1_000_105, 1_000_106, 331, 401, 424, 213, 263, 1_000_002, 1_000_003,
@@ -64,7 +64,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 云剑•狂炎 Card_401.cs: Attack(attack, attackCount)，随后
                 // HasBuff(WoundedCount) 成立时给对方 WaiShang+otherParams[0]
                 // 并给自己 ExActionAgain+1。WoundedCount 是当前牌执行期计数
-                // （BattleCharacter.cs:10854 攻击后 +1、CardActionBase.cs:4745
+                // （BattleCharacter 攻击后 +1、CardActionBase
                 // 牌结算完移除），复用引擎既有的 invocation-local
                 // active_effect_wounded_count（与卡 2 云剑•游龙同构）。
                 attacked |= self.attack_by_config(actor_side, card, 0, slot);
@@ -77,13 +77,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             9 => {
-                // 段数来自服务端 battleParams（replay 的 decisionTape）。评估 fixture 没有服务端队列时，
+                // 段数来自服务端 battleParams（replay 的 decisionTape）。评估 fixture 没有服务端队列时。
                 // 按牌面「{attack}攻×{attackCount}，每保留1张手牌追加1次攻击（最多追加 otherParams[0] 次）」推出
-                // attackCount + min(开局手牌数, otherParams[0])——语料 435 局持有者的回放：307 局队列只含该值，
+                // attackCount + min(开局手牌数, otherParams[0])——语料 435 局持有者的回放：307 局队列只含该值。
                 // 其余 128 局队列含该值另夹其它牌的参数；live 练习局 33371977 R11 林小月手牌 3、基础 2 段，队列 [5]。
                 // 评估入口同样以 strict 启动（execute_replay_fixture），只认 !fail_on_missing_decision 时这条推导
-                // 永不生效：评估 fixture 以 syntheticDecisionFallbackSeed 标识（pop-deploy / solver variant），
-                // 有它就推导；无种子的真实回放照旧 fail closed。live g127 r9：林小月手牌 4、战报队列 [6]，
+                // 永不生效：评估 fixture 以 syntheticDecisionFallbackSeed 标识（pop-deploy / solver variant）。
+                // 有它就推导；无种子的真实回放照旧 fail closed。live g127 r9：林小月手牌 4、战报队列 [6]。
                 // 空队列 +65、队列 [6] −41（实际 −41）。
                 let derive = self.decision_tape.is_empty()
                     && (!self.fail_on_missing_decision
@@ -130,7 +130,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 极•云剑猫爪 Card_424.cs: ModifyBuffValue(BenLunWuShiFangYu, 1)
                 // → Attack(attack, attackCount) → ModifyBuffValue(ShenFa,
                 // otherParams[0])。BenLunWuShiFangYu 是「本轮无视防御」非消耗
-                // buff（ApplyDamage BattleCharacter.cs:10747 只查不扣；
+                // buff（ApplyDamage BattleCharacter 只查不扣。
                 // OnAfterExecuted 回合末统一移除），引擎用
                 // turn.current_turn_ignore_defense 表达，作用域模式同卡 8
                 // 云剑•猫爪（10424/20424 攻击段数由配置档位提供）。
@@ -223,7 +223,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 // Card_1000030.cs: HasBuff(WoundedCount) && GetBuffValue
                 // (ActualDamage) > 0 时 ModifyDef(302)。302 是攻击者身上跨卡
-                // 持久计数（残留 + 本卡），故直接读 turn.actual_damage_carry；
+                // 持久计数（残留 + 本卡），故直接读 turn.actual_damage_carry。
                 // WoundedCount 判定保持 invocation-local（本卡是否击伤）。
                 // 相邻 HP 变更（如 fate 67 炽火炎刃的 attack 前 maxHp 削减）
                 // 不计入 302，与 apply_attack_damage 的累加点天然一致。
@@ -276,7 +276,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             1_000_105 => {
                 self.apply_configured_anima(actor_side, card);
                 self.actor_mut(actor_side).sword.cloud_sea += other_param(card, 0);
-                if slot.is_multiple_of(2) {
+                if self.active_grid_number().map_or(slot.is_multiple_of(2), |g| g.rem_euclid(2) == 0) {
                     let amount = other_param(card, 1)
                         + self.actor(actor_side).core.anima * other_param(card, 3);
                     let heal = amount
@@ -329,8 +329,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             1_000_099 => {
                 // 极•狂剑一式 Card_1000099.cs: num2 = GetBuffValue(KuangJian) *
                 // otherParams[0]; Attack(attack + num2, attackCount)。KuangJian
-                // buff 即「用过狂剑次数」计数（每张狂剑牌 OnAfterExecuted +1，
-                // CardActionBase.cs:4616-4618；本牌 body 先读、计数后加），与
+                // buff 即「用过狂剑次数」计数（每张狂剑牌 OnAfterExecuted +1。
+                // CardActionBase-4618；本牌 body 先读、计数后加），与
                 // 1_000_022 狂剑•一式同构。1010099/1020099 数值由配置档位提供。
                 let bonus =
                     self.actor(actor_side).sword.frenzy_sword.max(0) * other_param(card, 0).max(0);
@@ -367,7 +367,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     other_param(card, 0).max(0);
             }
             1_000_096 => {
-                // 极•云剑柔心
                 self.modify_actor_max_hp(actor_side, other_param(card, 0).max(0));
                 self.actor_mut(actor_side).sword.cloud_sword_soft_heart +=
                     other_param(card, 1).max(0);
@@ -434,9 +433,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 attacked |= self.attack_by_config(actor_side, card, bonus, slot);
             }
             1_000_052 => {
-                // 残云封天剑的 GetNextParam 是回放带中的云剑手牌加攻。
-                // 合成战斗（env/求解器）无回放带时按卡面自洽推导：开局手牌
-                // 中云剑张数 x otherParams[0]（HF 回放实测 4 张->32、7 张->56）。
                 let bonus = self
                     .consume_required_decision_or_synthetic(
                         actor_side,
@@ -562,7 +558,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let sword_intent = self.actor(actor_side).sword.sword_intent.max(0);
                 if sword_intent > 0 {
                     self.gain_anima(actor_side, sword_intent);
-                    self.modify_sword_intent(actor_side, -sword_intent);
+                    self.remove_sword_intent_buff(actor_side);
                 }
             }
             1_000_044 => {
@@ -705,6 +701,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             had_used_source: TemporaryHadUsedSource::PhysicalAtEntry,
             deck_identity_mode: TemporaryDeckIdentityMode::ReplaceWithEffective,
             inherit_parent_beng_quan: true,
+            grid_number: invocation_slot as i64,
         };
         if self.apply_temporary_card_effect_with_spec(actor_side, selected, spec) {
             self.modify_extra_actions(actor_side, 1);

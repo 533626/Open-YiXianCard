@@ -129,9 +129,9 @@ fn metal_spirit_returning_blade_refunded_sharpness_uses_metal_ring_bonus() {
     let mut state = ReplayState::test_from_fixture(&fixture);
     state.test_configure_p1(|player| {
         player.sword.sharpness = 89;
-        player.sword.metal_ring = 3; // 锟铻金环
+        player.sword.metal_ring = 3;
     });
-    state.activate_element(PlayerSide::P1, Element::Metal); // 激活金灵
+    state.activate_element(PlayerSide::P1, Element::Metal);
 
     state.test_apply_card_effect(PlayerSide::P1, &returning_blade, 0);
 
@@ -388,7 +388,7 @@ fn permanent_exorcism_grass_prevents_shura_roar_internal_injury() {
 fn five_elements_cycle_jindan_and_huashen_branches_trigger_on_generated_element() {
     let fire_seal = card(7_000_009, 7_000_009, "火灵印");
     let mut fixture = fixture(deck(fire_seal.clone()), deck(basic_attack()));
-    fixture.players.p1.talents = vec![10_102, 30_102]; // 五行循环：灵气 / 锋锐分支
+    fixture.players.p1.talents = vec![10_102, 30_102];
     let mut state = ReplayState::test_from_fixture(&fixture);
     state.p1.elements.last_element = Some(Element::Wood);
 
@@ -627,7 +627,7 @@ fn mirage_beng_quan_entangle_applies_injury_before_attack_and_arms_follow_up() {
 fn beng_quan_meridian_adds_selected_status_even_when_source_stack_is_empty() {
     let card = original_card_definition_by_id(10_010_024).expect("missing 崩拳•截脉");
     let mut fixture = fixture(deck_with_cards(vec![card.clone()]), deck(basic_attack()));
-    fixture.decision_tape = vec![100]; // GetNextParam selects 内伤.
+    fixture.decision_tape = vec![100];
     let mut state = ReplayState::test_from_fixture(&fixture);
 
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
@@ -810,7 +810,6 @@ fn momentum_post_hooks_observe_gain_before_upper_limit_overflow() {
         state.dream_mirage_value(PlayerSide::P1, DreamMirageValue::TotalMomentumGained),
         2
     );
-    // 加防探针只剩刻印 109（hook_delta 1 倍）与 overflow 归还，各 2。
     assert_eq!(state.p1.core.defense, 4);
 }
 

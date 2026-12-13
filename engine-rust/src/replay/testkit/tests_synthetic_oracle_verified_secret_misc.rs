@@ -121,7 +121,7 @@ fn meteor_heaven_fall_converts_spent_star_power_with_zi_mang_xing_bao() {
     assert_eq!(state.p1.astrology.star_power, 0);
     assert_eq!(state.p1.astrology.zi_mang_xing_bao, 1);
     assert_eq!(state.p1.core.attack_bonus, 6);
-    assert_eq!(state.p2.core.hp, 10); // Five 8-damage hits, not attacks.
+    assert_eq!(state.p2.core.hp, 10);
 }
 
 #[test]

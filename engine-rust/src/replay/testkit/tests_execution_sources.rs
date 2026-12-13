@@ -11,8 +11,6 @@ fn external_repeat_sources_are_checked_after_each_prior_effect() {
         life_damage: None,
     };
 
-    // The Plum effect itself installs 崩拳•双影. Its later source branch must
-    // see that new layer, yielding Plum + Double Shadow + primary.
     let mut double_shadow = test_card(10_000_060, 10_000_060, "崩拳•双影动态重复");
     double_shadow.attack = Some(1);
     let mut beng_state = ReplayState::test_from_fixture(&minimal_fixture(
@@ -26,7 +24,6 @@ fn external_repeat_sources_are_checked_after_each_prior_effect() {
     assert_eq!(beng_state.p1.turn.attack_segments_performed, 3);
     assert_eq!(beng_state.p1.beng.beng_quan_double_shadow, 2);
 
-    // The same contract applies to the later 聚焰 branch.
     let mut gather_flame = test_card(270, 270, "幻•火灵聚炎动态重复");
     gather_flame.other_params = vec![0, 0].into();
     let mut fire_state = ReplayState::test_from_fixture(&minimal_fixture(

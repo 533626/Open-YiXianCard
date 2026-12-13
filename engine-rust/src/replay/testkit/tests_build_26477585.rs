@@ -5,6 +5,7 @@
 //!   （new Card_337.cs :95-98；old :95 无条件 `ApplyDamage`）。
 //! - `CardActionBase.OnAfterExecuted` 的 ChuFaFuHu（679）分支：同款守卫包住
 //!   `ApplyDamage(def, skipWoundCheck: true)`（new :5141；old :4706-4710 无条件）。
+//!
 //! 配置表 9 张 0 行变更；Buff 678 BengQuanFuHu（Neutral）/ 679 ChuFaFuHu（Hidden）不变。
 
 use super::*;
@@ -35,7 +36,6 @@ fn original(id: i64) -> CardDefinition {
 
 #[test]
 fn card_337_normal_path_damages_and_gains_fu_hu() {
-    // 337（攻 7 / 防 7）：攻击 7 + 防转伤 7 + 伏虎 +1；守卫通过分支保持旧行为。
     let card337 = original(337);
     let battle = fixture(deck(card337.clone()), deck(basic_attack()));
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -49,8 +49,6 @@ fn card_337_normal_path_damages_and_gains_fu_hu() {
 
 #[test]
 fn card_337_zero_defense_arm_skips_def_damage_but_gains_fu_hu() {
-    // 防御经公开变更钳在 >= 0，337 自带 +7 防使本分支实践不可达；
-    // 直写负防御只为钉住与原版一致的守卫语义（跳过伤害，伏虎照加）。
     let card337 = original(337);
     let battle = fixture(deck(card337.clone()), deck(basic_attack()));
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -64,7 +62,6 @@ fn card_337_zero_defense_arm_skips_def_damage_but_gains_fu_hu() {
 
 #[test]
 fn fu_hu_positive_defense_still_damages_through_hook() {
-    // 守卫通过分支：触发伏虎 + 防 3 → 3 点伤害，触发计数清零。
     let battle = fixture(deck(basic_attack()), deck(basic_attack()));
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.core.defense = 3;
@@ -375,7 +372,6 @@ fn xing_yi_tiao_landing_clears_before_7116_grid_skip() {
     assert_eq!(state.p1.ronghui.star_chess_jump, 0);
 }
 
-// Merged from tests_build_26477585_to_26609075.rs (2026-11-14).
 
 fn battle_3001(switch: Option<i64>) -> BattleFixture {
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
@@ -392,7 +388,6 @@ fn battle_3001(switch: Option<i64>) -> BattleFixture {
 
 #[test]
 fn xian_mo_3001_missing_switch_defaults_active() {
-    // 缺 tempDatas 即 IsSwitchActive（== 0）→ 对手 JianGong(103) +1，旧行为不变。
     let state = ReplayState::test_from_fixture(&battle_3001(None));
     assert_eq!(state.p2.status.attack_reduction, 1);
 }
@@ -405,14 +400,12 @@ fn xian_mo_3001_switch_zero_is_active() {
 
 #[test]
 fn xian_mo_3001_switch_nonzero_skips_opponent_jian_gong() {
-    // 26609075 新语义：开关关闭（!= 0）时跳过 JianGong 授予。
     let state = ReplayState::test_from_fixture(&battle_3001(Some(1)));
     assert_eq!(state.p2.status.attack_reduction, 0);
 }
 
 #[test]
 fn card_277_new_configured_heal_flows_into_settlement() {
-    // 三档 otherParams[2] 新值 5/10/15（旧 0/5/10）必须真实流入治疗。
     for (id, expected) in [(277, 5), (10277, 10), (20277, 15)] {
         let card = original(id);
         assert_eq!(
@@ -456,6 +449,31 @@ fn xian_mo_5009_repeats_base_rank_definition_for_rarity_card() {
     let mut twin_state = ReplayState::test_from_fixture(&twin);
     twin_state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(twin_state.p2.core.hp, 16);
-    // 主牌仍为原级定义（还原语义：替换只活在重复执行内）。
     assert_eq!(twin_state.test_actor_card(PlayerSide::P1, 0).id, card.id);
+}
+
+#[test]
+fn ke_wen_borrowed_grid_selects_the_body_parity_without_leaking() {
+    use crate::replay::effect_invocation::TemporaryInvocationSpec;
+
+    for (slot, body_grid, expected_stars) in [
+        (0, Some(0), 3),
+        (1, Some(1), 0),
+        (0, None, 0),
+    ] {
+        let battle = fixture(deck(basic_attack()), deck(basic_attack()));
+        let mut state = ReplayState::test_from_fixture(&battle);
+        let card = original(4_000_107);
+        let mut spec = TemporaryInvocationSpec::physical(slot);
+        spec.grid_number = -1;
+        assert_eq!(state.active_grid_number(), None);
+        state.apply_temporary_card_effect_with_body_grid(
+            PlayerSide::P1,
+            &card,
+            spec,
+            body_grid,
+        );
+        assert_eq!(state.p1.astrology.star_power, expected_stars);
+        assert_eq!(state.active_grid_number(), None);
+    }
 }

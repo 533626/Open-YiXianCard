@@ -13,13 +13,11 @@ use schemars::Schema;
 use crate::identity::EngineIdentity;
 use crate::replay::wire::{AdmissionReport, EventStream, ExtendedEventStream};
 
-/// 一条线合同的导出项：入库文件名与对应 serde 类型的 Schema。
 pub struct WireContract {
     pub file_name: &'static str,
     pub schema: Schema,
 }
 
-/// 当前引擎对外 JSON 线合同全集。新增线协议时在此登记。
 pub fn wire_contracts() -> Vec<WireContract> {
     vec![
         WireContract {
@@ -48,7 +46,6 @@ fn render(contract: &WireContract) -> String {
     json
 }
 
-/// 把全部线合同 Schema 写入目录（已存在则覆盖）。
 pub fn write(dir: &Path) -> Result<(), String> {
     fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
     for contract in wire_contracts() {
@@ -59,8 +56,6 @@ pub fn write(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// 逐字节校验目录内已入库 Schema 与当前类型一致。
-/// 缺文件或字节不同都算过期；只读，不写盘。
 pub fn check(dir: &Path) -> Result<(), String> {
     let mut stale = Vec::new();
     for contract in wire_contracts() {

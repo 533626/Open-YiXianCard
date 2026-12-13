@@ -4,8 +4,6 @@
 //! case 比较（originalMatchesFixture / engineMatchesOriginal / checkpointsMatch
 //! / baseline）。错误文案与 TS 抛错逐字一致。
 
-pub mod headless;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -117,7 +115,7 @@ pub struct OriginalOracleCharacterState {
     pub active_deck: Option<Vec<OriginalOracleDeckSlot>>,
     #[serde(rename = "cardQueue", skip_serializing_if = "Option::is_none")]
     pub card_queue: Option<Vec<OriginalOracleDeckSlot>>,
-    /// Legacy synthetic-oracle witness shape; full-state v4 does not consume it.
+    // / Legacy synthetic-oracle witness shape; full-state v4 does not consume it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub deck: Option<Vec<OriginalOracleDeckSlot>>,
 }
@@ -197,7 +195,6 @@ impl OriginalOracleRun {
             .map(|(_, observation)| observation)
     }
 
-    /// TS 驱动侧的 JSON 形状（observations 为对象，键序 = caseOrder）。
     pub fn to_json(&self) -> Value {
         let mut map = Map::new();
         map.insert("batchId".into(), Value::String(self.batch_id.clone()));
@@ -243,8 +240,6 @@ impl OriginalOracleRun {
     }
 }
 
-/// Rust canonical 引擎对同一 fixture 的终局与逐牌 checkpoint（golden/diagnosis
-/// diff 的引擎侧）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OriginalOracleEngineCheckpoint {
@@ -270,9 +265,6 @@ pub struct OriginalOracleEngineRun {
     pub checkpoints: Vec<OriginalOracleEngineCheckpoint>,
 }
 
-/// 跑引擎 detailed 事件流（进程内）；缺规则/缺决策记 blocked，其余失败记 error。
-/// 错误分类与 TS 的 `/missing (rule|original decision)|invalid decision/` 正则
-/// 对错误文本的匹配逐字一致。
 pub fn run_original_oracle_rust_engine(fixture_path: &std::path::Path) -> OriginalOracleEngineRun {
     let outcome = crate::load_fixture_file(fixture_path)
         .and_then(|fixture| crate::run_replay_fixture_with_detailed_events(&fixture));
@@ -300,8 +292,6 @@ pub fn run_original_oracle_rust_engine(fixture_path: &std::path::Path) -> Origin
             }
         }
         Err(error) => {
-            // 与 TS spawn 路径同形：replay_slice 失败时 stderr 以
-            // "Error: {error}" 退出（exit code 1）。
             let message = format!("Rust extended event replay failed (1): Error: {error}");
             let result = if message.contains("missing rule")
                 || message.contains("missing original decision")
@@ -346,7 +336,7 @@ pub struct OriginalOracleCaseDiff {
     pub first_deviation: Option<String>,
 }
 
-/// 解析 oracle trace JSONL，选取最后一个完成的 original-oracle batch/run。
+// / 解析 oracle trace JSONL，选取最后一个完成的 original-oracle batch/run。
 pub fn parse_original_oracle_run(
     jsonl: &str,
     requested_batch_id: Option<&str>,
@@ -546,8 +536,8 @@ pub fn parse_original_oracle_run(
     })
 }
 
-/// expectedOriginalOracleRuntimeProvenance：EVIDENCE_MANIFEST.json 的
-/// DarkSun.HotUpdate.dll 指纹 + 常量 plugin/schema/boundary。
+// / expectedOriginalOracleRuntimeProvenance：EVIDENCE_MANIFEST.json 的
+// / DarkSun.HotUpdate.dll 指纹 + 常量 plugin/schema/boundary。
 pub fn expected_original_oracle_runtime_provenance(
     evidence_manifest: &Value,
 ) -> OracleResult<RuntimeProvenance> {
@@ -590,8 +580,8 @@ pub fn expected_original_oracle_runtime_provenance(
     })
 }
 
-/// runtimeProvenanceFromRecord：从 trace 记录解析 provenance，常量字段
-/// （HotUpdate 路径 / plugin 版本 / schema / checkpoint 边界）与指纹格式 fail-closed。
+// / runtimeProvenanceFromRecord：从 trace 记录解析 provenance，常量字段
+// / （HotUpdate 路径 / plugin 版本 / schema / checkpoint 边界）与指纹格式 fail-closed。
 pub fn runtime_provenance_from_record(record: &Value) -> OracleResult<RuntimeProvenance> {
     let provenance = Value::Object(required_object(record, "runtimeProvenance")?.clone());
     let hot_update = Value::Object(required_object(&provenance, "hotUpdate")?.clone());
@@ -650,7 +640,6 @@ pub fn is_sha256_text(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// validateOriginalOracleRuntimeProvenance：返回错误列表（空列表 = 通过）。
 pub fn validate_original_oracle_runtime_provenance(
     actual: &RuntimeProvenance,
     expected: &RuntimeProvenance,
@@ -907,8 +896,6 @@ pub fn compare_original_oracle_run(
         .collect()
 }
 
-// ---- 内部结构 ----
-
 #[derive(Default)]
 struct MutableObservation {
     case_id: String,
@@ -926,16 +913,12 @@ struct OriginalOracleEngineTerminal<'a> {
     hp_delta: i64,
 }
 
-/// terminalDeviation 的期望侧：既接受 fixture expected（actorTurnCount /
-/// hpDeltaP1MinusP2），也接受 observation terminal（actorTurn / hpDelta）。
 struct EngineShapedTerminal<'a> {
     winner_side: &'a str,
     actor_turn: i64,
     hp_delta: i64,
 }
 
-// 全状态义务只比较原版 trace 与冻结基线；Rust 逐帧全状态对照见
-// dump-aligned-rust-full-state.ts。
 #[derive(Debug, Clone, Default)]
 struct FullStateAssessment {
     baseline_ready: bool,
@@ -1008,7 +991,6 @@ fn assess_full_state(
 fn parse_jsonl(jsonl: &str) -> OracleResult<Vec<Value>> {
     let mut records = Vec::new();
     for (index, line) in jsonl.split('\n').map(str::trim_end).enumerate() {
-        // TS split(/\r?\n/) 后逐行 trim 判空；这里先去掉行尾 \r。
         let line = line.trim_end_matches('\r');
         if line.trim().is_empty() {
             continue;
@@ -1122,11 +1104,7 @@ fn character_state_from_record(record: &Value) -> OracleResult<OriginalOracleCha
     let active_slot_count = optional_number(record.get("activeSlotCount"));
     let active_deck = optional_deck(record.get("activeDeck"), "activeDeck")?;
     let card_queue = optional_deck(record.get("cardQueue"), "cardQueue")?;
-    // The runtime plugin renamed the m_TempBattleCardItems snapshot from `deck`
-    // to `cardQueue` (`activeDeck` is the separate m_BattleDeck grid); legacy
-    // traces only carry `deck`, current traces only carry `cardQueue`.
-    let deck = optional_deck(record.get("deck"), "deck")?
-    .or_else(|| card_queue.clone());
+    let deck = optional_deck(record.get("deck"), "deck")?.or_else(|| card_queue.clone());
     Ok(OriginalOracleCharacterState {
         hp: required_number(record, "hp")?,
         max_hp,
@@ -1306,8 +1284,6 @@ fn case_diff(
         first_deviation: first_deviation.filter(|deviation| !deviation.is_empty()),
     }
 }
-
-// ---- JSONL/JSON 解析助手（错误文案与 TS 逐字一致） ----
 
 fn required_object<'a>(record: &'a Value, key: &str) -> OracleResult<&'a Map<String, Value>> {
     record

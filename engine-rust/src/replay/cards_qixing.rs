@@ -9,7 +9,6 @@ use super::ReplayState;
 use crate::model::{CardDefinition, PlayerSide};
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// 七星阁 star-slot family combinator.
     pub(super) fn apply_qi_xing_star_slot_card_effect(
         &mut self,
         actor_side: PlayerSide,
@@ -55,10 +54,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     card.defense.unwrap_or(0),
                     card.random_defense.unwrap_or(card.defense.unwrap_or(0)),
                 );
+                let grid = self.active_grid_number().unwrap_or(slot as i64);
                 let adjacent_thunder =
-                    super::support::active_neighbor_card(self.actor(actor_side), slot, -1)
+                    super::support::active_neighbor_card(self.actor(actor_side), grid as usize, -1)
                         .is_some_and(|c| c.name.contains('雷'))
-                        || super::support::active_neighbor_card(self.actor(actor_side), slot, 1)
+                        || super::support::active_neighbor_card(self.actor(actor_side), grid as usize, 1)
                             .is_some_and(|c| c.name.contains('雷'));
                 if adjacent_thunder {
                     self.apply_attack(actor_side, defense, slot);
@@ -86,7 +86,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_107 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
-                if slot.is_multiple_of(2) {
+                if self.active_grid_number().map_or(slot.is_multiple_of(2), |g| g.rem_euclid(2) == 0) {
                     self.modify_star_power(actor_side, other_param(card, 0));
                 } else {
                     let amount = self
@@ -106,7 +106,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     0
                 };
                 self.gain_hexagram(actor_side, card.hexagram.unwrap_or(0) + bonus);
-                if slot.is_multiple_of(2) {
+                if self.active_grid_number().map_or(slot.is_multiple_of(2), |g| g.rem_euclid(2) == 0) {
                     self.add_actor_negative_status(
                         opponent_side(actor_side),
                         100,
@@ -167,9 +167,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(attacked)
             }
             4_000_005 => {
-                // The random attack resolves before the printed anima gain.
-                // Otherwise 灵卦术-created hexagram from this card's own anima
-                // is immediately consumed by the same random roll.
                 let attack = self.consume_random_range(
                     actor_side,
                     card.attack.unwrap_or(0),
@@ -199,7 +196,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_009 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     self.gain_anima(actor_side, param0(card));
                 }
                 Some(attacked)
@@ -207,7 +204,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             4_000_010 => {
                 let primary_attacked = self.attack_by_config(actor_side, card, 0, slot);
                 let mut extra = false;
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     let extra_attack = param0(card);
                     if extra_attack > 0 {
                         self.apply_attack(actor_side, extra_attack, slot);
@@ -218,14 +215,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_011 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     self.gain_defense(actor_side, other_param(card, 0));
                 }
                 Some(attacked)
             }
             53 => {
-                // 星弈·双飞燕：星位加攻；后招成功时攻击次数 +1。
-                let in_star_slot = self.actor(actor_side).astrology.star_slots.contains(&slot);
+                let in_star_slot = self.check_xing_wei(actor_side, slot);
                 let attack = card.attack.unwrap_or(0) + if in_star_slot { param0(card) } else { 0 };
                 let rear_move_bonus_count =
                     if self.check_rear_move(actor_side, was_used_before_effect) {

@@ -12,12 +12,6 @@ impl ReplayPlayer {
         steps: &mut usize,
         max_steps: usize,
     ) -> Result<usize, Option<usize>> {
-        // BattleCharacter.ShiftCard:8479-8497 — pop queue head, filtering skip=true
-        // (used sustain/consume) via Push+Shift. Each filtered skip counts toward
-        // fallback (skipped len - last_break >= active → basic attack).
-        // Each pop counts toward max_draw_steps (Duan progress).
-        // Ok(slot) = next non-skip, Err(Some(fallback_slot)) = fallback basic,
-        // Err(None) = steps exhausted or empty queue.
         loop {
             if *steps >= max_steps {
                 return Err(None);
@@ -43,7 +37,7 @@ impl ReplayPlayer {
         &mut self,
         nameless_white_deer_skip_limit: i64,
     ) -> Option<DrawnCard> {
-        // BattleExecuter.cs:1895-2048 outer while(flag) + inner whiles, current build.
+        // BattleExecuter-2048 outer while(flag) + inner whiles, current build.
         // Order: Duan → KeYin(99000214) → MengEJie → FS398 → 7116 → 5010 →
         // 9000015 → 202 → 350 → 11000017(ignored) → XingYiTiao(if+inner) →
         // DongZhu(while) → ShunYing(ignored).
@@ -55,13 +49,13 @@ impl ReplayPlayer {
         // DongZhu inner while skips consecutive fate grids with opening, 1 per skip.
         // Anchors (all four require outer-loop, not single-loop fixed order):
         // - pa_f7c24edd #7 (consecutive fate 4→2, both openings):
-        //   fate inner-while wins for grid3→grid4 without 7116 interleaving.
+        // fate inner-while wins for grid3→grid4 without 7116 interleaving.
         // - pa_6cabbdea [7] (isolated overlap grid4, fate stays 4,
-        //   no opening, anima 1 vs 2): 7116 before fate for isolated grid.
+        // no opening, anima 1 vs 2): 7116 before fate for isolated grid.
         // - pa_a66ce89f [7] (starting at star grid4 with jump,
-        //   7116→jump→star): 7116 before jump in same iteration, jump preserved.
+        // 7116→jump→star): 7116 before jump in same iteration, jump preserved.
         // - pa_45faec9d [4] (jump landing on grid4 star, then 7116,
-        //   jump cleared): jump landing clears before next outer iteration's 7116.
+        // jump cleared): jump landing clears before next outer iteration's 7116.
         let active_slot_count = self.deck.queue.len();
         if active_slot_count == 0 {
             return None;
@@ -69,8 +63,6 @@ impl ReplayPlayer {
         let mut skipped_slot_indices = Vec::new();
         let mut skipped_opening_slot_indices = Vec::new();
         let mut fate_398_skipped_fifth_grid = false;
-        // 每次星弈断消耗一层都是有限进展，允许 ShiftCard 再绕过已离场的牌。
-        // 只有自上次消耗以来整圈都无法取牌，才可退化为普通攻击。
         let mut last_break_progress = 0usize;
         let max_draw_steps = active_slot_count
             .saturating_mul((self.astrology.star_chess_break.max(0) as usize).saturating_add(1));
@@ -97,7 +89,6 @@ impl ReplayPlayer {
         };
         loop {
             let mut flag = false;
-            // XingYi_Duan while (:1898-1903).
             while self.astrology.star_chess_break > 0 {
                 self.astrology.star_chess_break = (self.astrology.star_chess_break - 1).max(0);
                 skipped_slot_indices.push(current);
@@ -175,7 +166,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // MengEJie (calamity) while (:1937-1942).
             while (self.dream_mirage.calamity_skip_mask & (1_i64 << current)) != 0 {
                 self.dream_mirage.calamity_skip_mask &= !(1_i64 << current);
                 skipped_slot_indices.push(current);
@@ -216,7 +206,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // FS398 while (:1943-1951). HP+5 for star deferred to flow.rs via flag.
             while current == 4
                 && self.identity.fate_strategies.contains(&398)
                 && self
@@ -266,9 +255,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // 7116 while (:1952-1961), before 5010/spirit/jump/fate (decompiled).
-            // Restored from after-fate (which broke ed491 isolated overlap).
-            // Consecutive fate grids still fate-win via DongZhu inner-while batching.
             while current == 4 && self.xian_mo_switch_active(7116) {
                 let is_star_chess = self
                     .deck
@@ -316,7 +302,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // 5010 while (:1962-1966).
             while current >= 5
                 && self.xian_mo_switch_active(5010)
                 && self
@@ -363,7 +348,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // 9000015 while (:1967-1972, hadUsed gate).
             while self.deck.slots.get(current).is_some_and(|slot| {
                 normalized_base_id(&slot.card) == 9_000_015
                     && current + 2 >= active_slot_count
@@ -410,7 +394,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // 202 while (:1973-1978, no hadUsed gate).
             while self.deck.slots.get(current).is_some_and(|slot| {
                 normalized_base_id(&slot.card) == 202 && current + 1 >= active_slot_count
             }) {
@@ -455,7 +438,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // 350 while (:1979-1984, hadUsed gate).
             while self.deck.slots.get(current).is_some_and(|slot| {
                 normalized_base_id(&slot.card) == 350
                     && current + 2 >= active_slot_count
@@ -502,10 +484,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // 11000017 while (:1985-1990) not implemented (no fixture hits it).
-            // XingYiTiao if + inner while (:1991-2013): skip non-stars with opening,
-            // then clear entire buff in same outer iteration, before DongZhu.
-            // Only XingYiTiao/DongZhu trigger opening (SkipCardAnim never does).
             if self.ronghui.star_chess_jump > 0 {
                 while self
                     .deck
@@ -555,8 +533,6 @@ impl ReplayPlayer {
                 let jump_value = self.ronghui.star_chess_jump;
                 self.ronghui.star_chess_jump = (self.ronghui.star_chess_jump - jump_value).max(0);
             }
-            // DongZhu (fate-cycle) while (:2014-2030): consecutive fate grids with
-            // opening, 1 per skip. Inner-while batching preserves fc621a 4→2.
             while self.should_fate_cycle_skip(current) {
                 self.fate.fate_cycle = (self.fate.fate_cycle - 1).max(0);
                 skipped_slot_indices.push(current);
@@ -598,7 +574,6 @@ impl ReplayPlayer {
                     Err(None) => return None,
                 }
             }
-            // ShunYingJi while (:2031-2047) not implemented (no fixture hits it).
             if !flag {
                 let card = self.deck.slots[current].card.clone();
                 return Some(DrawnCard {
@@ -610,8 +585,6 @@ impl ReplayPlayer {
                     fate_398_skipped_fifth_grid,
                 });
             }
-            // Outer repeats without extra pop (current already shifted); steps
-            // bound pops inside shift_next_non_skip, no extra check here.
         }
     }
 
@@ -620,8 +593,6 @@ impl ReplayPlayer {
         nameless_white_deer_skip_limit: i64,
     ) -> Option<usize> {
         let active_slot_count = self.deck.queue.len();
-        // Ordinary exhausted slots rotate to the tail without opening effects.
-        // The first remaining slot still goes through every special skip check.
         let &source_slot = self.deck.queue.iter().find(|&&i| {
             self.deck.slots.get(i).is_none_or(|slot| !slot.skipped)
         })?;

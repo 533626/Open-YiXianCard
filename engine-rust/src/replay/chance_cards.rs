@@ -71,7 +71,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             4_000_051 => {
-                let star_bonus = if self.actor(actor_side).astrology.star_slots.contains(&slot)
+                let star_bonus = if self.check_xing_wei(actor_side, slot)
                     && self.actor(actor_side).astrology.star_power > 0
                 {
                     self.actor(actor_side).astrology.star_power * (other_param(card, 0).max(1) - 1)
@@ -99,7 +99,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 let target_side = opponent_side(actor_side);
                 // Card_7000046.cs：攻击 → 自身加防 → CheckWuXing(JiHuoTuLing) 成立时才先减半
-                // 对方灵气、再减半对方防御（IL_0129→IL_01df）；未激活土灵直接结束。
+                // 对方灵气、再减半对方防御（→）；未激活土灵直接结束。
                 self.apply_configured_defense(actor_side, card);
                 if self.check_wu_xing(actor_side, Element::Earth) {
                     let anima_loss = div_ceil(self.actor(target_side).core.anima.max(0), 2);
@@ -227,7 +227,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     // 原版 Card_99000105.cs：命元（tempLife）归零时仅在
                     // 当前 hp > 0 时把 hp 置 0，否则保留原值 —— 攻击已把
                     // hp 打成负数时不再归零。oracle 锚点：mirror-32299000
-                    // pa_94a5f0a4 cp23（p1.hp 38 → -6，
+                    // pa_94a5f0a4 cp23（p1.hp 38 → -6。
                     // 引擎原 0：第二次裂虚时 tempLife 7-4-4 = -1 触发
                     // 无条件的 hp=0，覆盖了 -6）。
                     if self.actor(target_side).core.hp > 0 {
@@ -391,9 +391,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .get(slot)
             .map(|slot| slot.card.clone());
         if let Some(copied) = copied {
-            // InitData reloads the opponent's ID; RefreshSpecialCard then
-            // rebuilds special cards with the copier's public data, not the
-            // opponent's adapted instance (Card_99000216.cs:160-164).
             let copied = match super::original_config::original_card_definition(copied.id) {
                 Some(mut definition) => {
                     if definition.id == 19 {
@@ -402,6 +399,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             definition,
                             &actor.identity.talents,
                             actor.identity.sword_forging_attack,
+                            actor.identity.permanent_attack_bonus,
                         );
                     }
                     super::RuntimeCard::from(definition)

@@ -42,7 +42,6 @@ use super::diff::{
 use super::events::run_replay_event_stream_extended;
 use crate::BattleFixture;
 
-/// 当前 runner 唯一的 checkpoint 边界：卡牌执行完成、await 续延重新入队之前。
 pub const CARD_EXECUTE_COMPLETED_BEFORE_AWAIT_CONTINUATION: &str =
     "cardExecuteCompletedBeforeAwaitContinuation";
 
@@ -57,11 +56,10 @@ const TERMINAL_FIELDS: [&str; 6] = [
     "remainingDecisionParams",
 ];
 
-// ---- 输入数据（syntheticOracleInput 的两张查表） ----
 
-/// synthetic oracle 对照的共享输入：buff 映射（witness fail-closed 校验）、
-/// 原版卡表（exact 卡配置）、等级血量表。对应 TS 侧
-/// `originalOracleRustBuffMap()` + `ORIGINAL_CARD_CONFIGS` + `level-config`。
+// / synthetic oracle 对照的共享输入：buff 映射（witness fail-closed 校验）。
+// / 原版卡表（exact 卡配置）、等级血量表。对应 TS 侧
+// / `originalOracleRustBuffMap` + `ORIGINAL_CARD_CONFIGS` + `level-config`。
 pub struct SyntheticOracleContext {
     pub buff_map: RustBuffKeyMap,
     card_config_by_id: BTreeMap<i64, Value>,
@@ -69,7 +67,6 @@ pub struct SyntheticOracleContext {
 }
 
 impl SyntheticOracleContext {
-    /// 从仓库根加载（与 TS 模块相对路径一致）。
     pub fn load(repo_root: &Path) -> OracleResult<Self> {
         let buff_map = load_rust_buff_key_map(
             &repo_root.join("battle-evaluator/generated/buff-id-rust-key-map.json"),
@@ -121,7 +118,6 @@ impl SyntheticOracleContext {
     }
 }
 
-// ---- synthetic case 类型（SyntheticOracleCase，camelCase 反序列化） ----
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -237,7 +233,6 @@ impl SyntheticOracleCase {
             .map_err(|error| format!("synthetic oracle case JSON error: {error}"))
     }
 
-    /// TS `witness.buffIdsBySide?.[side] ?? witness.buffIds`。
     pub fn witness_buff_ids_for_side(&self, side: Side) -> Vec<i64> {
         let by_side = self
             .witness
@@ -250,7 +245,6 @@ impl SyntheticOracleCase {
     }
 }
 
-// ---- 冻结基线（SyntheticOracleOriginalBaselineCase） ----
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -264,9 +258,7 @@ pub struct SyntheticOracleOriginalBaselineCase {
     pub witness: Value,
 }
 
-// ---- 引擎侧运行结果（SyntheticRustRunResult） ----
 
-/// 单侧可投影状态；buffs 以原版 BuffType ID 为键（ProjectableState）。
 #[derive(Clone)]
 pub struct ProjectableState {
     pub hp: i64,
@@ -296,7 +288,6 @@ pub struct SyntheticRustRunResult {
     pub terminal: OriginalOracleTerminal,
 }
 
-/// SyntheticOracleEngineDiff（camelCase 输出，键序 caseId/status/firstDeviation）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct SyntheticOracleEngineDiff {
     pub case_id: String,
@@ -328,12 +319,11 @@ fn failure(
     }
 }
 
-// ---- 在 Rust canonical 引擎上跑一个合成用例 ----
 
-/// TS `runSyntheticOracleRustCase`：buff 映射 fail-closed → 内存构造 fixture
-/// （TS 写 mkdtemp 临时文件后 spawn replay_slice --events-extended；此处
-/// `serde_json::to_string` + `load` 走同一 parse→validate→run 路径）→
-/// cardCompleted checkpoint 上的可投影状态 + 终局。
+// / TS `runSyntheticOracleRustCase`：buff 映射 fail-closed → 内存构造 fixture
+// / （TS 写 mkdtemp 临时文件后 spawn replay_slice --events-extended；此处
+// / `serde_json::to_string` + `load` 走同一 parse→validate→run 路径）→
+// / cardCompleted checkpoint 上的可投影状态 + 终局。
 pub fn run_synthetic_oracle_rust_case(
     synthetic_case: &SyntheticOracleCase,
     context: &SyntheticOracleContext,
@@ -342,7 +332,6 @@ pub fn run_synthetic_oracle_rust_case(
     let fixture_value = rust_fixture(synthetic_case, context)?;
     let fixture_text = serde_json::to_string(&fixture_value)
         .map_err(|error| format!("Rust extended event replay failed (1): Error: {error}"))?;
-    // 与 replay_slice --events-extended 的 parse→validate 相同。
     let fixture: BattleFixture = serde_json::from_str(&fixture_text)
         .map_err(|error| format!("Rust extended event replay failed (1): Error: {error}"))?;
     let stream = run_replay_event_stream_extended(&fixture, "case.json")
@@ -374,7 +363,7 @@ pub fn run_synthetic_oracle_rust_case(
     })
 }
 
-/// 见证 BuffType 必须全部有 Rust 映射；缺映射即引擎覆盖缺口，fail closed。
+// / 见证 BuffType 必须全部有 Rust 映射；缺映射即引擎覆盖缺口，fail closed。
 fn witness_buff_entries(
     synthetic_case: &SyntheticOracleCase,
     entries: &RustBuffKeyMap,
@@ -492,7 +481,6 @@ pub fn compare_synthetic_oracle_rust_case(
     )
 }
 
-// ---- 与冻结的原版基线比较（已准入用例回归用；不需要本地 trace） ----
 
 pub fn compare_synthetic_oracle_rust_baseline_case(
     synthetic_case: &SyntheticOracleCase,
@@ -579,8 +567,6 @@ fn compare_against_rust(
     }
 }
 
-/// TS `selectWitnessCheckpoint` 失败返回 undefined 后走 error 分支；
-/// 此处等价地把缺失转成 error 文案。
 fn select_engine_witness_checkpoint<'a>(
     synthetic_case: &SyntheticOracleCase,
     checkpoints: &'a [SyntheticRustCheckpoint],
@@ -611,10 +597,7 @@ fn checkpoint_state(checkpoint: &SyntheticRustCheckpoint, side: Side) -> &Projec
     }
 }
 
-// ---- witness 投影（synthetic-oracle-witness.ts） ----
 
-/// 检查原版 checkpoint 边界：只接受当前 runner 的稳定边界；旧 runner trace
-/// 须重采，不做近似换算。
 pub fn assert_current_checkpoint_boundary(
     case_id: &str,
     checkpoints: &[OriginalOracleCheckpoint],
@@ -644,7 +627,6 @@ pub fn assert_current_checkpoint_boundary(
     Ok(())
 }
 
-/// 行动方第 witness.actorCardOrdinal 张完成的牌（1 起）。
 pub fn select_witness_checkpoint<'a, T>(
     synthetic_case: &SyntheticOracleCase,
     checkpoints: &'a [T],
@@ -683,7 +665,6 @@ fn original_witness_projection(
     })
 }
 
-/// full-state v4 trace 用 cardQueue；旧 synthetic 见证形状用 deck。
 fn original_projectable_state(state: &OriginalOracleCharacterState) -> ProjectableState {
     let deck = state
         .deck
@@ -793,7 +774,6 @@ fn state_field(state: &ProjectableState, field: &str) -> OracleResult<i64> {
     }
 }
 
-/// 逐键 JSON 比较，返回第一处偏差；`engine_label` 为右侧名称。
 pub fn first_witness_deviation(
     original: &Value,
     engine: &Value,
@@ -802,8 +782,6 @@ pub fn first_witness_deviation(
     first_json_deviation("witness", Some(original), Some(engine), engine_label)
 }
 
-/// TS `firstJsonDeviation`：Object.is 相等短路；数组先比长度；对象取键并集
-/// 排序逐键下钻；其余（含 undefined → "missing"）用 formatValue 文案。
 pub fn first_json_deviation(
     path: &str,
     left: Option<&Value>,
@@ -868,7 +846,6 @@ pub fn first_json_deviation(
     }
 }
 
-/// TS `Object.is` 语义（NaN 同 NaN、±0 区分）下的 JSON 相等。
 fn json_object_is(left: &Value, right: &Value) -> bool {
     match (left, right) {
         (Value::Number(left), Value::Number(right)) => number_object_is(left, right),
@@ -911,7 +888,6 @@ fn object_is_f64(left: f64, right: f64) -> bool {
     left == right && (left != 0.0 || left.is_sign_negative() == right.is_sign_negative())
 }
 
-/// TS `Object.is` 下的字段值比较（winnerSide 为字符串，其余为整数）。
 fn object_is(left: &Value, right: &Value) -> bool {
     json_object_is(left, right)
 }
@@ -932,7 +908,6 @@ fn engine_terminal_field(terminal: &OriginalOracleTerminal, field: &str) -> Valu
     terminal_field(terminal, field)
 }
 
-/// TS `formatValue`：undefined → "missing"，否则 JSON.stringify。
 pub fn format_value(value: &Value) -> String {
     serde_json::to_string(value).expect("JSON value serializes")
 }
@@ -944,9 +919,7 @@ fn format_value_opt(value: Option<&Value>) -> String {
     }
 }
 
-// ---- 输入 fixture 构造（synthetic-oracle.ts + rustFixture） ----
 
-/// TS `syntheticOracleInput`：校验 + 输入 fixture（键序与 TS 对象一致）。
 pub fn synthetic_oracle_input(
     synthetic_case: &SyntheticOracleCase,
     context: &SyntheticOracleContext,
@@ -1158,7 +1131,6 @@ fn exact_card_config(id: i64, side: &str, context: &SyntheticOracleContext) -> O
         .ok_or_else(|| format!("{side} synthetic deck contains unknown exact card id {id}"))
 }
 
-/// TS `validateSyntheticCase`：文案逐字一致。
 pub fn validate_synthetic_case(synthetic_case: &SyntheticOracleCase) -> OracleResult<()> {
     if synthetic_case.schema_version != 1
         || synthetic_case.evidence_kind != "synthetic-original-oracle"
@@ -1208,7 +1180,6 @@ pub fn validate_synthetic_case(synthetic_case: &SyntheticOracleCase) -> OracleRe
     Ok(())
 }
 
-/// `/^synthetic(?:\/[a-z0-9._-]+){2,}$/i` 的无依赖等价实现。
 fn synthetic_case_id_valid(case_id: &str) -> bool {
     let Some(rest) = strip_case_insensitive_prefix(case_id, "synthetic/") else {
         return false;
@@ -1231,9 +1202,6 @@ fn strip_case_insensitive_prefix<'a>(value: &'a str, prefix: &str) -> Option<&'a
     head.eq_ignore_ascii_case(prefix).then_some(rest)
 }
 
-/// TS `rustFixture`：`{schemaVersion: 1, ...input, randomFallbackTape: [],
-/// expected: {...}}`（--events-extended 不比对 expected；占位只为满足
-/// fixture schema）。
 pub fn rust_fixture(
     synthetic_case: &SyntheticOracleCase,
     context: &SyntheticOracleContext,

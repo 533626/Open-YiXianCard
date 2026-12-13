@@ -3,12 +3,6 @@ use super::support::opponent_side;
 use super::ReplayState;
 use crate::model::PlayerSide;
 
-/// Hard cap on card transactions within one actor turn. 逍遥游 (base 435)
-/// raises its own per-round action-again limit on every play, so a 1-card
-/// loop against an unkillable defender never trips the `count < limit`
-/// exit and spins forever (RL beam_deploy hang). Real matches stay below
-/// ~20 actions per turn; synthetic evaluation breaks cleanly at the cap
-/// while strict replay fails closed.
 const MAX_ACTIONS_PER_TURN: usize = 64;
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
@@ -25,8 +19,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if OBSERVE {
             self.completed_checkpoint_count += 1;
         }
-        // Parity snapshots AFTER turn-start hooks (original post-injury/heal checkpoint);
-        // event/detailed streams snapshot BEFORE them. Only parity feeds exact comparison.
         if OBSERVE && self.observation.mode.is_parity() {
             self.record_event(super::ReplayEventKind::TurnStart, actor_side, None, None);
         }
@@ -74,7 +66,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         let completed_turn = self.death_winner().is_none();
         if !completed_turn && self.termination_cause.is_none() {
-            // Preflight牌前效果致死时无完整结算分类点，只补死因标签，不改战斗结果。
             self.termination_cause = Some(super::ReplayTerminationCause::CardLethal);
         }
         if completed_turn {
@@ -100,22 +91,40 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// Executes `TURN_START_PHASES` in table order. `water_month_sword_formation`
-    /// is snapshotted in `MarkSpiritTurtleFootwork` because the buff-duration
-    /// ticks immediately after decrement the formation counter itself; the
-    /// decay decision must read the pre-tick value.
     pub(super) fn apply_turn_start_phases(&mut self, actor_side: PlayerSide) {
         #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
         let _timer = crate::performance::Timer::new(5);
-        // Production replay must see mechanisms gained after battle start.
-        // Unit tests already refreshed here; leaving the call test-only skipped
-        // those hooks in replay_slice and diverged on the HF corpus.
         self.refresh_active_mechanisms();
         if OBSERVE {
             self.attribution_block = Some(super::TraceAttributionBlock::TurnStart);
         }
-        // BattleCharacter.cs:3664 OnTurnStarted increments JiLuHuiHeShu (795) and ZiShenHuiHe.
         self.actor_mut(actor_side).turn.own_turn_count += 1;
+        if self.actor(actor_side).turn.own_turn_count == 3
+            && self
+                .actor(actor_side)
+                .identity
+                .xian_mo_strategies
+                .contains(&33007)
+            && self.is_xian_mo_switch_active(actor_side, 33007)
+        {
+            self.modify_actor_hp(actor_side, -8, false, false);
+            self.gain_guard(actor_side, 2);
+        }
+        if self.actor(actor_side).fate.xian_mo_31024_triggered == 0
+            && self.is_xian_mo_effective(actor_side, 31024, 8)
+        {
+            let (hp, max_hp, anima) = {
+                let core = &self.actor(actor_side).core;
+                (core.hp, core.max_hp, core.anima.max(0))
+            };
+            if hp * 2 < max_hp {
+                self.actor_mut(actor_side).fate.xian_mo_31024_triggered = 1;
+                let heal = anima * 4;
+                if heal > 0 {
+                    self.modify_actor_hp(actor_side, heal, false, false);
+                }
+            }
+        }
         self.record_diagnostic(actor_side, |d| {
             d.own_turn = true;
             d.defense_decay = 0;
@@ -176,7 +185,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.apply_turn_start_buff_decrements(actor_side);
                 }
                 TurnStartPhase::ResetFateTurnFlags => {
-                    // BattleCharacter.cs:3958-3961：回合开始 ChaiZhao 只减 1；
+                    // BattleCharacter-3961：回合开始 ChaiZhao 只减 1。
                     // 崩拳•双影重复执行拆招叠到 2 层时会多留一回合
                     // （oracle pa_f67bc450）。
                     let dismantle_before = self.actor(actor_side).fate.dismantle_move;
@@ -189,6 +198,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         dismantle_before,
                         self.actor(actor_side).fate.dismantle_move,
                     );
+                    if self.actor(actor_side).fate.xian_mo_30025_chai_zhao > 0 {
+                        self.actor_mut(actor_side).fate.xian_mo_30025_chai_zhao -= 1;
+                    }
                     self.actor_mut(actor_side).fate.chan_xin_ju_ling_triggered = 0;
                     self.actor_mut(actor_side).fate.hot_blood_to_qi_triggered = 0;
                     self.actor_mut(actor_side)
@@ -215,9 +227,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         && self.actor(actor_side).core.hp <= 20
                         && (has_344 || has_effective_7064)
                     {
-                        // Both current-build source branches RemoveBuff, including
-                        // the shared stacks from fate 344 and strategy 7064.
-                        // Strategy 7064 requires IsXianMoStrategyEffective (effectRound = 13).
                         self.actor_mut(actor_side).fate.vermilion_bird_tear = 0;
                         self.gain_guard(actor_side, 1);
                     }
@@ -252,8 +261,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.apply_secret_sword_mindset_at_turn_start(actor_side);
                 }
                 TurnStartPhase::TurnStartTuneEffects => {
-                    // 原版 OnTurnStarted：断肠曲等曲效果在 IL_0701，先于
-                    // 吞天赤眼兽等回合开始效果（IL_0a8a）。
                     self.apply_turn_start_tune_effects(actor_side);
                 }
                 TurnStartPhase::WoodSpiritAllGrowth => {
@@ -294,25 +301,21 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         };
                         self.modify_actor_hp(actor_side, recovery * multiplier, false, false);
                     }
-                    // BattleCharacter.OnTurnStarted IL_139a settles HuiFu before
-                    // IL_144c applies NvWaShi (Card 175's doubled turn-start HP).
                     self.apply_mirage_ronghui_double_hp_at_turn_start(actor_side);
                 }
                 TurnStartPhase::DreamGreatReturnPill => {
-                    // 原版 OnTurnStarted IL_1448：梦•大还丹在常规治疗后、
-                    // 内伤 IL_1a4c 前比较双方生命/上限。
                     self.apply_dream_great_return_pill_at_turn_start(actor_side);
                 }
                 TurnStartPhase::TurnStartChanceHooks => {
-                    // 原版 OnTurnStarted：吞天赤眼兽吸血（IL_0a8a）在内伤 tick
-                    // （IL_1a4c）之前。满血开局时吸血被 maxHp 封顶浪费，再被内伤
+                    // 原版 OnTurnStarted：吞天赤眼兽吸血在内伤 tick
+                    // 之前。满血开局时吸血被 maxHp 封顶浪费，再被内伤
                     // 扣血。
                     // oracle 锚点：pa_33b6512e cp[10] p1.hp 66 vs 68。
                     self.apply_turn_start_chance_hooks(actor_side);
                 }
                 TurnStartPhase::NextTurnDefense => {
-                    // 原版 OnTurnStarted：“下回合加防”到 IL_0c42 才兑现，晚于
-                    // 断肠曲（IL_0701）与吞天赤眼兽等回合开始效果（IL_0a8a）。
+                    // 原版 OnTurnStarted：“下回合加防”到 才兑现，晚于
+                    // 断肠曲与吞天赤眼兽等回合开始效果。
                     // 该顺序使断肠曲新增负面状态触发的伤害不会提前消耗这批防。
                     // oracle 锚点：pa_eff05f76 cp13 p2 hp/def
                     // 42/15。
@@ -332,8 +335,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnStartPhase::InternalInjuryTick => {
-                    // OnTurnStarted IL_19a6 precedes the internal-injury tick.
-                    // 26125017: defDelta = otherParams[0]=2, effective (round>=13) => otherParams[1]=4.
                     if self.actor(actor_side).identity.xian_mo_strategies.contains(&3012) {
                         match self.battle_round {
                             Some(round) => {
@@ -348,8 +349,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             }
                         }
                     }
-                    // 原版 OnTurnStarted：内伤 tick 在 IL_1a4c，晚于回合开始
-                    // 治疗与吞天赤眼兽吸血（IL_0a8a）。
                     let internal_injury_trigger_count =
                         self.consume_internal_injury_trigger_count(actor_side);
                     let internal_injury = self.actor(actor_side).status.internal_injury.max(0);
@@ -372,13 +371,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                                 false,
                             );
                         }
-                        // BattleCharacter.OnTurnStarted IL_1d1e-1da6 checks
-                        // resonance 83 after the internal-injury tick and heals
-                        // min(otherParams[0], the tick amount). Build 25981480
-                        // configures 共鸣·冥心烙印 (id 83) with otherParams [2]
-                        // and effectRound 10. The fixture carries the selected
-                        // resonance explicitly; an absent selection must not be
-                        // inferred from the talent alone.
                         if self.battle_round.unwrap_or_default() >= 10
                             && self.actor(actor_side).identity.talent_resonance_id == Some(83)
                         {
@@ -396,7 +388,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnStartPhase::SpiritGatheringFormation => {
-                    // BattleCharacter.OnTurnStarted IL_0e56, before NeiShang.
                     if self.active_mechanisms.has(super::ActiveMechanisms::FORMATION) {
                         self.apply_turn_start_spirit_gathering_formation(actor_side);
                     }
@@ -449,8 +440,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// Executes `TURN_END_PHASES` in table order. The `statusDecay` receipt
-    /// feeds the `fengMoPhysique` phase that immediately follows it.
     pub(super) fn apply_turn_end_phases(&mut self, actor_side: PlayerSide) {
         #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
         let _timer = crate::performance::Timer::new(6);
@@ -458,15 +447,54 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if OBSERVE {
             self.attribution_block = Some(super::TraceAttributionBlock::TurnEnd);
         }
-        // BattleCharacter.OnTurnEnded:6501-6504.
-        // SiZhanBuDao is cleared at the very beginning of the actor's turn end,
-        // before any end-of-turn damage (TuLingZhen, ShuiShi, etc.).
-        if self.actor(actor_side).fate.last_stand_unyielding > 0 {
-            self.actor_mut(actor_side).fate.last_stand_unyielding = 0;
-        }
         let mut decayed = super::player::TurnEndStatusDecay::default();
-        static_phases! { phase in TURN_END_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] {
+        static_phases! { phase in TURN_END_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24] {
             match phase {
+                TurnEndPhase::XianMo31041 => {
+                    if self.is_xian_mo_effective(actor_side, 31041, 8) {
+                        let debuff_count = self.negative_status_stack_count(actor_side);
+                        if debuff_count > 0 {
+                            let draws = debuff_count.min(1);
+                            let mut removed = 0i64;
+                            let mut anima_gain = 0i64;
+                            for _ in 0..draws {
+                                let next = self.consume_card_param(actor_side);
+                                if next == -1 {
+                                    break;
+                                }
+                                self.remove_actor_negative_status(actor_side, next, 1);
+                                removed += 1;
+                                if next == 367 {
+                                    anima_gain += 1;
+                                }
+                            }
+                            if removed > 0 {
+                                self.modify_momentum_limit(actor_side, removed);
+                                if anima_gain > 0 {
+                                    self.gain_anima(actor_side, anima_gain);
+                                }
+                            }
+                        }
+                    }
+                }
+                TurnEndPhase::XianMo31035 => {
+                    if self.is_xian_mo_effective(actor_side, 31035, 10) {
+                        let convert = self.actor(actor_side).core.defense.clamp(0, 12);
+                        if convert > 0 {
+                            self.lose_defense(actor_side, convert);
+                            self.modify_actor_max_hp(actor_side, convert);
+                            self.modify_actor_hp(actor_side, convert, false, false);
+                        }
+                    }
+                }
+                TurnEndPhase::XianMo31050 => {
+                    if self.is_xian_mo_effective(actor_side, 31050, 12) {
+                        let hexagram = self.actor(actor_side).astrology.hexagram;
+                        if hexagram >= 8 {
+                            self.modify_actor_hp(actor_side, hexagram * 2, false, false);
+                        }
+                    }
+                }
                 TurnEndPhase::Talent66Defense => {
                     if self.actor(actor_side).identity.talents.contains(&66)
                         && self.actor(actor_side).turn.turn_attack_segments == 0
@@ -512,7 +540,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     });
                 }
                 TurnEndPhase::FlowerMaze => {
-                    // Before water momentum (IL_1cd0), as confirmed by
+                    // Before water momentum , as confirmed by
                     // pa_01bdda58 cp[24] (guard consumption).
                     self.observe_turn_end_hook(actor_side, "flowerMaze", |state| {
                         if state.active_mechanisms.has(super::ActiveMechanisms::FORMATION) {
@@ -542,12 +570,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         }
                         // Card_317's water-to-defense conversion is after the
                         // ShuiShi damage loop in BattleCharacter.OnTurnEnded
-                        // (IL_1e18 after IL_1bf8). ModifyDef callbacks can
+                        // ( after ). ModifyDef callbacks can
                         // reflect damage, so applying this before water changes
                         // which defense absorbs the hit.
                         state.apply_mirage_water_defense_after_turn_end_water_damage(actor_side);
-                        // XianMoStrategy 7138 (BattleCharacter.cs:6339-6346):
-                        // ShuiShi / otherParams[0] (2) added to defense.
                         if state.actor(actor_side).identity.xian_mo_strategies.contains(&7138) {
                             let water = state.actor(actor_side).elements.water_momentum.max(0);
                             let defense = water / 2;
@@ -579,8 +605,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                                 state.apply_damage(actor_side, damage, false, false, false);
                             }
                         }
-                        // 紧随 YingZhiZhu（BattleCharacter.OnTurnEnded IL_2022）：卡组含流沙秘印 441 时，
-                        // 每回合末按当前防 / otherParams[0]=4 造成伤害（不叠加）。
                         if super::support::has_base_card_in_deck(state.actor(actor_side), 441) {
                             let damage = state.actor(actor_side).core.defense / 4;
                             if damage > 0 {
@@ -607,11 +631,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                                 state.modify_actor_hp(actor_side, healing, false, false);
                             }
                         }
-                        // 幻•金灵印（JinLingYinPlus/577）在全部回合末治疗之后衰减：
-                        // 原版 OnTurnEnded :6804-6806 才 -1，晚于回春曲（:6545-6546）、
+                        // 幻•金灵印（JinLingYinPlus/577）在全部回合末治疗之后衰减。
+                        // 原版 OnTurnEnded :6804-6806 才 -1，晚于回春曲（:6545-6546）。
                         // 百毒不侵（:5964）等；此前治疗仍按 :9966-9970 转锋锐。
-                        // 本臂之后再无行动方治疗（StatusDecay 只衰减虚弱/破绽/困缚），
-                        // 放此处与原版 IL_248e 等价。
+                        // 本臂之后再无行动方治疗（StatusDecay 只衰减虚弱/破绽/困缚）。
+                        // 放此处与原版 等价。
                         // oracle 锚点：pa_3844ef5a cp[17]。
                         state.decay_mirage_healing_conversion_turns(actor_side);
                     });
@@ -623,17 +647,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.actor_mut(opponent_side(actor_side))
                         .turn
                         .spirit_turtle_footwork_triggered = 0;
-                    // 原版 OnTurnEnded:6720-6734 与灵龟迷踪步生效标记同处清除梦•灵玄迷踪步
-                    // 的抑制与触发计数, 晚于水势/硬枝竹/状态衰减 (见 dream_mirage_hooks
-                    // clear_dream_mystic_footwork_at_turn_end 注释与 oracle 锚点)。
                     self.clear_dream_mystic_footwork_at_turn_end(actor_side);
                     self.actor_mut(actor_side).fate.chan_xin_ju_ling_triggered = 0;
                     self.actor_mut(actor_side).fate.hot_blood_to_qi_triggered = 0;
                 }
                 TurnEndPhase::PendingHexagram => {
                     self.observe_turn_end_hook(actor_side, "pendingHexagram", |state| {
-                        // OnTurnEnded consumes Wood Spring and clears the five-element
-                        // gathering marker before the opponent's next card.
                         let actor = state.actor_mut(actor_side);
                         if actor.turn.wood_spring_turns > 0 {
                             actor.turn.wood_spring_turns -= 1;
@@ -650,9 +669,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 TurnEndPhase::ClearDreamThunderRoundLimit => {
                     self.clear_dream_thunder_round_limit(actor_side);
-                    // BattleCharacter.OnTurnEnded:6491-6495: subtract every
-                    // KeYinShanFeng stack from actionAgainPerRound, then clear
-                    // the buff. This restores the base limit after 逍遥游.
                     let temporary_again_limit = self.actor(actor_side).turn.keyin_shan_feng;
                     if temporary_again_limit > 0 {
                         self.modify_action_again_per_round(actor_side, -temporary_again_limit);
@@ -660,11 +676,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnEndPhase::ResetActionAgain => {
-                    // BattleCharacter.OnTurnEnded clears 323 beside ZaiCiXingDong.
-                    let performed = self.actor(actor_side).turn.attack_segments_performed;
-                    self.record_diagnostic(actor_side, |d| {
-                        d.attacks_at_last_turn_end = performed;
-                    });
                     let before = self.actor(actor_side).turn.action_again_count;
                     self.actor_mut(actor_side).turn.action_again_count = 0;
                     self.record_counter_transition(
@@ -681,20 +692,55 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         let actor = state.actor_mut(actor_side);
                         let decay = actor.tick_turn_end_statuses();
                         let removed = decay.weakness + decay.flaw + decay.entangle;
-                        // OnTurnEnded uses ModifyBuffValue(-1) for each of these
-                        // Negative buffs (build 26965567, BattleCharacter.cs:6662-6673).
-                        // The same losses also fuel the FengMoPhysique phase below.
                         state.record_diagnostic(actor_side, |d| d.negative_status_lost += removed);
                         decay
                     });
                 }
                 TurnEndPhase::FengMoPhysique => {
                     self.observe_turn_end_hook(actor_side, "fengMoPhysique", |state| {
-                        // Each original negative-status mutation dispatches its own physique and healing event.
                         for amount in [decayed.weakness, decayed.flaw, decayed.entangle] {
                             state.apply_feng_mo_stance_physique(actor_side, amount);
                         }
                     });
+                }
+                TurnEndPhase::XianMoTurnEnd => {
+                    if self.actor(actor_side).fate.xian_mo_31020_triggered == 0
+                        && self
+                            .actor(actor_side)
+                            .identity
+                            .xian_mo_strategies
+                            .contains(&31020)
+                        && self.actor(actor_side).astrology.hexagram == 7
+                    {
+                        self.actor_mut(actor_side).fate.xian_mo_31020_triggered = 1;
+                        self.modify_actor_hp(actor_side, -5, false, false);
+                        let foe = super::support::opponent_side(actor_side);
+                        self.actor_mut(foe).status.cannot_act += 1;
+                    }
+                    let (has_33002, has_33005, has_33009, switch_on, anima_now) = {
+                        let strategies = &self.actor(actor_side).identity.xian_mo_strategies;
+                        (
+                            strategies.contains(&33002),
+                            strategies.contains(&33005),
+                            strategies.contains(&33009),
+                            self.is_xian_mo_switch_active(actor_side, 33002),
+                            self.actor(actor_side).core.anima,
+                        )
+                    };
+                    if has_33002 && switch_on && anima_now >= 2 {
+                        self.spend_anima_unchecked(actor_side, 1);
+                        self.modify_actor_max_hp(actor_side, 6);
+                        self.modify_actor_hp(actor_side, 6, false, false);
+                    }
+                    let attacked_this_turn =
+                        self.actor(actor_side).turn.turn_attack_segments > 0;
+                    if has_33005 && !attacked_this_turn {
+                        self.modify_actor_max_hp(actor_side, 3);
+                        self.modify_actor_hp(actor_side, 3, false, false);
+                    }
+                    if has_33009 && attacked_this_turn {
+                        self.gain_defense(actor_side, 4);
+                    }
                 }
                 TurnEndPhase::LedgerReset => {
                     self.record_diagnostic(actor_side, |d| {
@@ -703,7 +749,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.observe_turn_end_hook(actor_side, "ledgerReset", |state| {
                         state.reset_mirage_ronghui_first_hp_loss_rewards();
                         state.clear_turn_hp_gained_ledgers(actor_side);
-                        // BattleCharacter.OnTurnEnded decrements buff 731 after turn-end effects.
+                        {
+                            let turn = &mut state.actor_mut(actor_side).turn;
+                            turn.prev_turn_damage = turn.turn_damage_total;
+                            turn.turn_damage_total = 0;
+                        }
+                        if state.actor(actor_side).fate.last_stand_unyielding > 0 {
+                            state.actor_mut(actor_side).fate.last_stand_unyielding = 0;
+                        }
                         let turn = &mut state.actor_mut(actor_side).turn;
                         if turn.attack_applies_internal_injury_turns > 0 {
                             turn.attack_applies_internal_injury_turns -= 1;

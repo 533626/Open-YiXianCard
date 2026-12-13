@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "steamBuild": "27055340",
+  "steamBuild": "27321790",
   "strategies": [
     {
       "id": 1001,
@@ -199,21 +199,22 @@
       "id": 5012,
       "sources": [
         "CardActionBase.cs",
-        "XianMoStrategyConfig.unconfigured(dead-ref)"
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
       ]
     },
     {
       "id": 5013,
       "sources": [
         "CardActionBase.cs",
-        "XianMoStrategyConfig.unconfigured(dead-ref)"
+        "XianMoStrategyConfig.isBattleEffect"
       ]
     },
     {
       "id": 5014,
       "sources": [
         "CardActionBase.cs",
-        "XianMoStrategyConfig.unconfigured(dead-ref)"
+        "XianMoStrategyConfig.isBattleEffect"
       ]
     },
     {
@@ -350,7 +351,6 @@
     {
       "id": 7049,
       "sources": [
-        "BattleCharacter.cs",
         "XianMoStrategyConfig.isBattleEffect"
       ]
     },
@@ -477,7 +477,6 @@
     {
       "id": 7068,
       "sources": [
-        "BattleCharacter.cs",
         "XianMoStrategyConfig.isBattleEffect"
       ]
     },
@@ -857,7 +856,112 @@
     {
       "id": 7139,
       "sources": [
-        "XianMoStrategyConfig.unconfigured(dead-ref)",
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7140,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 7141,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7142,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 7143,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 7144,
+      "sources": [
+        "BattleExecuter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7145,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7146,
+      "sources": [
+        "BattleExecuter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7147,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7148,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7149,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 7150,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 7151,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7152,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 7154,
+      "sources": [
+        "Card_29.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 7155,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
     },
@@ -1024,6 +1128,34 @@
       ]
     },
     {
+      "id": 13020,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 13021,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 13022,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 13023,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
       "id": 15018,
       "sources": [
         "XianMoStrategyConfig.isBattleEffect",
@@ -1116,9 +1248,15 @@
       ]
     },
     {
+      "id": 28002,
+      "sources": [
+        "BattleExecuter.cs"
+      ]
+    },
+    {
       "id": 30003,
       "sources": [
-        "XianMoStrategyConfig.unconfigured(dead-ref)",
+        "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
     },
@@ -1126,28 +1264,29 @@
       "id": 30005,
       "sources": [
         "CardActionBase.cs",
-        "XianMoStrategyConfig.unconfigured(dead-ref)",
+        "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
     },
     {
       "id": 30010,
       "sources": [
-        "XianMoStrategyConfig.unconfigured(dead-ref)",
+        "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
     },
     {
       "id": 30014,
       "sources": [
-        "XianMoStrategyConfig.unconfigured(dead-ref)",
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
     },
     {
       "id": 30015,
       "sources": [
-        "XianMoStrategyConfig.unconfigured(dead-ref)",
+        "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
     },
@@ -1155,7 +1294,7 @@
       "id": 30017,
       "sources": [
         "BattleExecuter.cs",
-        "XianMoStrategyConfig.unconfigured(dead-ref)",
+        "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
     },
@@ -1163,7 +1302,448 @@
       "id": 30023,
       "sources": [
         "BattleCharacter.cs",
-        "XianMoStrategyConfig.unconfigured(dead-ref)"
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 30025,
+      "sources": [
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31001,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31002,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31003,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31004,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31005,
+      "sources": [
+        "BattleCharacter.cs",
+        "BattleExecuter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31006,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31007,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31008,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31009,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31010,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31011,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31012,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31013,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31014,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31015,
+      "sources": [
+        "BattleExecuter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31017,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31018,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31019,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31020,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31021,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31022,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31023,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31024,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31025,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31026,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31027,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31028,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31029,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31030,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31031,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31032,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31033,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31034,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31035,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31036,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31037,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31038,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31039,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31040,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31041,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31042,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31043,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31044,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31045,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31046,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31047,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 31048,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 31050,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33001,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 33002,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33003,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33004,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 33005,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33006,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33007,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33008,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
+      ]
+    },
+    {
+      "id": 33009,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33010,
+      "sources": [
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 33011,
+      "sources": [
+        "BattleCharacter.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 35001,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 35002,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
+      ]
+    },
+    {
+      "id": 35003,
+      "sources": [
+        "CardActionBase.cs",
+        "XianMoStrategyConfig.isBattleEffect"
       ]
     }
   ]

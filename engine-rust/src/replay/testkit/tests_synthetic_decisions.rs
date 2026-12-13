@@ -325,7 +325,6 @@ fn battle_start_opening_gets_its_own_execution_before_seeded_decision() {
     assert_eq!(state.decision_tape, vec![9_999]);
 }
 
-// Merged from tests_robust_decisions.rs (2026-11-14).
 
 fn fixture_with(p1: CardDefinition, p2: CardDefinition) -> BattleFixture {
     let mut fixture = minimal_fixture(
@@ -467,7 +466,6 @@ fn xianmo_13002_synthetic_seed_clears_debuffs_and_heals_remainder() {
     );
     assert_eq!(state.p1.status.internal_injury, 0);
     assert_eq!(state.p1.status.weakness, 0);
-    // 2 debuffs cleared, 2 remaining slots -> +4 HP (30 -> 34).
     assert_eq!(state.p1.core.hp, 34);
     assert!(
         crate::replay::run_replay_fixture(&fixture).is_ok(),

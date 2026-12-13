@@ -53,9 +53,6 @@ pub type IdBuildHasher = BuildHasherDefault<IdHasher>;
 pub type IdMap<V> = HashMap<i64, V, IdBuildHasher>;
 pub type IdSet = HashSet<i64, IdBuildHasher>;
 
-/// Read-only flags for normalized card base ids. Canonical ids use small
-/// local numbers within million-wide families; sparse pages remove hashing
-/// from repeated classifications. Other ids keep the original exact lookup.
 pub(crate) struct BaseIdFlags {
     pages: [Option<Box<[u16; 512]>>; 100],
     other: IdMap<u16>,

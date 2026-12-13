@@ -5,19 +5,13 @@ use std::sync::Arc;
 
 pub const DECK_SIZE: usize = 8;
 
-/// 引擎按卡名判牌种时用到的关键字（`card.name.contains(..)` 的全部字面量）。卡名驻留时预算
-/// 一个「含哪些关键字」的位掩码，热路径上的 `contains` 变成一次位测试。新增关键字只需加在这里；
-/// 不在表里的模式照常走 `str::contains`，结果不变。
 const NAME_TOKENS: [&str; 20] = [
     "星弈", "雷", "火灵", "木灵", "金灵", "灵阵", "水灵", "掌", "土灵", "卦", "云剑", "蛇", "猫",
     "狂剑", "灵气", "灵印", "灵剑", "印", "剑", "剑阵",
 ];
 
-// inline(always)：调用点几乎都是字面量（`card.name.contains("云剑")`），内联后字符串比较在编译期折叠成常数位号，
-// 否则每次出牌要在运行时对 19 个关键字逐个比串（剖析里单列 2%）。
 #[inline(always)]
 fn name_token_bit(needle: &str) -> Option<u32> {
-    // 与 NAME_TOKENS 下标一一对应（单测 name_token_bits_match_table 锁定）
     Some(match needle {
         "星弈" => 0,
         "雷" => 1,
@@ -45,7 +39,6 @@ fn name_token_bit(needle: &str) -> Option<u32> {
 
 #[inline(always)]
 fn char_token_bit(needle: char) -> Option<u32> {
-    // 单字关键字：与 NAME_TOKENS 中的下标一一对应
     match needle {
         '雷' => Some(1),
         '掌' => Some(7),
@@ -64,10 +57,6 @@ pub struct InternedStr {
     token_mask: u32,
 }
 
-/// 只读共享字符串：全局驻留，克隆就是复制一个指针（不碰引用计数），相等比较是指针比较
-/// （驻留保证同内容同地址）。战斗里卡牌定义被大量克隆（出牌预演会克隆出牌方），
-/// `String` 字段每次克隆都要堆分配。卡名、副职名、枚举名都是有限集合（含夹具补丁造的
-/// `card:{id}`），驻留表不会无界增长。序列化 / Debug / 排序 / 哈希与 `String` 完全一致。
 #[derive(Clone, Copy)]
 pub struct SharedStr(&'static InternedStr);
 
@@ -93,7 +82,6 @@ fn intern(value: &str) -> &'static InternedStr {
     interned
 }
 
-/// `SharedStr::contains` 接受的模式：关键字表里的走位测试，其余照常 `str::contains`。
 pub trait NameNeedle {
     fn token_bit(&self) -> Option<u32>;
     fn found_in(&self, haystack: &str) -> bool;
@@ -150,7 +138,6 @@ impl SharedStr {
         self.0.text
     }
 
-    /// 同 `str::contains`；关键字表（`NAME_TOKENS`）内的模式查驻留时预算的位掩码。
     #[inline(always)]
     pub fn contains<N: NameNeedle>(&self, needle: N) -> bool {
         match needle.token_bit() {
@@ -291,8 +278,6 @@ impl<'de> Deserialize<'de> for SharedStr {
 
 const INLINE_INTS: usize = 4;
 
-/// 只读整数表（`otherParams`）：原版卡表最长 4 项，≤4 项内联存放、克隆是一次内存拷贝；
-/// 更长的（只可能来自夹具补丁）退回共享堆存储。序列化 / Debug / 比较与 `Vec<i64>` 一致。
 #[derive(Clone)]
 pub struct SharedInts(IntsRepr);
 

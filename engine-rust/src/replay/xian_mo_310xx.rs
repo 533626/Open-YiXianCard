@@ -1,0 +1,487 @@
+//! XianMo 310xx/350xx strategy legs (build 27200831).
+//!
+//! Split out of `xian_mo.rs` to keep that file under the 2000-line hard
+//! gate; the functions here are the 310xx/350xx pieces carved from the
+//! after-card, battle-start and on-play-card sequences.
+
+impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
+    pub(super) fn xian_mo_31001_is_frenzy_sword(
+        &self,
+        side: crate::model::PlayerSide,
+        card: &crate::model::CardDefinition,
+    ) -> bool {
+        if super::support::is_frenzy_sword_for_actor(self.actor(side), card) {
+            return true;
+        }
+        if self.xian_mo_effective_at(side, 31001, 6) {
+            let hand = &self.initial_hand_card_ids
+                [usize::from(side == crate::model::PlayerSide::P2)];
+            return super::support::xian_mo_31001_duplicate_sword_in_hand(hand, card);
+        }
+        false
+    }
+
+    pub(super) fn apply_xian_mo_350xx_chain(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        _card: &crate::model::CardDefinition,
+        slot: usize,
+        repetition_ctx: &super::flow::EffectRepetitionContext<'_>,
+        repetition_index: i64,
+        effect_card: &super::RuntimeCard,
+    ) {
+        let (has_35001, has_35002, has_35003) = {
+            let strategies = &self.actor(actor_side).identity.xian_mo_strategies;
+            (
+                strategies.contains(&35001),
+                strategies.contains(&35002),
+                strategies.contains(&35003),
+            )
+        };
+        if !has_35001 && !has_35002 && !has_35003 {
+            return;
+        }
+        let fu_mo_grid = |state: &Self, id: i64| -> i64 {
+            state
+                .actor(actor_side)
+                .identity
+                .xian_mo_temp_datas
+                .get(&id.to_string())
+                .copied()
+                .unwrap_or(0)
+        };
+        if has_35002
+            && slot as i64 == fu_mo_grid(self, 35002)
+            && self.consume_card_param(actor_side) == 1
+        {
+            let rerun_action_again = self.execute_selected_card_effect_repetition(
+                actor_side,
+                repetition_ctx,
+                effect_card,
+                repetition_index,
+                super::effect_invocation::EffectInvocationKind::Repeated,
+            );
+            if rerun_action_again {
+                self.modify_extra_actions(actor_side, 1);
+            }
+        }
+        if has_35001 && slot as i64 == fu_mo_grid(self, 35001) {
+            let dst = self.consume_card_param(actor_side);
+            if dst > 0 {
+                self.execute_xian_mo_ke_wen_extra_card(actor_side, slot, dst);
+            }
+        }
+        if has_35003 && slot as i64 == fu_mo_grid(self, 35003) {
+            // CardActionBase.cs:1361 consumes a parameter on every marked play.
+            // Only the first use selects a hand card. Preserve duplicate slots.
+            let hand = &self.initial_hand_card_ids
+                [usize::from(actor_side == crate::model::PlayerSide::P2)];
+            let options = if repetition_ctx.was_slot_used || hand.is_empty() {
+                vec![-1]
+            } else if hand.iter().any(|&id| id <= 0) {
+                Vec::new() // A hand-size placeholder cannot specify the extra card.
+            } else {
+                hand.clone()
+            };
+            let dst = self
+                .consume_required_decision_or_synthetic(actor_side, 35003, options, |s, cards| {
+                    s.synthetic_pick(actor_side, 35003, cards)
+                })
+                .unwrap_or(-1);
+            if dst > 0 {
+                self.execute_xian_mo_ke_wen_extra_card(actor_side, slot, dst);
+            }
+        }
+    }
+
+    fn execute_xian_mo_ke_wen_extra_card(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        outer_slot: usize,
+        extra_card_id: i64,
+    ) {
+        let Some(mut selected) = super::original_config::original_card_definition(extra_card_id)
+        else {
+            self.missing_decision("xianMo 350xx keWen extra card definition");
+            return;
+        };
+        if super::support::normalized_base_id(&selected) == 19 {
+            let actor = self.actor(actor_side);
+            selected = super::support::adapt_cheng_xin_card(
+                selected,
+                &actor.identity.talents,
+                actor.identity.sword_forging_attack,
+                actor.identity.permanent_attack_bonus,
+            );
+        }
+        let temp_action_again = self.apply_temporary_card_effect_with_body_grid(
+            actor_side,
+            &selected,
+            super::effect_invocation::TemporaryInvocationSpec {
+                physical_slot: outer_slot,
+                invocation_slot: outer_slot,
+                had_used_source:
+                    super::effect_invocation::TemporaryHadUsedSource::PhysicalAtEntry,
+                deck_identity_mode:
+                    super::effect_invocation::TemporaryDeckIdentityMode::ReplaceWithEffective,
+                inherit_parent_beng_quan: true,
+                grid_number: -1,
+            },
+            Some(outer_slot as i64),
+        );
+        // ExecuteKeWenExtraCard reads the temp card's post-body
+        // cardConfig.actionAgain (CardActionBase.cs:3110), i.e. the frozen
+        // dynamic flag, not the printed config flag.
+        if temp_action_again {
+            self.modify_extra_actions(actor_side, 1);
+        }
+    }
+}
+
+impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
+    pub(super) fn apply_xian_mo_310xx_on_play(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        card: &crate::model::CardDefinition,
+        slot: usize,
+        is_temporary: bool,
+    ) {
+        if card.name.contains("猫")
+            && self
+                .actor(actor_side)
+                .identity
+                .xian_mo_strategies
+                .contains(&31007)
+        {
+            let amount = if self.is_xian_mo_effective(actor_side, 31007, 14) {
+                2
+            } else {
+                1
+            };
+            self.add_actor_negative_status(
+                super::support::opponent_side(actor_side),
+                105,
+                amount,
+            );
+        }
+        if card.anima.unwrap_or(0) < 0 && self.is_xian_mo_effective(actor_side, 31037, 12) {
+            self.modify_momentum(actor_side, 2);
+        }
+        if super::support::normalized_base_id(card) == 381
+            && card.rarity.unwrap_or(0) >= 1
+            && self.is_xian_mo_effective(actor_side, 31047, 12)
+        {
+            self.apply_physique_amount(actor_side, 3);
+            self.gain_attack_bonus(actor_side, 1);
+        }
+        if super::support::normalized_base_id(card) == 1000063
+            && self
+                .actor(actor_side)
+                .identity
+                .xian_mo_strategies
+                .contains(&31002)
+        {
+            let anima = self.actor(actor_side).core.anima.max(0);
+            if anima > 0 {
+                self.gain_defense(actor_side, anima);
+            }
+            if self.is_xian_mo_effective(actor_side, 31002, 13) {
+                let damage = anima;
+                if damage > 0 {
+                    self.apply_damage(actor_side, damage, false, false, false);
+                }
+            }
+        }
+        if super::original_config::original_card_realm_level(card.id) == Some(5)
+            && self.is_xian_mo_effective(actor_side, 31018, 11)
+        {
+            self.gain_anima(actor_side, 1);
+        }
+        if super::original_config::original_card_desc_contains_rear_move_word(card.id)
+            && self.is_xian_mo_effective(actor_side, 31023, 12)
+            && self.actor(actor_side).fate.xian_mo_31023_triggered == 0
+        {
+            let foe = super::support::opponent_side(actor_side);
+            let stacks = self.actor(foe).status.internal_injury.max(0);
+            if stacks > 0 {
+                self.actor_mut(actor_side).fate.xian_mo_31023_triggered = 1;
+                self.modify_actor_hp(foe, -stacks, false, false);
+            }
+        }
+        if card.name.contains("印")
+            && self.actor(actor_side).identity.xian_mo_strategies.contains(&7152)
+        {
+            self.gain_anima(actor_side, 1);
+        }
+        if self.is_xian_mo_effective(actor_side, 31033, 6) {
+            let base_id = super::support::normalized_base_id(card);
+            if matches!(base_id, 7_000_009 | 7_000_069) {
+                let amount = self.actor(actor_side).core.anima.max(0)
+                    + self.actor(actor_side).core.defense.max(0);
+                if amount > 0 {
+                    let foe = super::support::opponent_side(actor_side);
+                    self.modify_actor_hp(foe, -amount, false, false);
+                    self.modify_actor_max_hp(foe, -amount);
+                }
+            }
+        }
+        if self
+            .actor(actor_side)
+            .identity
+            .xian_mo_strategies
+            .contains(&31025)
+            && !is_temporary
+            && self.actor(actor_side).identity.xian_mo_temp_datas.get("31025").copied().unwrap_or(0)
+                == slot as i64
+        {
+            for element in super::support::elements_in_card_name(card) {
+                self.add_direct_element_activation(actor_side, element);
+            }
+        }
+        if self.is_xian_mo_effective(actor_side, 31028, 8)
+            && !is_temporary
+            && super::support::is_five_element_card(card)
+        {
+            let count = self
+                .actor(actor_side)
+                .deck
+                .active_slot_count
+                .min(self.actor(actor_side).deck.slots.len())
+                .max(1);
+            let step = if self.actor(actor_side).fate.reverse_card_direction > 0 {
+                -1i64
+            } else {
+                1i64
+            };
+            let next_slot = (slot as i64 + step).rem_euclid(count as i64) as usize;
+            if let Some(next_card) = self
+                .actor(actor_side)
+                .deck
+                .slots
+                .get(next_slot)
+                .map(|slot_state| slot_state.card.definition().clone())
+            {
+                if xian_mo_wu_xing_ke_zhi_name(&card.name, &next_card.name) {
+                    for element in super::support::elements_in_card_name(card) {
+                        self.add_direct_element_activation(actor_side, element);
+                    }
+                    for element in super::support::elements_in_card_name(&next_card) {
+                        self.add_direct_element_activation(actor_side, element);
+                    }
+                    self.gain_defense(actor_side, 1);
+                }
+            }
+        }
+        if self.is_xian_mo_effective(actor_side, 31034, 13) {
+            let base_id = super::support::normalized_base_id(card);
+            if (7_000_068..=7_000_072).contains(&base_id)
+                && super::support::wu_xing_count_in_deck(self.actor(actor_side)) == 1
+            {
+                self.modify_extra_actions(actor_side, 1);
+            }
+        }
+    }
+
+    pub(super) fn apply_xian_mo_310xx_battle_start(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        target_side: crate::model::PlayerSide,
+        player: &crate::fixture::FixturePlayerView<'_>,
+    ) {
+        if self.is_xian_mo_effective(actor_side, 31004, 10) {
+            self.gain_defense(actor_side, 3);
+            self.upgrade_first_battle_deck_card(actor_side, |card| card.name.contains("剑阵"));
+        }
+        if player.xian_mo_strategies.contains(&31010) {
+            let has_19 = self
+                .actor(actor_side)
+                .deck
+                .slots
+                .iter()
+                .any(|slot| slot.card.id == 19);
+            if !has_19 {
+                let amount = if self.is_xian_mo_effective(actor_side, 31010, 12) {
+                    4
+                } else {
+                    1
+                };
+                self.gain_anima(actor_side, amount);
+            }
+        }
+        if self.is_xian_mo_effective(actor_side, 31013, 8) {
+            let any_low = self.actor(actor_side).deck.slots.iter().any(|slot| {
+                super::original_config::original_card_realm_level(slot.card.id)
+                    .is_some_and(|level| level <= 2)
+            });
+            // XianMoStrategyFunctions.cs:1473: SheYing += otherParams[0]=1 on opponent.
+            if any_low {
+                self.modify_dream_mirage_value(
+                    target_side,
+                    super::cards_dream_mirage::DreamMirageValue::SnakeShadow,
+                    1,
+                );
+            }
+        }
+        if player.xian_mo_strategies.contains(&31021) {
+            let count = self
+                .actor(actor_side)
+                .deck
+                .slots
+                .iter()
+                .filter(|slot| {
+                    super::original_config::original_config_rarity(slot.card.id) == 2
+                        && super::original_config::original_card_desc_contains_hexagram_word(
+                            slot.card.id,
+                        )
+                })
+                .count() as i64;
+            if count > 0 {
+                self.actor_mut(actor_side).formations.six_yao_formation += count;
+            }
+        }
+        if self.is_xian_mo_effective(actor_side, 31027, 13) {
+            self.upgrade_first_battle_deck_card(actor_side, |card| card.name.contains("混元"));
+        }
+        if self.is_xian_mo_effective(actor_side, 31029, 12) {
+            let count = super::support::wu_xing_count_in_deck(self.actor(actor_side));
+            if count > 0 {
+                self.gain_anima(actor_side, count);
+            }
+            if count >= 5 {
+                for element in [
+                    super::Element::Metal,
+                    super::Element::Wood,
+                    super::Element::Water,
+                    super::Element::Fire,
+                    super::Element::Earth,
+                ] {
+                    self.add_direct_element_activation(actor_side, element);
+                }
+            }
+        }
+        if player.xian_mo_strategies.contains(&31030) {
+            match self.battle_round {
+                Some(round) if round >= 11 => {
+                    self.actor_mut(actor_side).elements.spring_flow += 1;
+                }
+                Some(_) => {}
+                None => {
+                    self.missing_card_effect(0, 0, "xianMo strategy 31030 missing original round");
+                }
+            }
+        }
+        if player.xian_mo_strategies.contains(&31031) {
+            self.add_direct_element_activation(actor_side, super::Element::Water);
+        }
+        if player.xian_mo_strategies.contains(&31032) {
+            self.add_direct_element_activation(actor_side, super::Element::Wood);
+        }
+        if player.xian_mo_strategies.contains(&31043) {
+            self.modify_momentum_limit(actor_side, 6);
+        }
+        if self.is_xian_mo_effective(actor_side, 31044, 11) {
+            let count = self
+                .actor(actor_side)
+                .deck
+                .slots
+                .iter()
+                .filter(|slot| {
+                    super::original_config::original_card_desc_contains_life_word(slot.card.id)
+                })
+                .count() as i64;
+            if count >= 6 {
+                self.actor_mut(actor_side).status.recovery += 4;
+            }
+        }
+    }
+
+    pub(super) fn apply_xian_mo_310xx_after_card(
+        &mut self,
+        side: crate::model::PlayerSide,
+        card: &crate::model::CardDefinition,
+        is_temporary: bool,
+    ) {
+        if card.id == 19 && self.is_xian_mo_effective(side, 31009, 8) {
+            let anima = self.actor(side).core.anima.max(0);
+            if anima >= 2 {
+                self.actor_mut(side).sword.sword_energy += anima / 2;
+            }
+            let energy = self.actor(side).sword.sword_energy.max(0);
+            if energy > 0 {
+                self.apply_damage(side, energy, false, false, false);
+            }
+        }
+        if super::support::normalized_base_id(card) == 73
+            && !is_temporary
+            && self.is_xian_mo_effective(side, 31042, 12)
+        {
+            let amount = 2 * self.negative_status_stack_count(side);
+            if amount > 0 {
+                self.modify_actor_max_hp(side, amount);
+                self.modify_actor_hp(side, amount, false, false);
+            }
+        }
+    }
+
+    pub(super) fn apply_xian_mo_normal_attack_before_enchantments(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        card: &crate::model::CardDefinition,
+        slot: usize,
+        is_temporary: bool,
+    ) {
+        if super::support::is_pu_tong_gong_ji_base_id(super::support::normalized_base_id(card)) {
+            if self
+                .actor(actor_side)
+                .identity
+                .xian_mo_strategies
+                .contains(&5004)
+            {
+                self.gain_agility(actor_side, 14);
+            }
+            let guard = self.actor(actor_side).fate.normal_attack_guard_and_exhaust;
+            if guard > 0 {
+                self.actor_mut(actor_side)
+                    .fate
+                    .normal_attack_guard_and_exhaust = 0;
+                self.gain_guard(actor_side, guard);
+                if !is_temporary {
+                    self.actor_mut(actor_side).deck.slots[slot].skipped = true;
+                }
+            }
+            let bonus = self.actor(actor_side).fate.normal_attack_bonus_and_exhaust;
+            if bonus > 0 {
+                self.actor_mut(actor_side)
+                    .fate
+                    .normal_attack_bonus_and_exhaust = 0;
+                self.gain_attack_bonus(actor_side, bonus);
+                if !is_temporary {
+                    self.actor_mut(actor_side).deck.slots[slot].skipped = true;
+                }
+            }
+            if self
+                .actor(actor_side)
+                .identity
+                .xian_mo_strategies
+                .contains(&5011)
+                && self.actor(actor_side).fate.xian_mo_5011_pending_pu_gong > 0
+            {
+                self.actor_mut(actor_side).fate.xian_mo_5011_pending_pu_gong = 0;
+                let target = super::support::opponent_side(actor_side);
+                self.add_actor_negative_status(target, 101, 3);
+                self.add_actor_negative_status(target, 103, 1);
+                if !is_temporary {
+                    self.actor_mut(actor_side).deck.slots[slot].skipped = true;
+                }
+            }
+        }
+    }
+}
+
+fn xian_mo_wu_xing_ke_zhi_name(first: &str, second: &str) -> bool {
+    (first.contains("金灵") && second.contains("木灵"))
+        || (first.contains("木灵") && second.contains("土灵"))
+        || (first.contains("土灵") && second.contains("水灵"))
+        || (first.contains("水灵") && second.contains("火灵"))
+        || (first.contains("火灵") && second.contains("金灵"))
+}

@@ -93,6 +93,10 @@ struct OriginalCardCatalog {
     action_again_desc_card_ids: IdSet,
     wounded_desc_card_ids: IdSet,
     rear_move_desc_card_ids: IdSet,
+    hexagram_desc_card_ids: IdSet,
+    life_desc_card_ids: IdSet,
+    rear_move_marker_desc_card_ids: IdSet,
+    negative_state_desc_card_ids: IdSet,
 }
 
 static ORIGINAL_CARD_CATALOG: OnceLock<OriginalCardCatalog> = OnceLock::new();
@@ -109,11 +113,6 @@ pub(super) fn original_card_definition(card_id: i64) -> Option<CardDefinition> {
     catalog_card(card_id).map(|card| card.definition.clone())
 }
 
-/// 弯弓射虎三档在 effective-since-build 起的新 otherParams（见 catalog
-/// 加载处的版本说明）。调用方按对局 steamBuild 选参，不得直接覆盖 catalog。
-/// 客户端 CardConfig.rarity 语义（无 rarity 字段 = 0）。大量隐藏牌/梦牌
-/// （如 7020089 梦•火灵聚炎、7040089）配置里没有 rarity 字段，与 id 档位
-/// 推断不一致；凡原版读 cardConfig.rarity 的钳制/选档逻辑必须走配置值。
 pub(super) fn original_config_rarity(card_id: i64) -> i64 {
     catalog().meta.get(&card_id).map_or(0, |meta| meta.rarity)
 }
@@ -137,11 +136,6 @@ pub(super) fn original_base_card_definitions() -> Vec<CardDefinition> {
 }
 
 pub(super) fn original_card_desc_contains_anima(card: &CardDefinition) -> bool {
-    // 原版 CalculateAttack 看当前档位 config 本身：desc 含「灵气」或
-    // anima<0。天音困仙曲 5000015/5010015 的 anima 为 -2/-1、5020015 无
-    // anima 且 desc 无灵气：anima<0 只认精确档位 id，不能经 base_id 归并到
-    // 高星档（否则 5020015 误吃 7101/152 的 +3 攻，HF 4c317c5aa0aaed8a/
-    // round-20 cp2 灵玄追击 6 vs 原版 3）；desc 分支才按 base 归并。
     let base_id = card.base_id.unwrap_or_else(|| normalize_base_id(card.id));
     catalog().anima_desc_card_ids.contains(&card.id)
         || catalog().anima_desc_base_ids.contains(&base_id)
@@ -151,22 +145,32 @@ pub(super) fn original_card_desc_contains_action_again(card: &CardDefinition) ->
     catalog().action_again_desc_card_ids.contains(&card.id)
 }
 
-/// `BattleCharacter.IsKuangJian` has a FateStrategy 381 branch that classifies
-/// any card whose current config description contains `[击伤]` as 狂剑. Keep
-/// this as an original-config lookup instead of inferring it from a card name:
-/// the branch is intentionally broader than the printed 狂剑 family.
 pub(super) fn original_card_desc_contains_wounded(card: &CardDefinition) -> bool {
     let base_id = card.base_id.unwrap_or_else(|| normalize_base_id(card.id));
     catalog().wounded_desc_card_ids.contains(&card.id)
         || catalog().wounded_desc_card_ids.contains(&base_id)
 }
 
-/// BattleCharacter.IsHouZhao uses the printed `[后招]：` marker, not the
-/// broader replay `rearMove` trait (which also includes 黄雀在后 itself).
 pub(super) fn original_card_desc_contains_rear_move(card: &CardDefinition) -> bool {
     let base_id = card.base_id.unwrap_or_else(|| normalize_base_id(card.id));
     catalog().rear_move_desc_card_ids.contains(&card.id)
         || catalog().rear_move_desc_card_ids.contains(&base_id)
+}
+
+pub(super) fn original_card_desc_contains_hexagram_word(card_id: i64) -> bool {
+    catalog().hexagram_desc_card_ids.contains(&card_id)
+}
+
+pub(super) fn original_card_desc_contains_life_word(card_id: i64) -> bool {
+    catalog().life_desc_card_ids.contains(&card_id)
+}
+
+pub(super) fn original_card_desc_contains_rear_move_word(card_id: i64) -> bool {
+    catalog().rear_move_marker_desc_card_ids.contains(&card_id)
+}
+
+pub(super) fn original_card_desc_is_negative_state(card_id: i64) -> bool {
+    catalog().negative_state_desc_card_ids.contains(&card_id)
 }
 
 pub(super) fn original_card_charge_qi(card_id: i64) -> i64 {
@@ -234,11 +238,11 @@ pub(super) fn upgrade_original_card(card: &CardDefinition, upgrade_times: i64) -
     original_card_definition(upgraded_id).unwrap_or_else(|| card.clone())
 }
 
-/// Card_8000012.cs 回响阵纹 echo chain: step +10000 per `upgrade_times`,
-/// checking each current id's `noUpgrade` before stepping (missing config
-/// metadata is treated as upgradable, mirroring TS's `?.noUpgrade === true`
-/// guard). Unlike `upgrade_original_card`, this walks one level at a time so
-/// an intermediate `noUpgrade` id stops the chain early.
+// / Card_8000012.cs 回响阵纹 echo chain: step +10000 per `upgrade_times`,
+// / checking each current id's `noUpgrade` before stepping (missing config
+// / metadata is treated as upgradable, mirroring TS's `?.noUpgrade === true`
+// / guard). Unlike `upgrade_original_card`, this walks one level at a time so
+// / an intermediate `noUpgrade` id stops the chain early.
 pub(super) fn original_card_echo_upgrade_id(card_id: i64, upgrade_times: i64) -> i64 {
     let mut upgraded_id = card_id;
     for _ in 0..upgrade_times.max(0) {
@@ -267,8 +271,6 @@ pub(super) fn upgrade_original_battle_deck_card(card_id: i64) -> Option<CardDefi
         .flatten()
 }
 
-/// CardConfig.sect name (e.g. "WuXingDaoMeng"), falling back to the base id
-/// for upgraded ranks whose own config row omits it.
 pub(super) fn original_card_sect_name(card_id: i64) -> Option<String> {
     let base_id = normalize_base_id(card_id);
     original_card_meta(card_id)
@@ -282,9 +284,6 @@ pub(super) fn original_card_sect_name(card_id: i64) -> Option<String> {
         .and_then(|meta| meta.sect_name.clone())
 }
 
-/// Synthetic-battle server pools (analysis-only; replay fixtures always
-/// carry their recorded battleParams and never consult these). Sorted for
-/// deterministic seeded picks.
 pub(super) fn synthetic_sect_card_ids(sect_name: &str) -> Vec<i64> {
     let mut ids: Vec<i64> = catalog()
         .meta
@@ -313,7 +312,6 @@ pub(super) fn synthetic_special_card_ids(min_realm: i64) -> Vec<i64> {
     ids
 }
 
-/// Character sect name by character-id million digit (CardConfig sects).
 pub(super) fn sect_name_of_character(character_id: i64) -> Option<&'static str> {
     Some(match character_id / 1_000_000 {
         1 => "YunLingJianZong",
@@ -374,13 +372,9 @@ fn merge_card_with_original(card: &CardDefinition, original: &CardDefinition) ->
 }
 
 fn load_original_card_catalog() -> OriginalCardCatalog {
-    // The committed JSON is the single data owner shared by the browser, Python
-    // tools and this engine; never re-introduce a TS JSON.parse wrapper here.
     let json_text = include_str!("../../../shared/data/original-card-configs.json");
     let configs: Vec<OriginalCardConfigRaw> =
         serde_json::from_str(json_text).expect("original card configs parse");
-    // 弯弓射虎新 otherParams 见模块级 BOW_SHOOT_TIGER_CURRENT_OTHER_PARAMS
-    //（只存新值、不直接覆盖 catalog，调用方按对局 steamBuild 选参）。
     let mut cards = IdMap::default();
     let mut meta = IdMap::default();
     let mut anima_desc_card_ids = IdSet::default();
@@ -388,6 +382,10 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
     let mut action_again_desc_card_ids = IdSet::default();
     let mut wounded_desc_card_ids = IdSet::default();
     let mut rear_move_desc_card_ids = IdSet::default();
+    let mut hexagram_desc_card_ids = IdSet::default();
+    let mut life_desc_card_ids = IdSet::default();
+    let mut rear_move_marker_desc_card_ids = IdSet::default();
+    let mut negative_state_desc_card_ids = IdSet::default();
     for config in configs {
         let base_id = normalize_base_id(config.id);
         // 灵爪 FateStrategy 152（BattleCharacter.CalculateAttack
@@ -428,6 +426,38 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
         {
             rear_move_desc_card_ids.insert(config.id);
             rear_move_desc_card_ids.insert(base_id);
+        }
+        if config
+            .desc
+            .as_deref()
+            .is_some_and(|desc| desc.contains("卦象"))
+        {
+            hexagram_desc_card_ids.insert(config.id);
+        }
+        if config
+            .desc
+            .as_deref()
+            .is_some_and(|desc| desc.contains("生命"))
+        {
+            life_desc_card_ids.insert(config.id);
+        }
+        if config
+            .desc
+            .as_deref()
+            .is_some_and(|desc| desc.contains("后招"))
+        {
+            rear_move_marker_desc_card_ids.insert(config.id);
+        }
+        if config.desc.as_deref().is_some_and(|desc| {
+            desc.contains("负面状态")
+                || desc.contains("内伤")
+                || desc.contains("外伤")
+                || desc.contains("虚弱")
+                || desc.contains("破绽")
+                || desc.contains("减攻")
+                || desc.contains("困缚")
+        }) {
+            negative_state_desc_card_ids.insert(config.id);
         }
         let card = CardDefinition {
             id: config.id,
@@ -493,5 +523,9 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
         action_again_desc_card_ids,
         wounded_desc_card_ids,
         rear_move_desc_card_ids,
+        hexagram_desc_card_ids,
+        life_desc_card_ids,
+        rear_move_marker_desc_card_ids,
+        negative_state_desc_card_ids,
     }
 }

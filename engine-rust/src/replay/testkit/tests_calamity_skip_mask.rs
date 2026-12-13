@@ -29,9 +29,6 @@ fn calamity_skip_mask_repeated_add_same_grid_is_idempotent() {
     let mut state = ReplayState::test_from_fixture(&fixture());
     let opener = original_card(10_369);
 
-    // 梦•厄劫缠身开局 fires once at battle start and again each time
-    // 命运轮回 skips its grid; every repeat must keep bit3, never carry
-    // into bit4 (8 + 8 must stay 8, not become 16).
     state.apply_dream_mirage_battle_start_opening_with_trigger_grid(
         PlayerSide::P1,
         &opener,
@@ -51,7 +48,6 @@ fn calamity_skip_mask_repeated_add_same_grid_is_idempotent() {
         1 << 3
     );
 
-    // A different grid still ORs in alongside the existing bit.
     state.apply_dream_mirage_battle_start_opening_with_trigger_grid(
         PlayerSide::P1,
         &opener,

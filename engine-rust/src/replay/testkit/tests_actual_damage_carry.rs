@@ -42,7 +42,6 @@ fn activate(state: &mut ReplayState, element: Element) {
 
 #[test]
 fn meici_no_residue_heals_own_damage_only() {
-    // carry 起点 0 时玫刺回血 = 本卡实际伤害 / 3；卡完成时 flush 只转移本卡伤害。
     let mut state = ReplayState::test_from_fixture(&fixture(
         deck_with(vec![original_card(7_000_027)]),
         deck_with(vec![basic_attack()]),
@@ -52,8 +51,8 @@ fn meici_no_residue_heals_own_damage_only() {
     let meici = original_card(7_000_027);
     state.test_apply_card_effect(PlayerSide::P1, &meici, 0);
 
-    assert_eq!(state.p2.core.hp, 30 - 12); // 4×3 段 vs 防御 0 → 12 实际伤害
-    assert_eq!(state.p1.core.hp, 24); // 回血 12/3 = 4（20 + 4，无残留行为不回归）
+    assert_eq!(state.p2.core.hp, 30 - 12);
+    assert_eq!(state.p1.core.hp, 24);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 12);
     assert_eq!(state.p1.turn.actual_damage_carry, 0);
     assert_eq!(state.p1.turn.wounded_count_carry, 0);
@@ -61,8 +60,6 @@ fn meici_no_residue_heals_own_damage_only() {
 
 #[test]
 fn wounded_count_carry_accumulates_per_wounding_attack_and_flushes() {
-    // 303 与 302 同生命周期：造成实际伤害的攻击段累加 wounded_count_carry，
-    // 出牌完成时一并清零（原版 OnAfterExecuted 4745）。
     let mut state = ReplayState::test_from_fixture(&fixture(
         deck_with(vec![basic_attack()]),
         deck_with(vec![basic_attack()]),
@@ -72,15 +69,13 @@ fn wounded_count_carry_accumulates_per_wounding_attack_and_flushes() {
     assert_eq!(state.p1.turn.wounded_count_carry, 0);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 3);
 
-    // 无 invocation 帧的攻击（回合末凝水化刃同类路径）也累加 303/302。
     state.p1.elements.water_blade_seal = 1;
     state.apply_attack(PlayerSide::P1, 4, usize::MAX);
     state.p1.elements.water_blade_seal = 0;
-    assert_eq!(state.p1.turn.actual_damage_carry, 6); // 4 × 1.5
+    assert_eq!(state.p1.turn.actual_damage_carry, 6);
     assert_eq!(state.p1.turn.wounded_count_carry, 1);
 }
 
-// ---- 家族护栏：读值取执行时 302 全量（直接预置 carry 验证读取口径） ----
 
 #[test]
 fn fen_hua_yin_413_reads_carry_with_residue() {
@@ -91,11 +86,9 @@ fn fen_hua_yin_413_reads_carry_with_residue() {
         deck_with(vec![basic_attack()]),
     ));
     activate(&mut state, Element::Fire);
-    state.p1.turn.actual_damage_carry = 2; // 残留（如回合末攻击）
+    state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 8 实际伤害（26609075：attack 7→8）→ 读值 10 → 削减 10×3 = 30
-    //（无残留对照为 8×3 = 24）。
     assert_eq!(state.p2.core.max_hp, 30 - 30);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 10);
     assert_eq!(state.p1.turn.actual_damage_carry, 0);
@@ -114,7 +107,6 @@ fn mu_ling_zhan_373_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 10 → 读值 12 → 回血 12/3 = 4（无残留对照为 10/3 = 3）。
     assert_eq!(state.p1.core.hp, 24);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 12);
 }
@@ -131,7 +123,6 @@ fn tu_ling_zhan_375_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 10 → 读值 12 → 防御 +12/3 = 4（无残留对照为 10/3 = 3）。
     assert_eq!(state.p1.core.defense, 4);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 12);
 }
@@ -148,7 +139,6 @@ fn jin_ling_zhan_376_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 10 → 读值 12 → 锋锐 +12/4 = 3（无残留对照为 10/4 = 2）。
     assert_eq!(state.p1.sword.sharpness, 3);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 12);
 }
@@ -165,7 +155,6 @@ fn shui_ling_zhan_377_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 5;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 10 → 读值 15 → 水势 +15/5 = 3（无残留对照为 10/5 = 2）。
     assert_eq!(state.p1.elements.water_momentum, 3);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 15);
 }
@@ -182,7 +171,6 @@ fn jin_ling_feng_mang_7000026_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 6 → 读值 8 → 锋锐 +8/2 = 4（无残留对照为 6/2 = 3）。
     assert_eq!(state.p1.sword.sharpness, 4);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 8);
 }
@@ -200,7 +188,6 @@ fn huo_ling_zhuo_xin_7000039_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 4×2 段 = 8 → 读值 10 → 削减 10×2 = 20（无残留对照为 8×2 = 16）。
     assert_eq!(state.p2.core.max_hp, 30 - 20);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 10);
 }
@@ -218,7 +205,6 @@ fn dream_jin_ling_feng_mang_7030085_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 4;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 6 → 读值 10 → 水势 +10/3 = 3（无残留对照为 6/3 = 2）。
     assert_eq!(state.p1.elements.water_momentum, 3);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 10);
 }
@@ -237,7 +223,6 @@ fn dream_shui_ling_xiong_yong_7030103_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 4;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 5 → 读值 9 → 生命及上限 +9/3 = 3（无残留对照为 5/3 = 1）。
     assert_eq!(state.p1.core.max_hp, 33);
     assert_eq!(state.p1.core.hp, 23);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 9);
@@ -255,12 +240,10 @@ fn di_sha_jian_1000030_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    // 本卡 8（击伤）→ 读值 10 → 防御 +10（无残留对照为 +8）。
     assert_eq!(state.p1.core.defense, 10);
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 10);
 }
 
-// ---- OnBeforeExecuted 末尾清零 302/303（不转 644） ----
 
 fn meici_state() -> ReplayState {
     ReplayState::test_from_fixture(&fixture(
@@ -278,14 +261,11 @@ fn before_execute_clears_residue_without_ledger() {
     state.apply_before_execute_effect_hooks(PlayerSide::P1, &basic_attack(), 0, false);
     assert_eq!(state.p1.turn.actual_damage_carry, 0);
     assert_eq!(state.p1.turn.wounded_count_carry, 0);
-    // RemoveBuff 直接丢弃，不走 OnAfterExecuted 的 302→644 转移。
     assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 3);
 }
 
 #[test]
 fn meici_heals_own_damage_only_when_residue_is_cleared() {
-    // 残留 10（如 fate 137 回合末攻击）在牌体前被清掉，玫刺只读本卡实际伤害 3 →
-    // 回血 3/3 = 1；完成时 644 只加本卡 3。
     let mut state = meici_state();
     state.p1.turn.actual_damage_carry = 10;
     state.p1.core.hp = 20;

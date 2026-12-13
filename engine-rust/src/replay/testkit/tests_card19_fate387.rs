@@ -7,8 +7,6 @@ fn original_card(id: i64) -> CardDefinition {
 }
 
 fn player(cards: Vec<CardDefinition>, initial_anima: i64) -> FixturePlayer {
-    // Custom `initial_anima` passthrough (callers pass 3 vs 0): intentionally
-    // not routed through `make_player`, which fixes zero initials.
     FixturePlayer {
         level: 5,
         base_max_hp: 100,
@@ -20,6 +18,7 @@ fn player(cards: Vec<CardDefinition>, initial_anima: i64) -> FixturePlayer {
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 1,
         initial_defense: 0,
         initial_anima,
@@ -79,8 +78,6 @@ fn card19_fate387_moves_remaining_anima_to_jianqi_and_settles_same_card() {
     let mut state = ReplayState::test_from_fixture(&fixture);
 
     assert!(!state.test_execute_one_card(PlayerSide::P1));
-    // Card 19's printed attack is 7. Fate 101 contributes JianQi 2 and
-    // Fate 387 moves the remaining 3 anima into JianQi; all 5 settle now.
     assert_eq!(state.p1.core.anima, 0);
     assert_eq!(state.p1.sword.sword_energy, 5);
     assert_eq!(state.p2.core.hp, 88);
@@ -96,6 +93,5 @@ fn temporary_card19_fate387_converts_anima_without_ordinary_follow_up() {
     assert!(!state.apply_temporary_card_effect(PlayerSide::P1, &card, 0));
     assert_eq!(state.p1.core.anima, 0);
     assert_eq!(state.p1.sword.sword_energy, 3);
-    // Conversion precedes the !isTempCard branch; JianQi damage is inside it.
     assert_eq!(state.p2.core.hp, 93);
 }

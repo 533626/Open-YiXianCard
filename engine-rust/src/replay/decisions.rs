@@ -13,8 +13,6 @@ pub enum ReplayDecisionKind {
     NegativeStatus,
     PercentRoll,
     RandomRange,
-    /// Raw GetNextParam server values (card choices / computed bonuses)
-    /// generated synthetically when a synthetic battle has no replay tape.
     RequiredParam,
 }
 
@@ -37,7 +35,7 @@ pub enum ReplayDecisionProvider {
     Hexagram,
     RandomFallbackTape,
     DefaultValue,
-    /// Analysis-only robust resolution (`FixtureSource::robust_decisions`).
+    // / Analysis-only robust resolution (`FixtureSource::robust_decisions`).
     Robust,
 }
 
@@ -107,8 +105,6 @@ pub(super) enum PercentRollDecisionResolution {
 }
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    // Event domains can allocate per decision. When the caller discards those
-    // events, retain only the distinct seeds needed by seedAggregate metadata.
     fn note_uncaptured_synthetic_seed(
         &mut self,
         provider: ReplayDecisionProvider,
@@ -444,7 +440,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             };
             match replay_value {
                 // BattleCharacter.GetNextRandomValue -> GetNextParam
-                // （BattleCharacter.cs:9592-9610）：百分骰与战斗参数读同一
+                // 百分骰与战斗参数读同一
                 // battleParamsQueue，原版不做 0-99 上限检查，读到什么比什么。
                 // 实测 hf-34040000 pa_f9cb62aa turn16 后招判定
                 // 读到 3000010（< 1 不成立）——调用方阈值比较，不在此设门。

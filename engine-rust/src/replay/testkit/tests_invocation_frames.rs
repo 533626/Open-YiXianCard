@@ -139,8 +139,6 @@ fn nested_temporary_effect_frames_preserve_origin_effective_and_physical_identit
         .expect("first temporary invocation");
 
     assert_eq!(state.active_effect_frame(), Some(&outer_frame));
-    // Unwinding restores the direct parent's effective CardConfig. The
-    // physical identity stays separately anchored in the invocation frame.
     assert_eq!(state.p1.deck.slots[0].card.id, outer.id);
     assert_eq!(outer_frame.physical.card.card_id, physical.id);
     assert_eq!(state.active_effect_shatter_defense(), 3);
@@ -238,9 +236,6 @@ fn run_shatter_blocker_case(case: &ShatterBlockerCase) {
     state.p1.turn.next_attack_shatter_defense = 1;
     match blocker {
         "current-effect" => state.set_active_effect_shatter_defense(1),
-        // BattleCharacter.ApplyDamage:11165-11172 checks SuiShaZhen AFTER
-        // decrementing it. Formation 2->1 still blocks 383; 1->0 consumes it.
-        // Use 2 for the blocking assertion, then 1 for the consuming case.
         "formation" => state.p1.formations.shatter_formation = 2,
         "leaf" => state.p1.status.leaf_blade_flower = 1,
         _ => unreachable!(),
@@ -253,7 +248,6 @@ fn run_shatter_blocker_case(case: &ShatterBlockerCase) {
     );
 
     if blocker == "formation" {
-        // First segment consumed one formation charge (2->1), still blocking.
         assert_eq!(
             state.p1.formations.shatter_formation, 1,
             "formation must decrement per attack segment"

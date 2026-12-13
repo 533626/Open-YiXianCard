@@ -511,7 +511,6 @@ fn dan_ka_gong_ji_ji_shu_persists_across_turn_end_attack_and_triggers_heaven_cyc
     let mut state = ReplayState::test_from_fixture(&fixture);
     state.p1.formations.heaven_cycle_sword_formation = 1;
     state.p1.formations.heaven_cycle_sword_formation_damage = 5;
-    // Simulate turn-end attack (e.g. Fate 137 water momentum attack setting dan_ka_gong_ji_ji_shu)
     state.p1.turn.dan_ka_gong_ji_ji_shu = 1;
 
     let initial_p2_hp = state.p2.core.hp;
@@ -577,7 +576,6 @@ fn metal_return_edge_state(with_dream_five_elements: bool) -> ReplayState {
         },
     );
     let mut state = ReplayState::test_from_fixture(&fixture);
-    // 原版 GetBattleDeckIdList 只含已解锁格，五行刺须在开放格内。
     state.p1.deck.active_slot_count = 2;
     if with_dream_five_elements {
         state.p1.deck.slots[1].card = original_card_definition_by_id(7_040_077)
@@ -601,7 +599,6 @@ fn metal_return_edge_uses_check_wu_xing_deck_override() {
     assert_eq!(hp_before - state.p2.core.hp, 16);
     assert_eq!(state.p1.sword.sharpness, 2);
 
-    // 对照：无五行刺、未激活金灵 → 不返还，只有首段吃到锋锐。
     let mut plain = metal_return_edge_state(false);
     let hp_before = plain.p2.core.hp;
     plain.test_execute_one_card(PlayerSide::P1);

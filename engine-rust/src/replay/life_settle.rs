@@ -52,7 +52,6 @@ pub struct LifeSettleInputs<'a> {
 #[serde(rename_all = "camelCase")]
 pub struct LifeSettleDetail {
     pub base_damage: i64,
-    /// Battle damage actually deducted (0 for mirror losers).
     pub actual_dealt: i64,
     pub survival_talent: Option<i64>,
     pub jiangsha_105: bool,
@@ -61,8 +60,6 @@ pub struct LifeSettleDetail {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LifeSettleOutcome {
     pub final_life: FinalLife,
-    /// Recorded-convention damage, signed like hpDelta (positive when p1
-    /// wins): post-mitigation dealt, except mirror losers report the base.
     pub dealt_signed: i64,
     pub detail: LifeSettleDetail,
 }
@@ -76,7 +73,6 @@ fn ceil_div_positive(num: i64, denom: i64) -> i64 {
     (num + denom - 1) / denom
 }
 
-/// Original `BattleExecuter.CalLifeDamage` without the mode arms.
 fn cal_base_damage(round: i64, hp_gap: i64, fast: bool, fate_21: bool, xm_2011: bool) -> i64 {
     let num = if hp_gap <= 20 {
         round + 1 + ceil_div_positive(hp_gap, 5)
@@ -86,7 +82,6 @@ fn cal_base_damage(round: i64, hp_gap: i64, fast: bool, fate_21: bool, xm_2011: 
     };
     let num = if round <= 9 { num - 1 } else { num };
     let num = if fast { num * 3 / 2 } else { num };
-    // FateStrategyConfig 21 otherParams[0] = 1 (not TalentConfig 21's 3).
     let num = if fate_21 { (num - 1).max(1) } else { num };
     if xm_2011 {
         (num - 1).max(1)
@@ -96,8 +91,6 @@ fn cal_base_damage(round: i64, hp_gap: i64, fast: bool, fate_21: bool, xm_2011: 
 }
 
 fn resonance_effective_84(round: i64) -> Option<i64> {
-    // 共鸣·历战不屈 (84): TalentResonanceConfig otherParams [2],
-    // effectRound 6, no effectLevel gate.
     if round >= 6 {
         Some(2)
     } else {
@@ -105,9 +98,6 @@ fn resonance_effective_84(round: i64) -> Option<i64> {
     }
 }
 
-/// Original `BattleCharacter.ShowDeathDamage`, state effects only. Returns
-/// `(dealt, loser_end, survival_talent, jiangsha)` or `None` when an
-/// unevaluable branch is present.
 #[allow(clippy::too_many_arguments)]
 fn apply_death_damage(
     base: i64,
@@ -115,7 +105,6 @@ fn apply_death_damage(
     round: i64,
 ) -> Option<(i64, i64, Option<i64>, bool)> {
     if loser.is_mirror {
-        // Application skipped, but the record carries the base (1045/1045).
         return Some((base, loser.battle_end_temp_life, None, false));
     }
     if temp_count(loser.permanent_buff_temp_datas, BUFF_SHI_TAN_ZHI_JUAN) > 0 {
@@ -137,16 +126,10 @@ fn apply_death_damage(
         damage /= 2;
     }
     let temp = loser.battle_end_temp_life;
-    // Branch order mirrors the original else-if chain. ZhanBai's decompiled
-    // branch never touches tempLife and has zero observations: arm it.
     if temp_count(loser.permanent_buff_temp_datas, BUFF_ZHAN_BAI_SHAO_KOU) > 0 {
         return None;
     }
     if let Some(selected) = loser.talent_resonance_id {
-        // Resonances 27/106 carry no effectRound/effectLevel gate in
-        // TalentResonanceConfig: selected + flag bit set means immune. A
-        // missing flag key is unknown data (decoders may drop the map),
-        // not a confirmed-unset flag: arm it.
         if selected == 27 || selected == 106 {
             let key = selected.to_string();
             if !loser.resonance_talent_flags.contains_key(&key) {
@@ -170,9 +153,6 @@ fn apply_death_damage(
         || (temp_count(loser.permanent_buff_temp_datas, BUFF_TIAN_YAN_HUA_SHEN) > 0
             && damage >= temp)
     {
-        // BattleCharacter.ShowDeathDamage (10859-10930): sets tempLife = 1
-        // unconditionally when damage >= tempLife (including temp <= 0 after
-        // in-battle PanGuFu / life-cost cards, yielding dealt = temp - 1).
         let id = survival.or(Some(354));
         return Some((temp - 1, 1, id, false));
     }
@@ -199,8 +179,6 @@ pub fn settle_battle_life(inputs: &LifeSettleInputs<'_>) -> Option<LifeSettleOut
     if inputs.p1.pre_battle_life.is_none() || inputs.p2.pre_battle_life.is_none() {
         return None;
     }
-    // Resonance 84 without a visible selection is fine (no reduction); a
-    // selected 84 below effectRound applies nothing per config.
     let (winner, loser) = match inputs.winner_side {
         PlayerSide::P1 => (&inputs.p1, &inputs.p2),
         PlayerSide::P2 => (&inputs.p2, &inputs.p1),
@@ -220,15 +198,9 @@ pub fn settle_battle_life(inputs: &LifeSettleInputs<'_>) -> Option<LifeSettleOut
         winner.xian_mo_strategies.contains(&2011),
     );
     if game_mode == GAME_MODE_ROGUE {
-        // Rogue applies display-only damage plus a debris heal whose state is
-        // not in the fixture: the base is computable, the ends are not.
         return None;
     }
     let (dealt, loser_end, survival, jiangsha) = apply_death_damage(base, loser, round)?;
-    // BattleCharacter.OnBattleWin (8338-8342): if winner.tempLife <= 0 at
-    // battle end (e.g. in-battle life-cost cards), calls ShowDeathDamage(0),
-    // which returns early for mirror / pre_battle_life <= 0 and otherwise
-    // triggers survival talents (7/65/83/154/354) to recover tempLife to 1.
     let winner_end = if winner.battle_end_temp_life <= 0
         && !winner.is_mirror
         && winner.pre_battle_life.is_some_and(|life| life > 0)
@@ -351,7 +323,6 @@ mod tests {
         p2.battle_end_hp = 3;
         let out = settle_battle_life(&inputs(1, 2, p1, p2)).unwrap();
         assert_eq!(out.detail.base_damage, 1);
-        // FateStrategy 21 reduces by exactly 1 (27/27 shard battles).
         let mut q1 = side(&[], &t, &[21], &[], &t, &t);
         let mut q2 = side(&[], &t, &[], &[], &t, &t);
         q1.battle_end_hp = 40;
@@ -368,7 +339,6 @@ mod tests {
         p1.battle_end_hp = 109;
         p2.battle_end_hp = 0;
         p2.battle_end_ci_nian_qu = 4;
-        // round 7, gap 109: 7+5+min(9,5)=17, -1 = 16; -4 = 12; /2 = 6.
         let out = settle_battle_life(&inputs(7, 3, p1, p2)).unwrap();
         assert_eq!(out.detail.base_damage, 16);
         assert_eq!(out.dealt_signed, 6);
@@ -385,7 +355,6 @@ mod tests {
         p1.battle_end_hp = 60;
         p2.battle_end_hp = -10;
         p2.battle_end_temp_life = 18;
-        // round 12, gap 70: 12+5+min(5,8)=22; cap 20; 20>=18 triggers 65.
         let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
         assert_eq!(out.dealt_signed, 17);
         assert_eq!(out.final_life.p2, 1);
@@ -553,7 +522,7 @@ mod tests {
 
     #[test]
     fn winner_negative_temp_life_triggers_survival_via_show_death_damage_zero() {
-        // Mirror case pa_384a1c27 + BattleCharacter.cs:8338-8342:
+        // Mirror case pa_384a1c27 + BattleCharacter-8342:
         // winner p1 drops to tempLife=-16 in battle with talent 65 active ->
         // OnBattleWin calls ShowDeathDamage(0) -> finalLife.p1=1 while loser
         // p2 still takes normal battle lifeDamage.
@@ -572,7 +541,6 @@ mod tests {
         assert_eq!(out.final_life, FinalLife { p1: 1, p2: 23 });
         assert_eq!(out.dealt_signed, 21);
 
-        // Without survival talent, winner remains at negative tempLife.
         let mut p1_plain = side(&[], &t, &[], &[], &t, &t);
         p1_plain.pre_battle_life = Some(44);
         p1_plain.battle_end_temp_life = -16;

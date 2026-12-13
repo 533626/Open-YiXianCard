@@ -235,10 +235,8 @@ where
         }
     }
 
-    if !help {
-        if input.is_none() {
-            return Err("missing input path".to_string());
-        }
+    if !help && input.is_none() {
+        return Err("missing input path".to_string());
     }
 
     Ok(Cli {
@@ -588,10 +586,10 @@ fn build_player(player: &Value) -> Result<Value, String> {
     }
     card_ids.resize(DECK_SLOTS, 0);
     let last_used = int_list(last_round.get("usedCards"));
-    let base_ids: Vec<i64> = if last_used.is_empty() {
-        card_ids.iter().copied().collect()
+    let base_ids = if last_used.is_empty() {
+        &card_ids
     } else {
-        last_used.iter().copied().collect()
+        &last_used
     };
 
     let mut cards = Vec::with_capacity(card_ids.len());
@@ -616,11 +614,9 @@ fn build_player(player: &Value) -> Result<Value, String> {
             from_round
         }
     };
-    let xian_mo_temp_datas = private
-        .get("xianMoData")
-        .and_then(|data| data.get("tempDatas"))
-        .map(|value| number_map(Some(value)))
-        .unwrap_or_default();
+    let xian_mo = private.get("xianMoData");
+    let xian_mo_temp_datas = number_map(xian_mo.and_then(|data| data.get("tempDatas")));
+    let selectors = xian_mo_arrays(xian_mo.and_then(|data| data.get("tempArrDatas")))?;
     let fate_strategy_temp_datas = private
         .get("fateStrategyData")
         .and_then(|data| data.get("tempDatas"))
@@ -672,6 +668,9 @@ fn build_player(player: &Value) -> Result<Value, String> {
     if !xian_mo_temp_datas.is_empty() {
         object.insert("xianMoTempDatas".to_string(), json!(xian_mo_temp_datas));
     }
+    if !selectors.is_empty() {
+        object.insert("xianMoTempArrDatas".to_string(), Value::Object(selectors));
+    }
     if !talent_card_params.is_empty() {
         object.insert("talentCardParams".to_string(), json!(talent_card_params));
     }
@@ -682,6 +681,28 @@ fn build_player(player: &Value) -> Result<Value, String> {
         );
     }
     Ok(value)
+}
+
+fn xian_mo_arrays(value: Option<&Value>) -> Result<Map<String, Value>, String> {
+    let Some(data) = value.filter(|v| !v.is_null()) else {
+        return Ok(Map::new());
+    };
+    let mut result = Map::new();
+    for (key, entry) in data.as_object().ok_or("tempArrDatas must be a map")? {
+        let values = match entry {
+            Value::Object(map) if map.is_empty() => json!([]),
+            other => other.get("elements").unwrap_or(other).clone(),
+        };
+        // Never filter a malformed element out: index zero selects the effect.
+        if !values
+            .as_array()
+            .is_some_and(|a| a.iter().all(Value::is_i64))
+        {
+            return Err(format!("invalid tempArrDatas entry {key}"));
+        }
+        result.insert(key.clone(), values);
+    }
+    Ok(result)
 }
 
 fn talent_card_params(
@@ -745,8 +766,6 @@ fn base_max_hp_for_level(level: i64) -> Result<i64, String> {
         .copied()
         .ok_or_else(|| format!("level {level} is missing from shared/data/level-config.json"))
 }
-
-// ---- JSON helpers ----------------------------------------------------------
 
 fn int_value(value: Option<&Value>) -> Option<i64> {
     let value = value?;
@@ -822,7 +841,7 @@ mod tests {
     }
 
     fn field_varint(out: &mut Vec<u8>, number: u32, value: u64) {
-        put_varint(out, (u64::from(number) << 3) | 0);
+        put_varint(out, u64::from(number) << 3);
         put_varint(out, value);
     }
 
@@ -853,6 +872,15 @@ mod tests {
         let mut private = Vec::new();
         field_bytes(&mut private, 2, &packed(card_ids));
         field_varint(&mut private, 3, DECK_SLOTS as u64);
+        let mut array = Vec::new();
+        field_bytes(&mut array, 1, &packed(&[3, 0]));
+        field_bytes(&mut array, 1, &packed(&[8]));
+        let mut entry = Vec::new();
+        field_varint(&mut entry, 1, 30005);
+        field_bytes(&mut entry, 2, &array);
+        let mut strategies = Vec::new();
+        field_bytes(&mut strategies, 6, &entry);
+        field_bytes(&mut private, 20, &strategies);
 
         let mut out = Vec::new();
         field_bytes(&mut out, 1, &public);
@@ -901,6 +929,7 @@ mod tests {
         let parsed: BattleFixture =
             serde_json::from_value(fixture.clone()).expect("fixture contract accepts output");
         assert_eq!(parsed.players.p1.base_max_hp, 40);
+        assert_eq!(parsed.players.p1.xian_mo_temp_arr_datas["30005"], [3, 0, 8]);
     }
 
     #[test]
@@ -931,7 +960,8 @@ mod tests {
                                 "strategies": [{"id": 1, "selected": 2}],
                                 "tempDatas": {"12": 13}
                             },
-                            "xianMoData": {"strategies": [{"selected": 7}], "tempDatas": {"8": 9}}
+                            "xianMoData": {"strategies": [{"selected": 7}], "tempDatas": {"8": 9},
+                                "tempArrDatas": {"30005": {"elements":[1]}, "9": [], "10": {}}}
                         }
                     },
                     "p2": {
@@ -976,6 +1006,11 @@ mod tests {
         );
         assert_eq!(fixture["players"]["p1"]["xianMoStrategies"], json!([7]));
         assert_eq!(fixture["players"]["p1"]["xianMoTempDatas"]["8"], 9);
+        assert_eq!(
+            fixture["players"]["p1"]["xianMoTempArrDatas"],
+            json!({"30005": [1], "9": [], "10": []})
+        );
+        assert!(xian_mo_arrays(Some(&json!({"30005":{"elements":[null, 1]}}))).is_err());
         assert_eq!(fixture["players"]["p1"]["fateStrategyTempDatas"]["12"], 13);
         assert_eq!(fixture["players"]["p1"]["fateStrategies"], Value::Null);
     }

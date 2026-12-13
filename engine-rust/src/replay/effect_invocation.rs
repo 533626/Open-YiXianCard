@@ -55,6 +55,7 @@ pub(super) struct TemporaryInvocationSpec {
     pub(super) had_used_source: TemporaryHadUsedSource,
     pub(super) deck_identity_mode: TemporaryDeckIdentityMode,
     pub(super) inherit_parent_beng_quan: bool,
+    pub(super) grid_number: i64,
 }
 
 impl TemporaryInvocationSpec {
@@ -65,6 +66,7 @@ impl TemporaryInvocationSpec {
             had_used_source: TemporaryHadUsedSource::PhysicalAtEntry,
             deck_identity_mode: TemporaryDeckIdentityMode::ReplaceWithEffective,
             inherit_parent_beng_quan: false,
+            grid_number: slot as i64,
         }
     }
 }
@@ -91,14 +93,12 @@ pub(super) struct EffectInvocationLocal {
     pub(super) action_again: bool,
     pub(super) after_action: bool,
     pub(super) wood_spirit_patrol_active_before_card: bool,
-    /// Original `DanKaGongJiJiShu`: nested temporary effects share this cell,
-    /// and every `OnAfterExecuted` clears it instead of restoring a snapshot.
     pub(super) attacks: i64,
     pub(super) shatter_defense: i64,
-    /// 原版 CalculateAttack 中在百分比倍率之前对当前攻击值整体翻倍的
-    /// 卡牌（base 4000087 梦•枯木逢春家族）使用的 invocation 级倍率：
-    /// 覆盖星力/加攻等已在翻倍点之前累加的平值（BattleCharacter.cs
-    /// 11627-11641，decompiled build-24646245）。默认 1（不翻倍）。
+    // / 原版 CalculateAttack 中在百分比倍率之前对当前攻击值整体翻倍的
+    // / 卡牌（base 4000087 梦•枯木逢春家族）使用的 invocation 级倍率。
+    // / 覆盖星力/加攻等已在翻倍点之前累加的平值（BattleCharacter.cs
+    // / 11627-11641，decompiled build-24646245）。默认 1（不翻倍）。
     pub(super) attack_multiplier: i64,
     pub(super) pending_sword_intent: i64,
     pub(super) suppress_sword_intent: bool,
@@ -125,9 +125,6 @@ impl Default for EffectInvocationLocal {
     }
 }
 
-/// 新调用帧的局部状态单元（等价于 `Rc::new(RefCell::new(Default))`）。每次出牌 / 临时效果都要建一个，
-/// 是战斗循环里最频繁的堆分配；这里在线程本地池里复用除池外已无人持有（strong 1、无 weak）的旧单元，
-/// 重置为默认值后交出——与新建不可区分（不与任何在途帧共享）。
 fn fresh_invocation_local() -> Rc<RefCell<EffectInvocationLocal>> {
     const POOL_CAP: usize = 32;
     thread_local! {
@@ -164,6 +161,7 @@ pub(crate) struct EffectInvocationFrame {
     effective_definition: super::RuntimeCard,
     pub(super) physical: PhysicalCardIdentity,
     pub(super) invocation_slot: usize,
+    pub(super) grid_number: i64,
     pub(super) was_used_before_effect: bool,
     pub(super) kind: EffectInvocationKind,
     pub(super) phase: EffectInvocationPhase,
@@ -212,8 +210,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             self.is_dream_mirage_intrinsic_beng_quan(actor_side, physical_card)
         };
-        // 身份是（卡, 崩拳标志, 出牌方状态）的纯函数，三者算的时候状态不变：同一引用（出牌主路径 origin 与
-        // effective 都是 `drawn.card`，崩拳标志也随之相同）直接复用，省掉重复的剑系判定 / 驻留查表。
         let effective =
             self.effect_card_identity(actor_side, effective_card, effective_is_beng_quan);
         let origin = if std::ptr::eq(origin_card, effective_card.definition()) {
@@ -221,7 +217,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             self.effect_card_identity(actor_side, origin_card, origin_is_beng_quan)
         };
-        // 实体卡是格位里的那份拷贝，内容通常与 effective 相同（同 id 时崩拳标志也取 effective 的）
         let physical = if std::ptr::eq(physical_card, effective_card.definition())
             || (physical_card.id == effective_card.id
                 && physical_card == effective_card.definition())
@@ -242,6 +237,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 card: physical,
             },
             invocation_slot,
+            grid_number: invocation_slot as i64,
             kind,
             was_used_before_effect: false,
             phase: EffectInvocationPhase::BeforeBody,
@@ -358,6 +354,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             effective_definition: selected.clone().into(),
             physical,
             invocation_slot,
+            grid_number: spec.grid_number,
             kind: EffectInvocationKind::Temporary,
             was_used_before_effect: false,
             phase: EffectInvocationPhase::BeforeBody,
@@ -423,6 +420,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         debug_assert_eq!(completed.invocation_slot, spec.invocation_slot);
 
         self.actor_mut(actor_side).deck.slots[spec.physical_slot].card = physical_card;
+        self.actor_mut(actor_side).deck.slots[spec.physical_slot].used = true;
         self.actor_mut(actor_side).fate.rear_move_succeeded = original_rear_move;
         if let Some(snapshot) = parent_window {
             let mut local = completed.local.borrow_mut();
@@ -431,8 +429,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             local.wood_spirit_patrol_active_before_card =
                 snapshot.wood_spirit_patrol_active_before_card;
         }
-        // 移花接木/后招等临时 invocation 在引擎里也代表一次完整出牌流程，
-        // 出牌完成时同样 flush 302→644（原版 OnAfterExecuted 4743-4745）。
         if completed.phase != EffectInvocationPhase::CaughtBodyException {
             self.flush_actual_damage_carry(actor_side);
         }
@@ -453,17 +449,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         debug_assert_eq!(completed.kind, expected_kind);
         debug_assert_eq!(completed.physical.actor_side, actor_side);
         debug_assert!(!completed.origin.segment_source.is_empty());
-        // 原版 OnAfterExecuted（CardActionBase.cs:4743-4745）：每次出牌执行
-        // 完成时把攻击者身上持久累计的 ActualDamage(302) 转入
-        // JiLuZongJiShangZhi(644)，并清空 302 与 WoundedCount(303)。引擎的
-        // 每次 effect invocation（主牌、重复源、测试直调）都对应一次完整
-        // 出牌流程，故在此 flush。
         if completed.phase != EffectInvocationPhase::CaughtBodyException {
             self.flush_actual_damage_carry(actor_side);
         }
     }
 
-    /// 302 → 644 转移并清零 302/303（CardActionBase.cs:4743-4745）。
     pub(super) fn flush_actual_damage_carry(&mut self, actor_side: PlayerSide) {
         let total_before = self.actor(actor_side).turn.ji_lu_zong_ji_shang_zhi;
         let damage_before = self.actor(actor_side).turn.actual_damage_carry;
@@ -554,17 +544,30 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .is_some_and(|frame| frame.effective.is_beng_quan)
     }
 
+    pub(super) fn active_effect_card_id(&self) -> i64 {
+        self.effect_invocation_stack
+            .last()
+            .map_or(0, |frame| frame.effective.card_id)
+    }
+
     pub(super) fn active_effect_is_frenzy_sword(&self) -> bool {
         self.effect_invocation_stack
             .last()
-            // CardActionBase:2704-2706 increments the temporary classification
-            // depth after the frame opens. IsKuangJian:12797-12800 reads that
-            // live depth for each attack, including nested ExecuteEffect.
             .is_some_and(|frame| {
-                is_frenzy_sword_for_actor(
-                    self.actor(frame.physical.actor_side),
-                    &frame.effective_definition,
-                )
+                let side = frame.physical.actor_side;
+                let actor = self.actor(side);
+                if is_frenzy_sword_for_actor(actor, &frame.effective_definition) {
+                    return true;
+                }
+                if self.xian_mo_effective_at(side, 31001, 6) {
+                    let hand =
+                        &self.initial_hand_card_ids[usize::from(side == crate::model::PlayerSide::P2)];
+                    return super::support::xian_mo_31001_duplicate_sword_in_hand(
+                        hand,
+                        &frame.effective_definition,
+                    );
+                }
+                false
             })
     }
 
@@ -726,13 +729,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .map(|frame| frame.physical.slot)
     }
 
+    pub(super) fn active_grid_number(&self) -> Option<i64> {
+        self.effect_invocation_stack.last().map(|frame| frame.grid_number)
+    }
+
     #[cfg(test)]
     pub(super) fn active_effect_frame(&self) -> Option<&EffectInvocationFrame> {
         self.effect_invocation_stack.last()
     }
 }
 
-/// `card:{base_id}` 的驻留字符串（每次触发效果建 3 个身份，逐次 format! 是热点）。
 fn card_segment_source(base_id: i64) -> SharedStr {
     use std::cell::RefCell;
     thread_local! {

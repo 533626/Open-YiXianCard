@@ -14,15 +14,13 @@ const HIGH_DREAM_STAR_POINT_IDS: [i64; 2] = [4_030_089, 4_040_089];
 const DREAM_GUARANTEED_WOUND_ADJACENT_IDS: [i64; 3] = [1_020_067, 1_030_067, 1_040_067];
 const HIGH_DREAM_BEARING_WEIGHT_IDS: [i64; 2] = [10_030_083, 10_040_083];
 const HIGH_DREAM_FORGE_FIST_IDS: [i64; 2] = [10_030_087, 10_040_087];
-// CardActionBase.CheckAdjacentEffectsBeforeCard (CardActionBase.cs:2019-2027):
+// CardActionBase.CheckAdjacentEffectsBeforeCard :
 // 相邻格为任意档梦•浑天印（7000075-7040075）时，先按本牌名字激活其所属
 // 五行（ActiveWuXingInName）。oracle 锚点：hf-32308000
 // pa_171a3297 cp8（土灵•扬尘邻 7040075，原版先激活土灵 →
 // 镇印心法 3 伤被护体 2→0 全挡；引擎未激活 → 护体剩 1）。
 const DREAM_HUN_TIAN_YIN_IDS: [i64; 5] = [7_000_075, 7_010_075, 7_020_075, 7_030_075, 7_040_075];
 
-/// Cache classification uses the exact predicates of the two adjacent hooks
-/// and the public 崩拳 helper; it does not classify cards by guessed names.
 pub(super) fn deck_hook_flags(card: &CardDefinition) -> u8 {
     use super::deck_index::{ADJACENT_DREAM, PUBLIC_BENG, STAR_POINT_DREAM};
     let id = card.id;
@@ -49,8 +47,6 @@ pub(super) struct DreamMirageAttackPreparation {
 }
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// BattleCharacter.Attack:11300-11471. Run exactly once before every
-    /// attack segment and before the ordinary percentage-Momentum branch.
     pub(super) fn prepare_dream_mirage_attack_segment(
         &mut self,
         actor_side: PlayerSide,
@@ -58,10 +54,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.dream_mirage_value(actor_side, DreamMirageValue::MomentumBeforeEveryAttack) > 0 {
             self.modify_momentum(actor_side, 1);
         }
-        // BattleCharacter.CalculateAttack checks HasCardInDeck(10000084), so
-        // 梦·威震四方 changes Momentum into flat attack even before its slot is
-        // used. This applies to every rarity, not only the top-rarity sustain
-        // marker set by the card handler.
         let replaces = has_base_card_in_deck(self.actor(actor_side), 10_000_084)
             || self.dream_mirage_value(actor_side, DreamMirageValue::FlatMomentumAttack) > 0;
         if !replaces {
@@ -84,12 +76,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         }
         // BattleCharacter.CalculateAttack HasCardInDeck(10000084) 平值分支
-        // （BattleCharacter.cs:11583-11584）：玄心斩魄（buff XuanXinZhanPo →
+        // 玄心斩魄（buff XuanXinZhanPo →
         // mystic_soul）把自身负面状态总层数作为平值加攻
-        // （num += GetDebuffCount() * QiShiBeiLv），与气势同走平值，不走
+        // （num += GetDebuffCount * QiShiBeiLv），与气势同走平值，不走
         // 11701-11706 的百分比分支（combat_core 里当 replaces 生效时跳过）。
         // oracle 锚点：hf-latest-32308000-16f9c778 pa_43aac68f
-        // cp9（卡组含梦•威震四方 10040084 → GetCardBaseId=10000084：
+        // cp9（卡组含梦•威震四方 10040084 → GetCardBaseId=10000084。
         // 8+8 气势平值+10 负面层数 = 26 伤；原引擎 16×200% = 32 多 6）。
         if self.actor(actor_side).status.mystic_soul > 0 {
             flat_bonus += self.negative_status_stack_count(actor_side) * multiplier;
@@ -143,8 +135,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.gain_sharpness(actor_side, sharpness);
     }
 
-    /// BattleCharacter.ApplyDamage:10859-10870. This uses actual HP lost by
-    /// the current attack and is disabled during after-action hooks.
     pub(super) fn apply_dream_mirage_forge_fist_damage_to_physique(
         &mut self,
         actor_side: PlayerSide,
@@ -161,11 +151,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if !sustained && !high_current {
             return;
         }
-        // The original BuffType.MengDuanQuan is consumed by the next card
-        // with an attack even when every segment is absorbed by defense. Its
-        // physique amount still uses actual HP lost, so keep the two decisions
-        // separate: arm consumption on any sustained attack, then stop before
-        // the gain calculation when there is no HP loss or this is an after-action attack.
         if sustained && !self.active_effect_after_action() {
             let current =
                 self.dream_mirage_value(actor_side, DreamMirageValue::DreamForgeFistConsumed);
@@ -186,8 +171,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.OnAfterExecuted:3774-3777. The consumed persistent
-    /// marker settles before any ordinary/common follow-up attack.
     pub(super) fn complete_dream_mirage_forge_fist_card(&mut self, actor_side: PlayerSide) {
         let consumed = self
             .dream_mirage_value(actor_side, DreamMirageValue::DreamForgeFistConsumed)
@@ -203,14 +186,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         );
     }
 
-    /// 消费下张崩拳加体魄（707，梦·锻拳）标记：无条件（不受 IsBengQuan
-    /// 限制），体魄照单全收。
-    /// CardActionBase.OnBeforeExecuted :3365-3368，位于 XianMo OnPlayCard
-    /// （:3300，含 13014）之后、星弈连（:3676）之前。调用方须保证此
-    /// 相对顺序（见 apply_before_execute_effect_hooks），不得提前到
-    /// OnPlayCard 之前，否则 13014 会按含 707 体魄的新体魄算防御。
-    /// oracle 锚点：pa_cf4ee85a [3]（见
-    /// apply_fumo_13014_before_star_hooks）。
+    // / 消费下张崩拳加体魄（707，梦·锻拳）标记：无条件（不受 IsBengQuan
+    // / 限制），体魄照单全收。
+    // / CardActionBase.OnBeforeExecuted :3365-3368，位于 XianMo OnPlayCard
+    // / （:3300，含 13014）之后、星弈连（:3676）之前。调用方须保证此
+    // / 相对顺序（见 apply_before_execute_effect_hooks），不得提前到
+    // / OnPlayCard 之前，否则 13014 会按含 707 体魄的新体魄算防御。
+    // / oracle 锚点：pa_cf4ee85a [3]（见
+    // / apply_fumo_13014_before_star_hooks）。
     pub(super) fn consume_pending_next_beng_quan_physique(
         &mut self,
         actor_side: crate::model::PlayerSide,
@@ -228,9 +211,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.CheckAdjacentEffectsBeforeCard:2000-2054,2949-2958.
-    /// Despite the similar name, the original calls this private helper from
-    /// OnBeforeExecuted, once per successful ExecuteEffect repetition.
     pub(super) fn apply_dream_mirage_before_card_hooks(
         &mut self,
         actor_side: PlayerSide,
@@ -242,8 +222,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .into_iter()
             .flatten()
         {
-            // 梦•浑天印被动在相邻牌使用时最先结算（原版
-            // CheckAdjacentEffectsBeforeCard 的 foreach 内第一分支）。
             if DREAM_HUN_TIAN_YIN_IDS.contains(&adjacent_id) {
                 self.activate_element_by_card(actor_side, card);
             }
@@ -269,9 +247,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && (card.name.contains("灵印") || card.name.contains("灵阵"))
         {
             self.gain_agility(actor_side, 10);
-            // CardActionBase.OnBeforeExecuted:2956-2962 consumes
-            // MengTianSuiDiJingJie for every non-HuaShen variant.  The
-            // HuaShen's MengTianSui is unbounded and is tracked separately.
             if finite_marrow {
                 self.modify_dream_mirage_value(
                     actor_side,
@@ -291,8 +266,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 DreamMirageValue::TriggeredBengQuanAdditionalAttack,
                 pending,
             );
-            // CardActionBase.cs:3083-3090：ChanPlus→ChanPlusChuFa 转移时，
-            // isLianBeng（BattleCharacter.cs:12243-12252：base 10000035
+            // CardActionBase-3090：ChanPlus→ChanPlusChuFa 转移时。
+            // isLianBeng（BattleCharacter-12252：base 10000035
             // 与 10030082/10040082）不 RemoveBuff(ChanPlus)——连崩触发的
             // 追加攻击保留给下一张崩拳。oracle 锚点：mirror-32299000
             // pa_ba848eea t8 降龙仍继承 319 的 3×2 追加攻击
@@ -309,9 +284,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.OnBeforeExecuted:2281-2284. This runs for normal and
-    /// guarded temporary cards so 万能剑 classification observes the same
-    /// effective-count window as the original.
     pub(super) fn start_dream_mirage_selected_card(&mut self, actor_side: PlayerSide) {
         if self.actor(actor_side).sword.all_purpose_sword > 0 {
             self.actor_mut(actor_side)
@@ -325,9 +297,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.Execute repetition hook. 聚焰 adds one complete
-    /// ExecuteEffect lifecycle; it is consumed while the outer repetition
-    /// count is frozen, before any repetition begins.
     pub(super) fn consume_dream_mirage_repeat_fire_or_earth(
         &mut self,
         actor_side: PlayerSide,
@@ -343,8 +312,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         true
     }
 
-    /// CardActionBase.ExecuteEffect pre-body hooks. The outer transaction
-    /// deliberately does not call these for a selected temporary card.
     pub(super) fn apply_dream_mirage_before_effect_hooks(
         &mut self,
         actor_side: PlayerSide,
@@ -382,14 +349,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.OnAfterExecuted ordinary-only hooks before IL_19cf.
     pub(super) fn apply_dream_mirage_ordinary_after_effect_hooks(
         &mut self,
         actor_side: PlayerSide,
         card: &CardDefinition,
         slot: usize,
     ) {
-        // Source order is 幻星移 before 梦星罗棋布.
         if self.dream_mirage_value(actor_side, DreamMirageValue::StarShift) > 0
             && card.name.contains("星弈")
         {
@@ -433,7 +398,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.OnAfterExecuted common tail at and after IL_19cf.
     pub(super) fn apply_dream_mirage_common_after_effect_hooks(
         &mut self,
         actor_side: PlayerSide,
@@ -446,9 +410,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             )
             .max(0);
         if appended > 0 {
-            // CardActionBase.OnAfterExecuted: the two 幻•崩拳缠 segments use
-            // their Buff source, so they do not inherit the current card's
-            // 崩拳-specific flat additions such as 崩拳绰.
             self.apply_attack_with_options(
                 actor_side,
                 appended,
@@ -476,8 +437,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// CardActionBase.CheckAdjacentEffectsAfterCard is ordinary-only. The
-    /// lifecycle boundary prevents temporary cards from entering this method.
     pub(super) fn apply_dream_mirage_adjacent_after_card_hooks(
         &mut self,
         actor_side: PlayerSide,
@@ -515,8 +474,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// Shared card-completion counters. 连云 gains update the original
-    /// `YongGuoYunJianJiShu` ledger at their mutation sites.
     pub(super) fn complete_dream_mirage_card_classification(
         &mut self,
         actor_side: PlayerSide,
@@ -597,7 +554,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         true
     }
 
-    /// BattleCharacter.OnTurnStarted duration phase, before defense decay.
     pub(super) fn apply_dream_mirage_turn_start_duration_ticks(&mut self, actor_side: PlayerSide) {
         for value in [
             DreamMirageValue::DreamReflection,
@@ -619,8 +575,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// BattleCharacter.OnTurnStarted late phase, after normal turn-start
-    /// formations and ledgers have settled.
     pub(super) fn apply_dream_mirage_turn_start_late(&mut self, actor_side: PlayerSide) {
         let target_side = opponent_side(actor_side);
         let flying = self
@@ -671,8 +625,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// BattleCharacter.OnTurnStarted IL_1448-15a3: 梦•大还丹在回合开始
-    /// 常规治疗后、内伤结算前比较双方当前生命与上限。
     pub(super) fn apply_dream_great_return_pill_at_turn_start(&mut self, actor_side: PlayerSide) {
         let target_side = opponent_side(actor_side);
         let great_return = self
@@ -706,14 +658,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// OnTurnEnded phase before ordinary Water Momentum damage.
     pub(super) fn apply_dream_mirage_turn_end_before_water(&mut self, actor_side: PlayerSide) {
         let frenzy = self
             .dream_mirage_value(actor_side, DreamMirageValue::HealingTurnEndFrenzy)
             .max(0);
         if frenzy > 0 && self.dream_mirage_value(actor_side, DreamMirageValue::TurnHpGained) >= 3 {
             self.modify_actor_hp(actor_side, -3 * frenzy, false, false);
-            // BattleCharacter.OnTurnEnded (IL_18c6): 梦•狂剑二式 pays otherParams[2]
+            // BattleCharacter.OnTurnEnded : 梦•狂剑二式 pays otherParams[2]
             // life per MengKuangEr stack and folds those stacks straight into the
             // KuangJian buff, i.e. 狂剑 use count. That is the same counter
             // 狂剑•二式 (Card_1000035) reads via GetBuffValue(KuangJian), so the
@@ -727,9 +678,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let water = self.actor(actor_side).elements.water_momentum.max(0);
         if extra_water > 0 && water > 0 {
             // 波澜额外触发段与主水势伤害同路径（BattleCharacter.cs
-            // OnTurnEnded IL_1cd0 循环体）：KeYinShuiRen/FS137 时 Attack(水势)
+            // OnTurnEnded 循环体）：KeYinShuiRen/FS137 时 Attack(水势)
             // ×1.5，否则 ApplyDamage(水势)。oracle 锚点见 flow.rs
-            // apply_turn_end_water_momentum_damage（56f1c06b0530592f cp7、
+            // apply_turn_end_water_momentum_damage（56f1c06b0530592f cp7。
             // 8f95021d967dff1e cp17、e1eb5c51c3f179d9 cp7 均差在额外段）。
             self.apply_turn_end_water_momentum_damage(actor_side, water);
         }
@@ -754,14 +705,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.dream_mirage_clear_value(actor_side, DreamMirageValue::DreamStarBoardTriggered);
     }
 
-    /// BattleCharacter.OnTurnEnded:6720-6734 clears MengLingXuanBuChuFa (654)
-    /// and MengLingXuanChuFaCiShu (655) for both sides at the very end, after
-    /// water damage (IL_1bc1), YingZhiZhu (IL_1e85) and status decay. Clearing
-    /// before water lets opponent-turn water+血光之灾 WaiShang mirror to the
-    /// actor, consuming the per-turn quota early.
-    /// oracle 锚点: hf-auto-9c1ca5855c8d-0000 pa_400a8635
-    /// (p2 T3 水势 3 → p1 外伤 1 不应镜像; 引擎提前清除导致 p2 外伤 2/减攻 0,
-    /// 原版 1/1, 终局 11 vs 13).
+    // / BattleCharacter.OnTurnEnded:6720-6734 clears MengLingXuanBuChuFa (654)
+    // / and MengLingXuanChuFaCiShu (655) for both sides at the very end, after
+    // / water damage , YingZhiZhu and status decay. Clearing
+    // / before water lets opponent-turn water+血光之灾 WaiShang mirror to the
+    // / actor, consuming the per-turn quota early.
+    // / oracle 锚点: hf-auto-9c1ca5855c8d-0000 pa_400a8635
+    // / (p2 T3 水势 3 → p1 外伤 1 不应镜像; 引擎提前清除导致 p2 外伤 2/减攻 0,
+    // / 原版 1/1, 终局 11 vs 13).
     pub(super) fn clear_dream_mystic_footwork_at_turn_end(&mut self, actor_side: PlayerSide) {
         for side in [actor_side, opponent_side(actor_side)] {
             self.dream_mirage_clear_value(side, DreamMirageValue::DreamMysticFootworkSuppressed);
@@ -769,7 +720,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// OnTurnEnded phase after ordinary Water Momentum damage.
     pub(super) fn restore_dream_mirage_temporary_turn_resources(&mut self, actor_side: PlayerSide) {
         let water = self
             .dream_mirage_value(actor_side, DreamMirageValue::TemporaryWaterLedger)
@@ -843,9 +793,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             || matches!(normalized_base_id(card), 10_000_080 | 10_000_087)
     }
 
-    /// Public CardActionBase.CheckAdjacentEffects:1934-1967. BattleExecuter
-    /// snapshots this once before CheckCardCost; the marker is cleared by the
-    /// first non-temporary ExecuteEffect completion.
     pub(super) fn dream_mirage_public_adjacent_beng_quan(
         &self,
         actor_side: PlayerSide,
@@ -878,8 +825,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }) || next_id.is_some_and(|id| HIGH_DREAM_BENG_TIAN_IDS.contains(&id))
     }
 
-    /// 相邻两格（前一格、后一格，顺序同原版 foreach）的 (牌 id, 规范 base id, otherParams[0])，出界的格跳过。
-    /// 两处相邻钩子只读这几项：先取快照再改状态，语义与整张克隆一致。
     fn dream_mirage_adjacent_ids(
         &self,
         actor_side: PlayerSide,
@@ -979,8 +924,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn clear_turn_hp_gained_ledgers(&mut self, actor_side: PlayerSide) {
-        // Original `HuiHeJiaShengMing` is turn-local. `AddHpCount` is a
-        // separate battle-lifetime ledger and must survive this reset.
+        self.actor_mut(actor_side).fate.xian_mo_31023_triggered = 0;
         let before = self.actor(actor_side).dream_mirage.turn_hp_gained;
         self.dream_mirage_clear_value(actor_side, DreamMirageValue::TurnHpGained);
         self.record_counter_transition(

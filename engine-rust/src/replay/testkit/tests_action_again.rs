@@ -185,8 +185,6 @@ fn first_frenzy_sword_does_not_gain_action_again_from_its_completed_stack() {
 
 #[test]
 fn buff_703_snapshot_counts_completed_snake_cards_for_their_actor() {
-    // CardActionBase.OnAfterExecuted increments SnakeCardUsed on src when
-    // the card name contains 蛇, regardless of the card's effect.
     let mut p1 = player(deck_with(
         original_config::original_card_definition(6_000_004).unwrap(),
     ));
@@ -279,7 +277,7 @@ fn devouring_ancient_vine_drains_after_successful_action_again() {
     });
     state.test_configure_p2(|player| {
         player.core.hp = 40;
-        player.music.devouring_ancient_vine = 6; // 噬仙古藤
+        player.music.devouring_ancient_vine = 6;
     });
     let card = state.test_actor_card(PlayerSide::P1, 0);
 
@@ -296,7 +294,6 @@ fn wuxing_cards_action_again_satisfied_by_check_wu_xing_and_dream_spike() {
     let patrol = original_card_definition_by_id(7_000_028).expect("missing wood patrol");
     let dream_spike = original_card_definition_by_id(7_030_077).expect("missing dream spike");
 
-    // 1. 无木灵激活且卡组无五行刺：即使加过血也不触发再次行动
     let mut state = ReplayState::test_from_fixture(&fixture(
         player(vec![
             patrol.clone(),
@@ -315,7 +312,6 @@ fn wuxing_cards_action_again_satisfied_by_check_wu_xing_and_dream_spike() {
     assert!(!state.test_resolve_action_again(PlayerSide::P1, &patrol, 0));
     assert!(!state.test_execute_one_card(PlayerSide::P1));
 
-    // 2. 卡组含 7030077 梦•五行刺，即使木灵未激活，CheckWuXing 恒真，加血满足即触发再次行动
     let mut state_with_spike = ReplayState::test_from_fixture(&fixture(
         player(vec![
             patrol.clone(),

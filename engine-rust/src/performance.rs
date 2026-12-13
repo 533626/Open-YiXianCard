@@ -53,8 +53,6 @@ pub struct Timer {
     active: bool,
 }
 
-/// RDTSCP is calibrated against the system clock on the pinned probe thread.
-/// It is never used for gameplay, deadlines or a process-global wall clock.
 #[inline]
 pub fn ticks() -> (u64, u32) {
     #[cfg(target_arch = "x86_64")]

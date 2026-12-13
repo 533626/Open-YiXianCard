@@ -479,8 +479,6 @@ fn hp_and_max_hp_raw_primitives_have_one_executable_caller_each() {
     let player_source = include_str!("../player.rs");
     let resources_source = include_str!("../resources.rs");
 
-    // Definition + exactly one call. This prevents future card bodies and
-    // nested hooks from bypassing ReplayState's ordered public pipelines.
     assert_eq!(player_source.matches("apply_hp_delta_raw(").count(), 2);
     assert_eq!(
         [player_source, resources_source]
@@ -502,15 +500,15 @@ fn hp_and_max_hp_raw_primitives_have_one_executable_caller_each() {
 #[test]
 fn business_modules_cannot_write_core_resources_or_negative_status_outside_semantic_kernels() {
     const KERNEL_FILES: [&str; 3] = ["combat.rs", "player.rs", "resources.rs"];
-    const ORIGINAL_DIRECT_WRITES: [(&str, &str); 8] = [
-        // BattleCharacter.Init applies verified KeYin battle-start bonuses as
-        // initial state, before ordinary ModifyMaxHp/ModifyHp semantics exist.
+    const ORIGINAL_DIRECT_WRITES: [(&str, &str); 10] = [
         ("battle_start.rs", "actor.core.max_hp += max_hp;"),
         ("battle_start.rs", "actor.core.hp += max_hp;"),
         // Original revive bodies and Card_* SetHp calls intentionally replace
         // state instead of entering the additive mutation pipelines.
         ("combat_core_outcome.rs", "actor.core.max_hp = 15;"),
         ("combat_core_outcome.rs", "actor.core.hp = 15;"),
+        ("combat_core_outcome.rs", "actor.core.max_hp = 5;"),
+        ("combat_core_outcome.rs", "actor.core.hp = 5;"),
         (
             "cards_synthetic_full_scope_candidates.rs",
             "self.actor_mut(target_side).core.hp = 1;",
@@ -528,8 +526,6 @@ fn business_modules_cannot_write_core_resources_or_negative_status_outside_seman
             "self.actor_mut(target_side).core.hp = 0;",
         ),
     ];
-    // 负面状态家族（含 379 血光之灾标记）只允许由状态内核（combat.rs）
-    // 写入；tick_turn_end_statuses 的原始衰减随 player.rs 一起豁免。
     const NEGATIVE_STATUS_FIELDS: [&str; 9] = [
         "internal_injury",
         "weakness",
@@ -542,10 +538,6 @@ fn business_modules_cannot_write_core_resources_or_negative_status_outside_seman
         "blood_calamity",
     ];
     const ORIGINAL_DIRECT_STATUS_WRITES: [(&str, &str); 1] = [
-        // 原版 OnTurnStarted 内伤 tick（TurnStartPhase::InternalInjuryTick）的
-        // transient 回滚：暂记层数发放时已走完整 ModifyBuffValue 记账，这里
-        // 只把暂记部分原样剥掉；走 remove_actor_negative_status 会重复触发
-        // 415 疯魔架势等移除钩子。
         ("flow.rs", "actor.status.internal_injury ="),
     ];
 
@@ -575,8 +567,6 @@ fn business_modules_cannot_write_core_resources_or_negative_status_outside_seman
             .any(|field| has_write_suffix(line, &format!(".status.{field}")))
     }
 
-    // A same-line read-condition before a write must still be flagged; a
-    // first-occurrence-only check would evaluate the read's suffix instead.
     assert!(has_write_suffix(
         "if actor.status.weakness > 0 { actor.status.weakness -= 1; }",
         ".status.weakness",
@@ -776,7 +766,6 @@ fn good_fortune_keeps_fate_strategy_27_pre_opening_hp_order() {
 
     let state = ReplayState::test_from_fixture(&battle);
 
-    // Fate 27 samples the entry 30 HP first (+3), then 吉运初显 adds 4.
     assert_eq!(state.p1.core.max_hp, 37);
     assert_eq!(state.p1.core.hp, 37);
     assert_eq!(state.p1.core.defense, 2);
@@ -830,7 +819,6 @@ fn ui_snapshot_projects_last_element_queue_and_runtime_card_identity() {
 
 #[test]
 fn detailed_card_completed_queue_excludes_the_in_flight_card() {
-    // 原版稳定 checkpoint 在在途卡重新入队之前采样（cardExecuteCompletedBeforeAwaitContinuation）。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.active_slot_count = 2;
     let run = run_replay_fixture_with_detailed_events(&battle).expect("detailed replay");
@@ -919,7 +907,6 @@ fn paint_finishing_touch_emits_a_temporary_upgrade_hook_step() {
     );
 }
 
-// ---- 天机机制簇修复回归（build 24610558 批次 mirror-32219000-human-01）----
 
 #[test]
 fn heavenly_secret_reverse_decrements_at_owner_turn_start() {
@@ -931,7 +918,7 @@ fn heavenly_secret_reverse_decrements_at_owner_turn_start() {
     assert_eq!(state.p1.fate.heavenly_secret_reverse, 2);
     state.test_advance_actor();
     state.test_play_actor_turn();
-    assert_eq!(state.p1.fate.heavenly_secret_reverse, 2); // 对方回合不减
+    assert_eq!(state.p1.fate.heavenly_secret_reverse, 2);
 }
 
 #[test]
@@ -955,8 +942,6 @@ fn fate_cycle_charges_accumulate_across_casts() {
 
 #[test]
 fn fate_cycle_retriggers_lava_seal_opening_without_playing_it() {
-    // ff7f33c759f04d8d rounds 13/14: DongZhuJiXian skips grids 4 and 5,
-    // including the seal whose opening activates both fire and earth.
     let basic = original_card_definition_by_id(0).expect("missing basic attack");
     let fate_cycle = original_card_definition_by_id(11_000_021).expect("missing 命运轮回");
     let lava_seal = original_card_definition_by_id(10_056).expect("missing 熔岩之印");
@@ -1014,7 +999,6 @@ fn star_pulling_triggers_chati_opening_before_blood_calamity() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    // 开局阶段察体已加 1 次，天星•牵引再触发 1 次 → 2 次碎防计数。
     assert_eq!(state.p1.turn.next_attack_shatter_defense, 2);
 }
 
@@ -1040,8 +1024,6 @@ fn calamity_entanglement_opening_targets_trigger_grid() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    // 开局阶段厄劫缠身同格（1 号位）是基础牌 → 降级失败造成 6 伤害；
-    // 天星•牵引触发时以 0 号位（天星牌同格）为目标 → 10000 降级为 0。
     assert_eq!(state.p2.deck.slots[0].card.id, 0);
     assert_eq!(state.p2.deck.slots[1].card.id, 0);
     assert_eq!(state.p2.core.hp, 24);
@@ -1049,9 +1031,6 @@ fn calamity_entanglement_opening_targets_trigger_grid() {
 
 #[test]
 fn synthetic_cloud_sword_bonus_comes_from_hand_cloud_swords() {
-    // Env-generated (synthetic) battles have no replay tape: the server
-    // value for 残云封天剑 is the retained-云剑 hand count x otherParams[0]
-    // (HF fixtures: 4 云剑 -> tape 32, 7 云剑 -> tape 56, param 8).
     let cloud = original_card_definition_by_id(1_000_052).expect("missing 1000052");
     let mut battle = fixture(deck(cloud), deck(basic_attack()));
     battle.players.p1.hand_cards = vec![1_000_002, 1_000_039, 1_000_026, 1_000_026, 5_000_015];
@@ -1062,7 +1041,6 @@ fn synthetic_cloud_sword_bonus_comes_from_hand_cloud_swords() {
     });
     let mut state = ReplayState::test_from_fixture(&battle);
     state.fail_on_missing_decision = true;
-    // Deck draw order is engine-internal; execute until the sword lands.
     for _ in 0..8 {
         state.test_execute_one_card(PlayerSide::P1);
         if state.p2.core.hp < 100 {
@@ -1079,9 +1057,6 @@ fn synthetic_cloud_sword_bonus_comes_from_hand_cloud_swords() {
 
 #[test]
 fn synthetic_stroke_of_genius_picks_a_sect_card() {
-    // 神来之笔 in a synthetic battle: the server pick is a random card of
-    // the actor's own sect (any realm, HF tape statistics); it must be
-    // generated, not fail the battle for a missing replay decision.
     let mut genius = card(6_010_011, 6_000_011, "神来之笔");
     genius.defense = Some(6);
     let mut battle = fixture(deck(genius), deck(basic_attack()));
@@ -1114,8 +1089,6 @@ fn synthetic_stroke_of_genius_picks_a_sect_card() {
 
 #[test]
 fn synthetic_dream_genius_picks_a_high_realm_special_card() {
-    // 梦·神来之笔: random 元婴+ (realm>=4) 灵宠/法宝/秘术 card, generated
-    // in synthetic battles instead of silently doing nothing.
     let mut dream = card(341, 341, "梦·神来之笔");
     dream.defense = Some(2);
     let mut battle = fixture(deck(dream), deck(basic_attack()));

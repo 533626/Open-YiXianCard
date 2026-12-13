@@ -1,8 +1,3 @@
-// synthetic oracle 对照的单测：装置与期望转译自
-// battle-evaluator/__tests__/synthetic-oracle-rust-diff.test.ts（装置必读转
-// Rust 单测）+ synthetic-oracle-witness/synthetic-oracle 的错误文案样例。
-// 冻结基线直接读仓库内已准入 admission 报告与 data/synthetic-oracle-cases
-// 的 JSON 源清单（数据单 owner），不依赖本地 trace。
 
 use std::path::{Path, PathBuf};
 
@@ -33,7 +28,6 @@ fn load_json(path: &Path) -> Value {
     serde_json::from_str(&text).expect("test JSON parses")
 }
 
-/// 与 TS 测试同型的两条最新准入批（schema 5，v2/ts 引擎字段 + originalBaseline）。
 const LATEST_BASELINE_SOURCES: [(&str, &str); 2] = [
     (
         "fate-128-water-spirit-sharpness-build-25093011",
@@ -41,7 +35,7 @@ const LATEST_BASELINE_SOURCES: [(&str, &str); 2] = [
     ),
     (
         "fixture-categories-batch-029-sizhan-lethal-gate",
-        "fixture-categories-batch-029-sizhan-lethal-gate.json",
+        "fixture-categories-batch-029-sizhan-lethal-gate-build-27321790.json",
     ),
 ];
 
@@ -89,7 +83,6 @@ fn case_from_manifest(manifest: &Value, case_id: &str) -> SyntheticOracleCase {
     SyntheticOracleCase::from_json(case).expect("source case deserializes")
 }
 
-/// TS "latest admitted original baselines are exact on the Rust canonical engine"。
 #[test]
 fn latest_admitted_original_baselines_are_exact_on_the_rust_canonical_engine() {
     let context = context();
@@ -116,7 +109,6 @@ fn latest_admitted_original_baselines_are_exact_on_the_rust_canonical_engine() {
     }
 }
 
-/// TS "legacy-boundary baselines are refused instead of approximated"。
 #[test]
 fn legacy_boundary_baselines_are_refused_instead_of_approximated() {
     let context = context();
@@ -126,7 +118,6 @@ fn legacy_boundary_baselines_are_refused_instead_of_approximated() {
     let manifest = load_json(&source_manifest_path(batch_id));
     let synthetic_case = case_from_manifest(&manifest, &baseline.case_id);
 
-    // 丢弃 checkpointBoundary，回到 legacy 边界 → error 而非近似换算。
     let mut legacy_value = raw_baseline_cases(&report).remove(0);
     if let Value::Object(object) = &mut legacy_value {
         object.remove("checkpointBoundary");
@@ -146,8 +137,8 @@ fn legacy_boundary_baselines_are_refused_instead_of_approximated() {
     );
 }
 
-/// 见证 BuffType 无映射 fail-closed（runSyntheticOracleRustCase 的
-/// witnessBuffEntries 前置校验，先于引擎运行）。
+// / 见证 BuffType 无映射 fail-closed（runSyntheticOracleRustCase 的
+// / witnessBuffEntries 前置校验，先于引擎运行）。
 #[test]
 fn witness_buff_without_rust_mapping_fails_closed() {
     let context = context();
@@ -156,7 +147,6 @@ fn witness_buff_without_rust_mapping_fails_closed() {
         let report = load_json(&admission_report_path(LATEST_BASELINE_SOURCES[1].1));
         baseline_cases(&report).remove(0)
     };
-    // 用原始 JSON 改写 witness.buffIds（SyntheticOracleCase 只承载读取路径）。
     let mut case_value = manifest
         .get("cases")
         .and_then(Value::as_array)
@@ -182,7 +172,6 @@ fn witness_buff_without_rust_mapping_fails_closed() {
     );
 }
 
-/// 终局六元任一不一致即 mismatch（对照文案格式）。
 #[test]
 fn terminal_hp_drift_is_a_mismatch_with_typed_message() {
     let context = context();
@@ -205,9 +194,6 @@ fn terminal_hp_drift_is_a_mismatch_with_typed_message() {
     assert_eq!(diff.first_deviation.as_deref(), Some(expected.as_str()));
 }
 
-/// 新批次路径（compareSyntheticOracleRustCase）：观测缺失 / 边界不符的
-/// error 分类与 TS 文案逐字一致；exact 路径由观测取自当前引擎的构造 trace
-/// 覆盖（历史 TraceLogs 已不在仓库，真实 trace 覆盖记录在回执）。
 #[test]
 fn original_observation_error_classes_match_ts_messages() {
     let context = context();
@@ -233,7 +219,6 @@ fn original_observation_error_classes_match_ts_messages() {
         timeout: false,
     };
 
-    // original error 分类。
     let mut with_error = empty();
     with_error.error = Some("trace record truncated".into());
     let error_diff =
@@ -244,7 +229,6 @@ fn original_observation_error_classes_match_ts_messages() {
         Some("original error: trace record truncated")
     );
 
-    // timeout 优先于 terminal 缺失。
     let mut timed_out = empty();
     timed_out.timeout = true;
     let timeout_diff =
@@ -255,7 +239,6 @@ fn original_observation_error_classes_match_ts_messages() {
         Some("original observation timed out")
     );
 
-    // terminal 缺失。
     let no_terminal_diff =
         compare_synthetic_oracle_rust_case(&synthetic_case, Some(&empty()), &context);
     assert_eq!(no_terminal_diff.status, "error");
@@ -265,9 +248,6 @@ fn original_observation_error_classes_match_ts_messages() {
     );
 }
 
-/// 新批次路径（compareSyntheticOracleRustCase）的 legacy 边界拒绝与 exact
-/// 判定：观测取自当前引擎的构造 observation（历史 TraceLogs 已不在仓库，
-/// 真实 trace 覆盖记录在回执）。
 #[test]
 fn original_observation_boundary_gate_and_exact_roundtrip() {
     let context = context();
@@ -275,7 +255,6 @@ fn original_observation_boundary_gate_and_exact_roundtrip() {
     let case_id = "synthetic/card/385-lethal-gate-sizhan-converts-control";
     let synthetic_case = case_from_manifest(&manifest, case_id);
 
-    // 用当前引擎跑出的 checkpoint/terminal 构造原作观测形状。
     let run = crate::oracle::synthetic::run_synthetic_oracle_rust_case(&synthetic_case, &context)
         .expect("engine runs the case");
     let observation = observation_from_engine(case_id, &run);
@@ -287,7 +266,6 @@ fn original_observation_boundary_gate_and_exact_roundtrip() {
         legacy
     };
 
-    // legacy 边界观测先被拒绝（不做近似换算）。
     let legacy_diff =
         compare_synthetic_oracle_rust_case(&synthetic_case, Some(&legacy_observation), &context);
     assert_eq!(legacy_diff.status, "error");
@@ -301,11 +279,9 @@ fn original_observation_boundary_gate_and_exact_roundtrip() {
         legacy_diff.first_deviation
     );
 
-    // 当前边界观测 → exact（观测即引擎输出，逐键应全等）。
     let diff = compare_synthetic_oracle_rust_case(&synthetic_case, Some(&observation), &context);
     assert_eq!(diff.status, "exact", "{:?}", diff.first_deviation);
 
-    // 终局漂移 → mismatch（新批次路径的对照文案）。
     let drifted_terminal = {
         let mut terminal = run.terminal.clone();
         terminal.hp_delta += 1;
@@ -340,8 +316,6 @@ fn observation_from_engine(
     crate::oracle::diff::OriginalOracleObservation {
         case_id: case_id.to_string(),
         input_sha256: String::new(),
-        // 全部 cardCompleted checkpoint 都带上，使 actorCardOrdinal 索引与
-        // 引擎一致（selectWitnessCheckpoint 按行动方过滤后取第 N 张）。
         checkpoints: run
             .checkpoints
             .iter()
@@ -392,7 +366,7 @@ fn character_state_json_roundtrip(
     serde_json::from_value(Value::Object(object)).expect("character state round-trips")
 }
 
-/// validateSyntheticCase 的 fail-closed 文案。
+// / validateSyntheticCase 的 fail-closed 文案。
 #[test]
 fn synthetic_case_validation_matches_ts_messages() {
     let context = context();
@@ -403,7 +377,6 @@ fn synthetic_case_validation_matches_ts_messages() {
         .expect("cases")[0]
         .clone();
 
-    // invalid evidence contract
     let mut mutated = case_value.clone();
     mutated["legality"] = Value::String("approx".into());
     let case = SyntheticOracleCase::from_json(&mutated).expect("case parses");
@@ -412,7 +385,6 @@ fn synthetic_case_validation_matches_ts_messages() {
         "synthetic oracle case has an invalid evidence contract"
     );
 
-    // invalid case id
     let mut mutated = case_value.clone();
     mutated["caseId"] = Value::String("not-synthetic".into());
     let case = SyntheticOracleCase::from_json(&mutated).expect("case parses");
@@ -421,7 +393,6 @@ fn synthetic_case_validation_matches_ts_messages() {
         "invalid synthetic oracle case id: not-synthetic"
     );
 
-    // 8 张牌约束
     let mut mutated = case_value.clone();
     mutated["players"]["p1"]["cards"] =
         Value::Array((0..7).map(|index| Value::from(1000 + index)).collect());
@@ -431,7 +402,6 @@ fn synthetic_case_validation_matches_ts_messages() {
         "p1 synthetic deck must contain 8 cards"
     );
 
-    // activeSlotCount 边界
     let mut mutated = case_value.clone();
     mutated["players"]["p1"]["activeSlotCount"] = Value::from(0);
     let case = SyntheticOracleCase::from_json(&mutated).expect("case parses");
@@ -440,7 +410,6 @@ fn synthetic_case_validation_matches_ts_messages() {
         "p1 activeSlotCount must be in [1, 8]"
     );
 
-    // 未知卡 id
     let mut mutated = case_value.clone();
     mutated["players"]["p1"]["cards"] = Value::Array(
         (0..8)
@@ -453,7 +422,6 @@ fn synthetic_case_validation_matches_ts_messages() {
         "p1 synthetic deck contains unknown exact card id 42000001"
     );
 
-    // 不支持的等级
     let mut mutated = case_value.clone();
     mutated["players"]["p1"]["level"] = Value::from(99);
     let case = SyntheticOracleCase::from_json(&mutated).expect("case parses");
@@ -462,7 +430,6 @@ fn synthetic_case_validation_matches_ts_messages() {
         "p1 has unsupported level 99"
     );
 
-    // 有效 case 通过校验并产出 fixture
     let case = SyntheticOracleCase::from_json(&case_value).expect("case parses");
     let input = synthetic_oracle_input(&case, &context).expect("valid case builds");
     assert_eq!(

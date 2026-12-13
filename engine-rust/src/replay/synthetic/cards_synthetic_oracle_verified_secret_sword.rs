@@ -6,7 +6,6 @@ use super::ReplayState;
 use crate::model::{CardDefinition, PlayerSide};
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// Verified card bodies backed by the synthetic, client-executable original-game oracle.
     pub(super) fn apply_synthetic_oracle_verified_secret_sword_card_effect(
         &mut self,
         actor_side: PlayerSide,
@@ -16,7 +15,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) -> Option<bool> {
         match base_id {
             1_000_050 => {
-                // 剑意流转：牌面剑意属于牌体，且每次牌体执行均叠一层保留标记。
                 self.modify_sword_intent(actor_side, card.sword_intent.unwrap_or(0).max(0));
                 self.actor_mut(actor_side).sword.sword_intent_circulation += 1;
                 Some(false)
@@ -32,7 +30,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             1_000_056 => {
-                // 一心一剑的普通剑意仍由攻击管线加入；这里只补足至牌面倍数。
                 let extra_sword_intent = self.actor(actor_side).sword.sword_intent.max(0)
                     * (other_param_or(card, 0, 1) - 1).max(0);
                 let previous_ignore_weakness = self.actor(actor_side).turn.ignore_weakness_attacks;
@@ -55,7 +52,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// OnAfterExecuted hook; temporary card replays intentionally do not trigger it.
     pub(super) fn apply_secret_sword_formation_follow_up(
         &mut self,
         actor_side: PlayerSide,
@@ -74,9 +70,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             return false;
         }
-        // 原版 OnAfterExecuted 的溟空剑阵诀追击（CardActionBase.cs:3807-3812，
+        // 原版 OnAfterExecuted 的溟空剑阵诀追击（CardActionBase-3812。
         // MingKongJianZhenJue）发生在 729（KaPaiBuChuFaJianYi，仅迅影飞剑
-        // Card_1000094.cs:63 设置、CardActionBase.cs:4734 才移除）仍生效期间：
+        // Card_1000094 设置、CardActionBase 才移除）仍生效期间。
         // 追击攻击同样不触发剑意，且不记账 XiaoHaoJianYi，因此迅影飞剑当回合
         // 先机加的剑意不会被追击消耗（oracle 锚点：mirror-32299000
         // pa_82ceadac cp9 p1.hp 86 vs 85、cp10 43 vs 44）。
@@ -93,7 +89,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         true
     }
 
-    /// Owner turn-start hook, after normal turn-start resource reset.
     pub(super) fn apply_secret_sword_mindset_at_turn_start(
         &mut self,
         actor_side: PlayerSide,
@@ -106,7 +101,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         true
     }
 
-    /// Card-completed hook, immediately after the common cloud-chain update.
     pub(super) fn apply_secret_sword_cloud_step_after_cloud_sword(
         &mut self,
         actor_side: PlayerSide,
@@ -120,7 +114,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         true
     }
 
-    /// Card-completed hook, immediately before normal Sword Intent consumption.
     pub(super) fn preserve_secret_sword_intent_with_circulation(
         &mut self,
         actor_side: PlayerSide,
@@ -136,7 +129,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         true
     }
 
-    /// Pre-effect hook: consume one stored layer and request one extra body execution.
     pub(super) fn consume_secret_sword_double_dragon_repetition(
         &mut self,
         actor_side: PlayerSide,

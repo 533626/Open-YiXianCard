@@ -92,13 +92,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_028 => {
                 self.attack_by_config(actor_side, card, 0, slot);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     self.reduce_anima_unchecked(opponent_side(actor_side), param0(card));
                 }
                 CardEffectResolution::Executable
             }
             4_000_029 => {
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     let attack = card.attack.unwrap_or(0).max(0);
                     self.apply_attack(actor_side, attack, slot);
                     self.apply_attack(actor_side, attack, slot);
@@ -120,12 +120,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 CardEffectResolution::Executable
             }
             4_000_038 => {
+                // Card_4000038 stores the result in its body, while a
+                // KeWen temporary invocation can still see the borrowed grid.
+                let action_again = self.check_xing_wei(actor_side, slot);
+                self.set_active_effect_action_again(action_again);
                 self.attack_by_config(actor_side, card, 0, slot);
                 CardEffectResolution::Executable
             }
             4_000_039 => {
                 self.attack_by_config(actor_side, card, 0, slot);
-                if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+                if self.check_xing_wei(actor_side, slot) {
                     self.add_actor_negative_status(opponent_side(actor_side), 101, param0(card));
                 }
                 CardEffectResolution::Executable
@@ -308,7 +312,6 @@ mod tests {
         let mut state = state_with_active_card(basic_attack_test_card());
         state.fail_on_missing_decision = true;
         let hp_before = (state.p1.core.hp, state.p2.core.hp, state.p1.core.defense);
-        // Return value is the action-again flag (false here), not success.
         let _ = state.apply_temporary_card_effect(PlayerSide::P1, &seed, 0);
         assert!(state.evaluation_error.is_none());
         assert_eq!(
@@ -371,6 +374,7 @@ mod tests {
                 had_used_source: TemporaryHadUsedSource::Explicit(explicit_had_used),
                 deck_identity_mode: TemporaryDeckIdentityMode::PreservePhysical,
                 inherit_parent_beng_quan: true,
+                grid_number: 7,
             };
 
             assert!(!state.apply_temporary_card_effect_with_spec(PlayerSide::P1, &card, spec));

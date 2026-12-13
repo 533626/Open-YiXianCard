@@ -42,6 +42,7 @@ fn player(cards: Vec<CardDefinition>, active_slot_count: usize) -> FixturePlayer
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count,
         initial_defense: 0,
         initial_anima: 0,

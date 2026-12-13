@@ -89,7 +89,6 @@ fn temporary_after_skips_ordinary_segment_but_keeps_common_tail() {
 
 #[test]
 fn dream_star_board_zhuji_prints_anima_before_the_self_trigger() {
-    // 4010084 anima=1, then the non-star after-hook adds another 1.
     let card = original_card_definition_by_id(4_010_084).expect("missing 梦•星罗棋布");
     assert_eq!(card.anima, Some(1));
     let fixture = minimal_fixture(
@@ -411,9 +410,6 @@ fn private_before_card_hooks_run_per_effect_and_not_on_cost_failure() {
 
     assert!(action_again);
     assert_eq!(repeated.p1.turn.action_again_count, 1);
-    // 五行天髓按原版在第一次灵阵效果时消耗 1 层（CardActionBase.
-    // OnBeforeExecuted:2956-2962），故两次效果只 +10 敏捷；随后敏捷
-    // 再次行动（10≥10）把 10 点敏捷耗尽，终值 0。
     assert_eq!(repeated.p1.turn.agility, 0);
     assert_eq!(repeated.p1.core.defense, 4);
     assert_eq!(repeated.p1.core.anima, 2);

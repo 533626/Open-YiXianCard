@@ -20,8 +20,6 @@ pub struct ReplaySummary {
     pub battle_end_intents: BattleEndIntents,
 }
 
-/// Battle-end settlement intents for the match layer (draws/copies/chance
-/// triggers). Sim-only channel: nothing here is replay-admitted.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct BattleEndIntents {
@@ -38,11 +36,8 @@ pub struct SideEndIntents {
     pub doubled_effect_stars: Vec<i64>,
     pub jin_mao_shu_draws: i64,
     pub san_wei_huan_replace: i64,
-    /// End-of-battle negative-status stacks for 7121 telemetry
-    /// (read-only; zero combat-rule change).
     #[serde(default)]
     pub end_debuff_stacks: i64,
-    /// Read-only final combat physique for whole-match settlement.
     #[serde(default)]
     pub end_physique: i64,
 }
@@ -73,14 +68,10 @@ pub struct ReplayRun {
     pub termination_cause: ReplayTerminationCause,
     pub completed_checkpoint_count: usize,
     pub events: Vec<ReplayEvent>,
-    /// One entry per `events` element, same index. Kept beside the events instead of
-    /// inside their snapshots so the oracle parity protocol stays exactly 29 fields.
     pub prevention: Vec<ReplayPreventionPair>,
     pub decision_events: Vec<ReplayDecisionEvent>,
 }
 
-/// Browser-facing replay stream with live state that intentionally stays outside
-/// the exact 29-field original-oracle snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayUiRun {

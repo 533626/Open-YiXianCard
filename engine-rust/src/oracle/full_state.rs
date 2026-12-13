@@ -25,13 +25,12 @@ use super::diff::OriginalOracleObservation;
 use super::events;
 
 pub const ORIGINAL_ORACLE_FULL_STATE_SCHEMA_VERSION: u8 = 4;
-/// 运行中的 runtime-trace 插件版本，唯一真相源是
-/// `research/original-game/runtime-trace-plugin/src/YixianRuntimeTracePlugin.cs`。
+// / 运行中的 runtime-trace 插件版本，唯一真相源是
+// / `research/original-game/runtime-trace-plugin/src/YixianRuntimeTracePlugin.cs`。
 pub const ORIGINAL_ORACLE_PLUGIN_VERSION: &str = "0.30.21";
 pub const ORIGINAL_ORACLE_FULL_STATE_CHECKPOINT_BOUNDARY: &str =
     "cardExecuteCompletedBeforeAwaitContinuation";
 
-/// `ORIGINAL_ORACLE_CORE_RESOURCE_FIELDS`（contracts/original-oracle-full-state.ts）。
 pub const ORIGINAL_ORACLE_CORE_RESOURCE_FIELDS: [&str; 9] = [
     "hp",
     "maxHp",
@@ -44,7 +43,6 @@ pub const ORIGINAL_ORACLE_CORE_RESOURCE_FIELDS: [&str; 9] = [
     "actionAgainPerRound",
 ];
 
-/// `ORIGINAL_ORACLE_PROTOCOL_SNAPSHOT_FIELDS`：29 字段 TS/Rust 事件 parity 快照。
 pub const ORIGINAL_ORACLE_PROTOCOL_SNAPSHOT_FIELDS: [&str; 29] = [
     "hp",
     "maxHp",
@@ -77,8 +75,6 @@ pub const ORIGINAL_ORACLE_PROTOCOL_SNAPSHOT_FIELDS: [&str; 29] = [
     "actionAgainCount",
 ];
 
-/// 契约字段 → extended 快照字段（original-oracle-full-state-rust.ts 的
-/// PROTOCOL_TO_RUST）。
 pub const PROTOCOL_TO_RUST: [(&str, &str); 29] = [
     ("hp", "hp"),
     ("maxHp", "max_hp"),
@@ -111,8 +107,6 @@ pub const PROTOCOL_TO_RUST: [(&str, &str); 29] = [
     ("actionAgainCount", "action_again_count"),
 ];
 
-/// 原版 protocol BuffType ID（original-oracle-full-state.ts 的
-/// ORIGINAL_PROTOCOL_BUFF_IDS）。
 const ORIGINAL_PROTOCOL_BUFF_IDS: [(&str, i64); 25] = [
     ("guard", 5),
     ("physique", 10_023),
@@ -152,8 +146,6 @@ pub struct OriginalOracleContractBuffDeclaration {
     pub storage: String,
 }
 
-/// modeled-original-buffs.json 的声明装载与 schema/build/source 校验
-/// （originalOracleContractBuffDeclarations 的数据部分）。
 pub fn load_original_oracle_contract_buff_declarations(
     modeled_path: &Path,
     build_profiles_path: &Path,
@@ -177,7 +169,6 @@ pub fn load_original_oracle_contract_buff_declarations(
     validate_original_oracle_contract_buff_declarations(&modeled, &build_profiles, &evidence)
 }
 
-/// 同名 TS 函数的纯校验部分（注入 Value，供单测）。
 pub fn validate_original_oracle_contract_buff_declarations(
     modeled: &Value,
     build_profiles: &Value,
@@ -299,14 +290,10 @@ pub struct ProtocolSnapshot {
 pub struct FullStateSideProjection {
     pub core: CoreResources,
     pub protocol: ProtocolSnapshot,
-    /// All declared TS-modeled BuffType values, keyed by original numeric id.
     pub modeled_buffs: OrderedNumberRecord,
-    /// Non-zero original BuffType values not yet declared by the TS model.
     pub unmapped_buffs: OrderedNumberRecord,
     pub active_slot_count: i64,
-    /// Physical active grid (`m_BattleDeck` / `player.slots`).
     pub physical_deck: Vec<OracleDeckSlot>,
-    /// Remaining execution queue (`m_TempBattleCardItems` / `player.cardQueue`).
     pub card_queue: Vec<OracleDeckSlot>,
 }
 
@@ -362,12 +349,10 @@ pub struct FrozenFullStateCase {
     pub source: FrozenFullStateSource,
 }
 
-/// `runOriginalOracleRustFullState` 返回形状。
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OriginalOracleRustFullState {
     pub projection: FullStateCaseProjection,
-    /// 已声明但 Rust 快照不可观测的原版 BuffType（升序）。
     pub unobserved_buff_ids: Vec<i64>,
 }
 
@@ -377,7 +362,6 @@ impl OriginalOracleRustFullState {
     }
 }
 
-/// 用 Rust canonical 引擎生成与冻结原版全状态基线同形的投影（进程内事件流）。
 pub fn run_original_oracle_rust_full_state(
     case_id: &str,
     fixture: &BattleFixture,
@@ -444,7 +428,6 @@ pub fn run_original_oracle_rust_full_state(
     })
 }
 
-/// 把冻结基线限制到 Rust 可观测的声明 BuffType，便于与 Rust 投影逐键比较。
 pub fn restrict_original_oracle_full_state_to_ids(
     projection: &FullStateCaseProjection,
     unobserved_buff_ids: &[i64],
@@ -569,7 +552,6 @@ fn build_protocol_json(values: &[(&str, i64)]) -> Value {
     Value::Object(map)
 }
 
-// ---- original-oracle-full-state.ts 的两个 diff 依赖纯函数 ----
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OriginalOracleProjectionResult {
@@ -585,7 +567,6 @@ pub struct OriginalOracleUnmappedBuff {
     pub value: i64,
 }
 
-/// 把原版 oracle 观察投影成与冻结基线同形的 full-state 投影。
 pub fn project_original_oracle_observation(
     observation: &OriginalOracleObservation,
     declarations: &[OriginalOracleContractBuffDeclaration],
@@ -779,7 +760,6 @@ pub struct OriginalOracleFullStateComparison {
     pub first_deviation: Option<String>,
 }
 
-/// 冻结基线 ↔ 投影 逐键比较（compareOriginalOracleFullState）。
 pub fn compare_original_oracle_full_state(
     expected: &FullStateCaseProjection,
     actual: &FullStateCaseProjection,

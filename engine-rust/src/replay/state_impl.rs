@@ -18,9 +18,6 @@ pub(crate) struct ReplayState<const OBSERVE: bool = true> {
     pub(crate) max_actor_turns: i64,
     pub(crate) decision_tape: Vec<i64>,
     pub(crate) random_fallback_tape: Vec<i64>,
-    /// Battle-start hand card ids per side (fixture handCards). The battle
-    /// itself only tracks hand counts; synthetic server values that depend
-    /// on hand composition (e.g. 残云封天剑) derive from this snapshot.
     pub(crate) initial_hand_card_ids: [Vec<i64>; 2],
     pub(crate) synthetic_decision_seed: Option<u32>,
     pub(crate) synthetic_decision_sides: Vec<PlayerSide>,
@@ -33,9 +30,6 @@ pub(crate) struct ReplayState<const OBSERVE: bool = true> {
     pub(crate) capture_decision_events: bool,
     pub(crate) uncaptured_synthetic_seeds: Vec<u32>,
     pub(crate) effect_invocation_stack: Vec<effect_invocation::EffectInvocationFrame>,
-    /// Which explicit phase table is currently running, when no effect
-    /// invocation is active. Receipts recorded inside a phase block are
-    /// attributed to the matching phase step (BattleStart/TurnStart/TurnEnd).
     pub(crate) attribution_block: Option<TraceAttributionBlock>,
     pub(crate) fail_on_missing_decision: bool,
     pub(crate) evaluation_error: Option<BattleError>,
@@ -88,7 +82,6 @@ impl<const OBSERVE: bool> std::fmt::Debug for ReplayState<OBSERVE> {
     }
 }
 
-/// Explicit phase table used to attribute
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     #[inline(always)]
     pub(crate) fn is_own_turn(&self, side: PlayerSide) -> bool {

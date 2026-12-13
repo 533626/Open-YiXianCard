@@ -11,7 +11,6 @@ use yixian_engine::{
     ReplayDetailedRun, ReplayDetailedSideState, ReplayEvent, ReplayEventKind, ReplayPlayerSnapshot,
     ReplayTerminationCause,
 };
-/// `--admission-stream` 输入行：fixture 路径加完整 payload。
 #[derive(Deserialize)]
 struct AdmissionJsonInput {
     fixture: String,
@@ -111,9 +110,6 @@ fn run() -> yixian_engine::Result<()> {
         return Ok(());
     }
 
-    // Keep one replay_slice process resident while an external converter
-    // streams fixture paths. Each line is one strict admission result; the
-    // winner/actorTurn/hpDelta triple remains enforced by admission_fixture_result.
     if cli.mode == OutputMode::AdmissionStream {
         for line in std::io::stdin().lock().lines() {
             let value =
@@ -131,8 +127,6 @@ fn run() -> yixian_engine::Result<()> {
         return Ok(());
     }
 
-    // Process each bounded set of serialized fixtures in parallel. A blank
-    // line marks the batch boundary, and results retain the original order.
     if cli.mode == OutputMode::AdmissionBatchStream {
         let stdin = std::io::stdin();
         let mut inputs = Vec::new();
@@ -250,9 +244,6 @@ fn run() -> yixian_engine::Result<()> {
 
     let total = results.len();
     let exact = results.iter().filter(|result| result.exact).count();
-    // An intentionally empty certified corpus is a valid exact subset after a
-    // formal withdrawal. Audit-only skipped fixtures are not: strict mode must
-    // still fail when input exists but no executable result was produced.
     let all_exact = exact == total && skipped == 0;
     if cli.failures_only {
         results.retain(|result| !result.exact);
@@ -272,7 +263,6 @@ fn run() -> yixian_engine::Result<()> {
     Ok(())
 }
 
-/// 输出模式表：(flag, 目标模式)。`--help` 外所有模式互斥，默认 Report。
 const MODE_FLAGS: &[(&str, OutputMode)] = &[
     ("--events", OutputMode::Events),
     ("--events-extended", OutputMode::EventsExtended),
@@ -834,8 +824,6 @@ fn extended_event_snapshot(
     let mut display_gap = DisplayGapSnapshot::from_parity(parity);
     display_gap.action_again_per_round = side_state.action_again_per_round;
     display_gap.active_slot_count = side_state.active_slot_count as i64;
-    // detail_entries 暴露的 9 个持久计数（原版 BuffType
-    // 298/10024/351/409/302/303/644/17/18）：(快照字段, detail key)。
     for (field, key) in [
         (&mut display_gap.momentum_limit, "momentumLimit"),
         (&mut display_gap.physique_limit, "physiqueLimit"),
@@ -898,10 +886,6 @@ fn collect_json_inputs(root: &Path, files: &mut Vec<PathBuf>) -> yixian_engine::
     collect_json_files(root, files)
 }
 
-/// freeze:replay --full --inflight-batch <id> 期间，将未准入的 incoming 批 fixture
-/// 并入扫描范围（镜像 TS candidateFixturePath 的 inflight 回退）。仅当
-/// REPLAY_ADMISSION_INFLIGHT_BATCH_ID 置位且 root 为目录时，追加
-/// root.parent()/incoming/<batch>；无 env 或目录不存在则原样返回。
 fn append_inflight_batch_fixtures(
     root: &Path,
     files: &mut Vec<PathBuf>,
@@ -926,10 +910,6 @@ fn append_inflight_batch_fixtures(
     Ok(())
 }
 
-/// audit-only（非 runtime-supported）build 的 fixture 由 TS 审计、Rust 不运行；
-/// run_replay_fixture 对这类 fixture 返回的 "unsupported original Steam build
-/// ... runtime-supported builds: ..." 错误应跳过而非 --strict 失败。其余
-/// InvalidFixture（如 missing required runtime capability）仍向上抛出。
 fn is_audit_only_unsupported_build(err: &EngineError) -> bool {
     matches!(
         err,
@@ -939,11 +919,11 @@ fn is_audit_only_unsupported_build(err: &EngineError) -> bool {
     )
 }
 
-/// A missing-decision error means the engine cannot replay a particular fixture
-/// because the decision tape lacks a primitive the current rules require (e.g.
-/// a random-range pick the original client made but the fixture did not record).
-/// This is a per-fixture gap, not a screening infrastructure failure: skip the
-/// fixture and continue screening the rest of the batch.
+// / A missing-decision error means the engine cannot replay a particular fixture
+// / because the decision tape lacks a primitive the current rules require (e.g.
+// / a random-range pick the original client made but the fixture did not record).
+// / This is a per-fixture gap, not a screening infrastructure failure: skip the
+// / fixture and continue screening the rest of the batch.
 fn is_missing_decision(err: &EngineError) -> bool {
     matches!(
         err,
@@ -982,8 +962,6 @@ fn fixture_label(root: &Path, path: &Path) -> String {
             .trim_start_matches('/')
             .to_string();
     }
-    // inflight 批 fixture 位于 root 之外（incoming/<batch>/），退回
-    // <match>/<round> 形式，与 candidates 下的 label 及 TS event sweep 对齐。
     let stem = path
         .file_stem()
         .map(|value| value.to_string_lossy().to_string())
@@ -1002,7 +980,6 @@ mod tests {
         values.iter().map(|value| (*value).to_string()).collect()
     }
 
-    /// CLI 表：(参数, 期望模式) 与必错参数；覆盖原 7 个单测的全部断言。
     #[test]
     fn cli_modes_and_limits() {
         for (argv, expected) in [

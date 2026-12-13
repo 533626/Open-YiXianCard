@@ -465,7 +465,6 @@ fn fate_335_takes_precedence_over_349_when_both_are_present() {
     );
 }
 
-// Merged from tests_fate_strategy_432.rs (2026-11-14).
 
 fn fate_432_player(
     cards: Vec<CardDefinition>,
@@ -484,6 +483,7 @@ fn fate_432_player(
         fate_strategy_temp_datas: BTreeMap::new(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 1,
         initial_defense: 0,
         initial_anima: anima,
@@ -557,7 +557,5 @@ fn fate_432_adds_capped_anima_bonus_before_momentum_factor() {
 
 #[test]
 fn fate_432_does_not_apply_in_after_action_window() {
-    // The original guard is !HasBuff(BuffType.AfterCardAciton), so the
-    // same attack remains 10*220%=22 during after-card hooks.
     assert_eq!(attack_damage(11, true), (22, 78));
 }

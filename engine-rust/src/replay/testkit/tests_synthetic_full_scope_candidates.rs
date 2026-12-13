@@ -48,8 +48,6 @@ fn fate_151_reads_its_own_temp_switch_and_heals_configured_hp() {
         .insert("10023".into(), 9);
 
     let active_state = ReplayState::test_from_fixture(&active);
-    // 10023 体魄把 maxHp 抬到 39，ModifyHp(otherParams[1]=9) 才能从 30 补满。
-    // 开关关闭时仍回血，只跳过辟邪。
     assert_eq!(active_state.p1.core.hp, 39);
     assert_eq!(active_state.p1.core.max_hp, 39);
     assert_eq!(active_state.p1.fate.exorcism, 2);
@@ -75,7 +73,6 @@ fn fate_411_earth_activation_grants_configured_defense() {
     let mut state = ReplayState::test_from_fixture(&fixture);
     assert_eq!(state.p1.core.defense, 0);
     state.activate_element(PlayerSide::P1, Element::Earth);
-    // FateStrategyConfig(411).otherParams[0] = 8（24811621）。
     assert_eq!(state.p1.core.defense, 8);
 }
 

@@ -26,7 +26,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     + anima * param1(card)
                     + hexagram * param2(card);
                 self.reduce_anima_unchecked(actor_side, anima);
-                // Card_265.cs:83-88 uses ModifyBuffValue, not SetBuffValue.
+                // Card_265-88 uses ModifyBuffValue, not SetBuffValue.
                 self.modify_hexagram(actor_side, -hexagram);
                 self.modify_actor_max_hp(target_side, -max_hp_loss);
                 Some(false)
@@ -90,7 +90,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.gain_hexagram(actor_side, current_anima);
                 }
                 if current_hexagram > 0 {
-                    // Card_320.cs:165-173 converts in this exact order and
+                    // Card_320-173 converts in this exact order and
                     // loses the captured amount through ModifyBuffValue.
                     self.modify_hexagram(actor_side, -current_hexagram);
                     self.gain_anima(actor_side, current_hexagram);

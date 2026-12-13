@@ -1,8 +1,5 @@
 use crate::model::PlayerSide;
 
-/// Observation-only receipt for one stable phase inside original OnTurnEnded.
-/// Kept separate from ReplayDetailedStep so existing hook/event indices remain
-/// unchanged while tail mismatches can identify the exact shared hook.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct ReplayTurnEndHookReceipt {

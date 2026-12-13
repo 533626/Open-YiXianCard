@@ -31,6 +31,7 @@ fn player(cards: Vec<CardDefinition>, permanent: BTreeMap<String, i64>) -> Fixtu
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 2,
         initial_defense: 0,
         initial_anima: 0,
@@ -192,9 +193,6 @@ fn ordinary_battle_buff_ids_in_permanent_temp_do_not_seed_runtime_core_resources
 #[test]
 fn hou_zhao_count_uses_printed_marker_and_yellow_bird_reads_two() {
     let mut state = state_with_permanent(BTreeMap::new());
-    // Buff634 is CardActionBase.OnAfterExecuted's count of the printed
-    // `[后招]：` marker.  The two replay predecessors contribute; 黄雀在后
-    // (4000066) and 梦•黄雀在后 itself (4000075) do not.
     for id in [4000033, 4000101, 4000066, 4000075] {
         let card = original_card(id);
         assert_eq!(
@@ -221,7 +219,6 @@ fn hou_zhao_count_uses_printed_marker_and_yellow_bird_reads_two() {
         ),
         Some(true),
     );
-    // 4040075 is 5 attack plus two appended 5-attack segments.
     assert_eq!(state.p2.core.hp, hp_before - 15);
 }
 

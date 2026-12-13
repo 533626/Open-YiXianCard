@@ -29,11 +29,11 @@ fn bo_ming_zhi_yong_battle_start_grants_attack_bonus_and_internal_injury() {
         .players
         .p1
         .permanent_buff_temp_datas
-        .insert("10011".to_string(), 1); // 神力草 +1 加攻（锚 4b1ec427bba401c0 cp0 p2）
+        .insert("10011".to_string(), 1);
     let state = ReplayState::test_from_fixture(&battle);
 
-    assert_eq!(state.p1.core.attack_bonus, 2); // 神力草 1 + 搏命之勇 1
-    assert_eq!(state.p1.status.internal_injury, 2); // 搏命之勇 2
+    assert_eq!(state.p1.core.attack_bonus, 2);
+    assert_eq!(state.p1.status.internal_injury, 2);
 }
 
 #[test]
@@ -64,21 +64,20 @@ fn feng_ling_duan_qu_agility_gain_converts_one_physique() {
     battle.players.p1.fate_strategies = vec![431];
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    assert_eq!(state.p1.fate.tian_yan_feng_ling_duan_qu, 5); // 开局发放
+    assert_eq!(state.p1.fate.tian_yan_feng_ling_duan_qu, 5);
     assert_eq!(state.p1.core.physique, 0);
     assert_eq!(state.p1.core.max_hp, 30);
 
     state.test_apply_card_effect(PlayerSide::P1, &ming_ying, 0);
 
-    assert_eq!(state.p1.turn.agility, 10); // 冥影身法 身法+10
-    assert_eq!(state.p1.fate.tian_yan_feng_ling_duan_qu, 4); // 消耗 1 层
-    assert_eq!(state.p1.core.physique, 1); // +1 体魄
-    assert_eq!(state.p1.core.max_hp, 31); // maxHp 同步 +1
+    assert_eq!(state.p1.turn.agility, 10);
+    assert_eq!(state.p1.fate.tian_yan_feng_ling_duan_qu, 4);
+    assert_eq!(state.p1.core.physique, 1);
+    assert_eq!(state.p1.core.max_hp, 31);
 }
 
 #[test]
 fn feng_ling_duan_qu_limited_to_five_conversions_per_battle() {
-    // 每场战斗仅转换 5 次（771 计数耗尽后不再转换）。
     let ming_ying = original_card_definition_by_id(10_000_039).expect("missing 冥影身法");
     let mut battle = fixture(deck(ming_ying.clone()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![431];
@@ -88,7 +87,7 @@ fn feng_ling_duan_qu_limited_to_five_conversions_per_battle() {
         state.test_apply_card_effect(PlayerSide::P1, &ming_ying, 0);
     }
 
-    assert_eq!(state.p1.core.physique, 5); // 第 6 次不再转换
+    assert_eq!(state.p1.core.physique, 5);
     assert_eq!(state.p1.fate.tian_yan_feng_ling_duan_qu, 0);
     assert_eq!(state.p1.core.max_hp, 35);
 }
@@ -106,15 +105,15 @@ fn feng_xu_yu_feng_stacks_after_each_sustain_instance() {
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
 
     state.test_apply_card_effect(PlayerSide::P1, &wind, 0);
-    assert_eq!(state.p2.core.hp, 30); // first instance's own +5 does not trigger
+    assert_eq!(state.p2.core.hp, 30);
     assert_eq!(state.p1.turn.agility_gain_damage, 1);
 
     state.test_apply_card_effect(PlayerSide::P1, &wind, 0);
-    assert_eq!(state.p2.core.hp, 25); // second +5 × one prior instance = 5
+    assert_eq!(state.p2.core.hp, 25);
     assert_eq!(state.p1.turn.agility_gain_damage, 2);
 
     state.gain_agility(PlayerSide::P1, 1);
-    assert_eq!(state.p2.core.hp, 23); // later +1 × two stacked instances = 2
+    assert_eq!(state.p2.core.hp, 23);
 }
 
 #[test]
@@ -125,22 +124,21 @@ fn jie_quan_shi_quan_stance_first_damage_applies_attack_reduction() {
     // p1 attackReduction=1（李㵘 4000005 拳架势开局首次击伤）。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![430];
-    battle.players.p1.character_id = Some(4_000_005); // 李㵘：拳架势开局
+    battle.players.p1.character_id = Some(4_000_005);
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    assert_eq!(state.p1.fate.jie_quan_shi, 1); // 开局发放
+    assert_eq!(state.p1.fate.jie_quan_shi, 1);
     assert_eq!(state.p1.beng.quan_stance, 1);
     let attack = basic_attack();
-    state.test_apply_card_effect(PlayerSide::P1, &attack, 0); // 攻击 3 > 0
+    state.test_apply_card_effect(PlayerSide::P1, &attack, 0);
 
-    assert_eq!(state.p1.fate.jie_quan_shi, 0); // 已消耗
-    assert_eq!(state.p2.status.attack_reduction, 1); // 拳架势 → 减攻
+    assert_eq!(state.p1.fate.jie_quan_shi, 0);
+    assert_eq!(state.p2.status.attack_reduction, 1);
     assert_eq!(state.p2.status.weakness, 0);
 }
 
 #[test]
 fn jie_quan_shi_non_quan_stance_applies_weakness() {
-    // 非拳架势 → 目标 +1 虚弱。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![430];
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -155,7 +153,6 @@ fn jie_quan_shi_non_quan_stance_applies_weakness() {
 
 #[test]
 fn jie_quan_shi_consumed_after_first_damaging_attack() {
-    // 每场战斗仅触发一次（770 仅 1 层）：第二次击伤不再施加减攻。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![430];
     battle.players.p1.character_id = Some(4_000_005);
@@ -166,13 +163,12 @@ fn jie_quan_shi_consumed_after_first_damaging_attack() {
     assert_eq!(state.p2.status.attack_reduction, 1);
     state.test_apply_card_effect(PlayerSide::P1, &attack, 0);
 
-    assert_eq!(state.p2.status.attack_reduction, 1); // 不重复发放
+    assert_eq!(state.p2.status.attack_reduction, 1);
     assert_eq!(state.p1.fate.jie_quan_shi, 0);
 }
 
 #[test]
 fn jie_quan_shi_blocked_attack_does_not_consume() {
-    // 实际伤害为 0（防御完全吸收）时不触发（num > 0 条件）。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![430];
     battle.players.p1.character_id = Some(4_000_005);
@@ -182,12 +178,10 @@ fn jie_quan_shi_blocked_attack_does_not_consume() {
     let attack = basic_attack();
     state.test_apply_card_effect(PlayerSide::P1, &attack, 0);
 
-    assert_eq!(state.p1.fate.jie_quan_shi, 1); // 未消耗
+    assert_eq!(state.p1.fate.jie_quan_shi, 1);
     assert_eq!(state.p2.status.attack_reduction, 0);
 }
 
-// ---- FateStrategy 27 开局生命% 顺序 / FateStrategy 417 + talent 199 五行数 ----
-// （2026-08-08 oracle 采集 A 诊断修复，DIAG_20260808_hf_32219000.md）
 
 #[test]
 fn fate_strategy_27_samples_hp_after_fate_140_gain() {
@@ -212,7 +206,6 @@ fn fate_strategy_27_samples_hp_after_fate_140_gain() {
 
 #[test]
 fn fate_strategy_27_alone_still_scales_from_entry_hp() {
-    // 无 140 时 FS27 采样进入战斗的 HP（base + extra）：107×12/100 = 12。
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.base_max_hp = 62;
     battle.players.p1.extra_max_hp = Some(45);
@@ -257,11 +250,9 @@ fn fate_417_talent_199_wu_xing_count_raises_smash_damage_and_water_momentum() {
         .insert("199".to_string(), vec![7_000_006, 7_000_011, 7_000_035]);
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    // talent 199 开局激活水灵印 → 水已激活；泉涌发放 spring_flow=1。
     state.test_apply_card_effect(PlayerSide::P1, &spring, 0);
     assert_eq!(state.p1.elements.spring_flow, 1);
 
-    // 混元碎击：4 + 5×4 = 24 伤；QuanYong 转化 24/5 = 4 水势。
     state.test_apply_card_effect(PlayerSide::P1, &smash, 0);
     assert_eq!(state.p2.core.hp, 30 - 24);
     assert_eq!(state.p1.elements.water_momentum, 4);
@@ -284,17 +275,12 @@ fn cu_ju_fei_xi_fire_named_card_extra_attack_consumed_once() {
     battle.players.p1.fate_strategies = vec![416];
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    assert_eq!(state.p1.fate.cu_ju_fei_xi, 5); // OnBattleStart 发放
+    assert_eq!(state.p1.fate.cu_ju_fei_xi, 5);
 
-    // 2×(attack 4) + 416 追加 5 = 13（无加攻/减攻；[火灵] 追加需激活火灵，
-    // 本测试未激活不触发）。
     state.test_apply_card_effect(PlayerSide::P1, &chi_yan, 0);
     assert_eq!(state.p2.core.hp, 30 - 13);
-    assert_eq!(state.p1.fate.cu_ju_fei_xi, 0); // 已消耗
+    assert_eq!(state.p1.fate.cu_ju_fei_xi, 0);
 
-    // 第二张「火灵」牌不再追加 416（768 已消耗）；但上一张 赤焰 已记录
-    // lastElement=火，CheckWuXing(火灵) 成立 → [火灵] 追加 4 正常触发：
-    // 2×4 + 4 = 12。
     state.test_apply_card_effect(PlayerSide::P1, &chi_yan, 0);
     assert_eq!(state.p2.core.hp, 30 - 13 - 12);
     assert_eq!(state.p1.fate.cu_ju_fei_xi, 0);
@@ -320,7 +306,7 @@ fn cu_ju_fei_xi_temp_execution_five_elements_cycle_r15_anchor() {
     battle.players.p1.active_slot_count = 8;
     battle.players.p2.base_max_hp = 103;
     let mut state = ReplayState::test_from_fixture(&battle);
-    state.p1.core.attack_bonus = 3; // 锚点：r15 t5u1 p1 加攻 3
+    state.p1.core.attack_bonus = 3;
 
     state.test_apply_card_effect(PlayerSide::P1, &cycle, 1);
 
@@ -348,8 +334,8 @@ fn cu_ju_fei_xi_temp_execution_chi_yan_r12_anchor() {
     battle.players.p1.fate_strategies = vec![416];
     battle.players.p1.active_slot_count = 8;
     let mut state = ReplayState::test_from_fixture(&battle);
-    state.p1.core.attack_bonus = 4; // 锚点：r12 t7u1 p2 加攻 4
-    state.p1.status.attack_reduction = 1; // 锚点：减攻 1
+    state.p1.core.attack_bonus = 4;
+    state.p1.status.attack_reduction = 1;
 
     state.test_apply_card_effect(PlayerSide::P1, &cycle, 1);
 
@@ -381,12 +367,11 @@ fn five_elements_cycle_dream_card_temp_execution_unclamped_7020089_anchor() {
     battle.players.p1.active_slot_count = 8;
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    // 木灵•暗香(木) → 五行流转 → 梦•火灵聚炎(火)：木生火成立。
     state.test_apply_card_effect(PlayerSide::P1, &cycle, 1);
 
-    assert_eq!(state.p1.core.anima, 3); // 整卡 anima，非钳制 7000089 的 1
+    assert_eq!(state.p1.core.anima, 3);
     let anima = 1;
-    assert_eq!(state.p2.core.hp, 30 - (2 + 3 * anima)); // 2 + anima×1 = 5
+    assert_eq!(state.p2.core.hp, 30 - (2 + 3 * anima));
     assert_eq!(state.p2.core.max_hp, 30 - (2 + 3 * anima));
 }
 
@@ -414,7 +399,7 @@ fn five_elements_cycle_dream_card_temp_execution_unclamped_7040089_anchor() {
     state.test_apply_card_effect(PlayerSide::P1, &cycle, 1);
 
     assert_eq!(state.p1.core.anima, 4);
-    assert_eq!(state.p2.core.hp, 30 - (2 + 4 * 2)); // 2 + anima×2 = 10
+    assert_eq!(state.p2.core.hp, 30 - (2 + 4 * 2));
     assert_eq!(state.p2.core.max_hp, 30 - (2 + 4 * 2));
 }
 
@@ -440,12 +425,11 @@ fn five_elements_cycle_regular_card_temp_execution_still_clamped_7020022() {
 
     state.test_apply_card_effect(PlayerSide::P1, &cycle, 1);
 
-    assert_eq!(state.p1.core.anima, 0); // temp 不付 anima 费用（赤焰 anima -1 是费用）
-    assert_eq!(state.p2.core.hp, 30 - (2 * 4 + 4)); // 基卡 4×2 + [火灵]追加 4
+    assert_eq!(state.p1.core.anima, 0);
+    assert_eq!(state.p2.core.hp, 30 - (2 * 4 + 4));
     assert_eq!(state.p2.core.max_hp, 30);
 }
 
-// ---- 气吞山河 4000060（bfa41ba8 已实现主体；本测试固化「无持续成长 + 打出 maxHp+12 + 后招」语义，trace 锚点：wave-f c5c3/13、diag-b 4085/15）----
 #[test]
 fn qi_swallow_mountains_has_no_passive_turn_growth() {
     // Card_4000060.cs OnExecuted 只有 ModifyMaxHp(otherParams[0]) +
@@ -456,12 +440,12 @@ fn qi_swallow_mountains_has_no_passive_turn_growth() {
     cards.resize_with(DECK_SIZE, basic_attack);
     let mut battle = fixture(cards, deck(basic_attack()));
     battle.players.p1.active_slot_count = 2;
-    battle.max_actor_turns = Some(1); // 只打 slot0 普通攻击，4000060 不打出
+    battle.max_actor_turns = Some(1);
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.turn.adaptation = 0;
     assert_eq!(state.p1.core.max_hp, 30);
     state.test_execute_one_card(PlayerSide::P1);
-    assert_eq!(state.p1.core.max_hp, 30); // 未打出：无成长
+    assert_eq!(state.p1.core.max_hp, 30);
 }
 
 #[test]
@@ -480,12 +464,12 @@ fn qi_swallow_mountains_play_raises_max_hp_only_and_rear_move_heals() {
     let mut state = ReplayState::test_from_fixture(&battle);
     state.p1.turn.adaptation = 0;
     state.p1.core.hp = 10;
-    state.p1.core.anima = 5; // 4000060 耗 2 灵气（anima=-2，fixture 配置）
-    state.test_execute_one_card(PlayerSide::P1); // slot0 4000060 首次打出
-    assert_eq!(state.p1.core.max_hp, 42); // 30 + 12
-    assert_eq!(state.p1.core.hp, 10); // 首次打出无后招，hp 不变
-    state.test_execute_one_card(PlayerSide::P1); // slot1 普通攻击
-    state.test_execute_one_card(PlayerSide::P1); // slot0 4000060 再次打出（hadUsed → 后招）
-    assert_eq!(state.p1.core.max_hp, 54); // 42 + 12
-    assert_eq!(state.p1.core.hp, 34); // 10 + 24（后招）
+    state.p1.core.anima = 5;
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(state.p1.core.max_hp, 42);
+    assert_eq!(state.p1.core.hp, 10);
+    state.test_execute_one_card(PlayerSide::P1);
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(state.p1.core.max_hp, 54);
+    assert_eq!(state.p1.core.hp, 34);
 }

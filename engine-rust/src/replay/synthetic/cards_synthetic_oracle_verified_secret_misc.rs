@@ -4,11 +4,11 @@ use super::{Element, ReplayPlayer, ReplayState};
 use crate::model::{CardDefinition, PlayerSide};
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// Card bodies backed by the batch-006 synthetic original-client oracle.
-    ///
-    /// Persistent hooks live beside these bodies as small helpers below so the
-    /// shared combat/resource paths can call the same rule without duplicating
-    /// its boundary conditions.
+    // / Card bodies backed by the batch-006 synthetic original-client oracle.
+    // /
+    // / Persistent hooks live beside these bodies as small helpers below so the
+    // / shared combat/resource paths can call the same rule without duplicating
+    // / its boundary conditions.
     pub(super) fn apply_synthetic_oracle_verified_secret_misc_card_effect(
         &mut self,
         actor_side: PlayerSide,
@@ -18,7 +18,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) -> Option<bool> {
         match base_id {
             4_000_048 => {
-                // 生机绽放：牌面加上限、回血均先于持续标记安装。
                 let amount = param0(card);
                 self.modify_actor_max_hp(actor_side, amount);
                 self.modify_actor_hp(actor_side, amount, false, false);
@@ -26,13 +25,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             4_000_049 => {
-                // 先发制人：本次攻击不能享受随后才安装的首次后招通行证。
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 self.actor_mut(actor_side).fate.first_strike = 1;
                 Some(attacked)
             }
             4_000_057 => {
-                // 铁树开花：原作百分骰仅在结果为 0 时令两段收益同时翻倍。
                 let multiplier = if self.consume_percent_roll(actor_side) < 1 {
                     2
                 } else {
@@ -43,7 +40,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             4_000_065 => {
-                // Card_4000065.cs:86-97 (26965567): capture the old count,
+                // Card_4000065-97 (26965567): capture the old count,
                 // then spend via ModifyBuffValue before the damage loop.
                 let star_power = self.actor(actor_side).astrology.star_power.max(0);
                 self.modify_star_power(actor_side, -star_power);
@@ -53,13 +50,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             4_000_064 => {
-                // 雷霆心法：先结算卦象，再叠加仅作用于牌体阶段雷牌攻击的百分比。
                 self.gain_hexagram(actor_side, card.hexagram.unwrap_or(0).max(0));
                 self.actor_mut(actor_side).astrology.thunder_mindset += param0(card);
                 Some(false)
             }
             7_000_045 => {
-                // 火灵·焚天焱：累计失去上限先整除，再把结果加到每一段攻击。
                 let step = other_param_or(card, 0, 1);
                 let bonus = if self.check_wu_xing(actor_side, Element::Fire) {
                     self.actor(opponent_side(actor_side))
@@ -73,7 +68,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(self.attack_by_config(actor_side, card, bonus, slot))
             }
             7_000_049 => {
-                // 火灵·窑土：火分支先减生命及上限，土分支读取更新后的累计值。
                 if self.check_wu_xing(actor_side, Element::Fire) {
                     let amount = param0(card);
                     self.modify_target_hp(actor_side, -amount);
@@ -90,7 +84,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             7_000_051 => {
-                // 木灵·燃火：木分支先回血，火分支再向上取整扣除当前生命的一半。
                 if self.check_wu_xing(actor_side, Element::Wood) {
                     self.modify_actor_hp(actor_side, param0(card), false, false);
                 }
@@ -126,7 +119,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(attack > 0 && attack_count > 0)
             }
             10_000_053 => {
-                // 气势不绝：空池先按本张牌面回填，持续值随后照常叠加。
                 let amount = param0(card);
                 if self.actor(actor_side).beng.momentum == 0 {
                     self.modify_momentum(actor_side, amount);

@@ -35,7 +35,7 @@ struct InjuryOrderCase {
 #[test]
 fn upgraded_abundant_momentum_grants_opening_momentum_and_limit() {
     let mut p1 = player(deck_with(basic_attack()));
-    p1.talents = vec![30_145]; // 气势充沛
+    p1.talents = vec![30_145];
 
     let state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(basic_attack()))));
 
@@ -94,7 +94,7 @@ fn deity_rear_move_response_gains_five_defense_hp_and_max_hp_on_first_check() {
     flying_tread.anima = Some(3);
     flying_tread.other_params = vec![0].into();
     let mut p1 = player(deck_with(flying_tread));
-    p1.talents = vec![30_071]; // 后发制人
+    p1.talents = vec![30_071];
 
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(basic_attack()))));
     state.test_execute_one_card(PlayerSide::P1);
@@ -147,7 +147,7 @@ fn devouring_ancient_vine_drains_hp_and_sets_action_again_drain() {
 fn deity_regenerative_body_gains_two_physique_and_heals_six_on_first_slot() {
     let mut p1 = player(deck_with(basic_attack()));
     p1.base_max_hp = 20;
-    p1.talents = vec![30_149]; // 再生之躯
+    p1.talents = vec![30_149];
 
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(basic_attack()))));
     state.p1.core.hp = 10;
@@ -162,12 +162,12 @@ fn deity_regenerative_body_gains_two_physique_and_heals_six_on_first_slot() {
 #[test]
 fn quiet_mindset_heals_before_wind_spirit_body_forge_raises_max_hp() {
     // Original headless pa_fd9db311, checkpoints 2–3.
-    let quiet_mindset = original_card_definition_by_id(4_010_027).unwrap(); // 静气心法
-    let anima_elixir = original_card_definition_by_id(2_020_010).unwrap(); // 聚灵丹
+    let quiet_mindset = original_card_definition_by_id(4_010_027).unwrap();
+    let anima_elixir = original_card_definition_by_id(2_020_010).unwrap();
     let cards = super::test_support::fill_deck(vec![quiet_mindset, anima_elixir], basic_attack());
     let mut p1 = player(cards);
     p1.active_slot_count = 2;
-    p1.talents = vec![267]; // 风灵锻躯
+    p1.talents = vec![267];
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(basic_attack()))));
     state.p1.core.hp = 69;
     state.p1.core.max_hp = 69;
@@ -194,7 +194,7 @@ fn cost_hp_fate_strategies_gain_physique_and_once_per_turn_anima() {
         original_card_definition_by_id(10_000_074).expect("missing current-build 梦·崩拳突");
     let mut p1 = player(deck_with(hot_blood_cost));
     p1.base_max_hp = 40;
-    p1.fate_strategies = vec![149, 347]; // 魂体不竭 / 热血化气
+    p1.fate_strategies = vec![149, 347];
 
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(basic_attack()))));
     state.test_execute_one_card(PlayerSide::P1);

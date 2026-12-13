@@ -64,8 +64,6 @@ fn turn_start_clears_stale_hp_gain_before_dynamic_action_again() {
 
 #[test]
 fn next_turn_defense_is_applied_after_tune_negative_status_reflect() {
-    // BattleCharacter.OnTurnStarted: DuanChangQu (IL_0701) and its
-    // YinFuJueZhen reflect precede XiaHuiHeJiaFang (IL_0c42).
     let fixture = minimal_fixture(
         filler_cards(basic_attack_test_card()),
         filler_cards(basic_attack_test_card()),
@@ -155,8 +153,6 @@ fn turn_end_consumes_turn_hp_gain_before_clearing_ledger() {
 
     state.test_play_actor_turn();
 
-    // The MengKuangEr turn-end conversion folds its stacks into the KuangJian
-    // buff (sword.frenzy_sword), the counter 狂剑•二式 reads.
     assert_eq!(state.p1.sword.frenzy_sword, 1);
     assert_eq!(state.p1.dream_mirage.turn_hp_gained, 0);
     assert_eq!(state.p1.turn.action_again_count, 0);
@@ -398,8 +394,6 @@ fn talent_101_grants_peach_blossom_extra_action_without_generating_chain() {
     state.test_configure_p1(|player| {
         player.identity.talents = vec![101].into();
         player.elements.last_element = Some(Element::Wood);
-        // Steam build 24217566: the peach-blossom extra action additionally
-        // requires a resolved water-spirit card (YiYongGuoShuiLingPai).
         player.elements.used_water_spirit_card = 1;
         player.core.anima = 10;
     });
@@ -472,8 +466,6 @@ fn talent_101_blocks_peach_blossom_extra_action_without_water_spirit() {
     state.test_configure_p1(|player| {
         player.identity.talents = vec![101].into();
         player.elements.last_element = Some(Element::Water);
-        // No water-spirit card resolved this battle: the build-24217566 gate
-        // blocks the extra action even though the water→wood resonance matches.
         player.core.anima = 10;
     });
     assert!(
@@ -847,7 +839,7 @@ fn entangle_blocks_action_again_before_ling_qi_ben_yong_reward() {
     state.test_configure_p1(|player| {
         player.core.hp = 17;
         player.status.entangle = 1;
-        player.identity.talents.push(208); // 灵炁奔涌
+        player.identity.talents.push(208);
         player.identity.fate_strategies.push(340);
         player.beng.gun_stance = 1;
         player.chance.ying_xiao_tu = 10;
@@ -1005,8 +997,6 @@ fn reflect_mindset_damages_attacker_when_attack_is_fully_absorbed() {
 
 #[test]
 fn internal_injury_ticks_after_turn_start_healing() {
-    // 原版 OnTurnStarted：治疗结算先于内伤 tick（IL_1a4c）。满血边界下
-    // 治疗先被 maxHp 封顶再被内伤扣血；顺序反了治疗会补回内伤扣掉的血。
     let fixture = minimal_fixture(
         filler_cards(basic_attack_test_card()),
         filler_cards(basic_attack_test_card()),
@@ -1029,16 +1019,12 @@ fn internal_injury_ticks_after_turn_start_healing() {
 
     state.test_play_actor_turn();
 
-    // 97+5 被 100 封顶，再 -4 → 96；若内伤先结算则 97-4+5=98。
     assert_eq!(state.p1.core.hp, 96);
     assert_eq!(state.p1.status.internal_injury, 4);
 }
 
 #[test]
 fn dream_great_return_pill_compares_hp_before_internal_injury_tick() {
-    // 原版 OnTurnStarted：常规恢复 IL_12ef → 梦•大还丹 IL_1448 →
-    // 内伤 IL_1a4c。恢复后我方 98 > 对方 95，因此大还丹不回血；
-    // 内伤结算后才降到 85，不能倒过来触发大还丹。
     let fixture = minimal_fixture(
         filler_cards(basic_attack_test_card()),
         filler_cards(basic_attack_test_card()),
@@ -1079,14 +1065,11 @@ fn turn_start_phase_table_keeps_documented_order() {
             .position(|candidate| *candidate == phase)
             .expect("phase must be present in the table")
     };
-    // 断肠曲负面状态反射（IL_0701）→ 吞天赤眼兽等 chance hooks（IL_0a8a）
-    // → “下回合加防”兑现（IL_0c42）→ 内伤 tick（IL_1a4c）。
     assert!(
         index(TurnStartPhase::TurnStartTuneEffects) < index(TurnStartPhase::TurnStartChanceHooks)
     );
     assert!(index(TurnStartPhase::TurnStartChanceHooks) < index(TurnStartPhase::NextTurnDefense));
     assert!(index(TurnStartPhase::NextTurnDefense) < index(TurnStartPhase::InternalInjuryTick));
-    // 回合开始治疗先于内伤 tick：治疗先封顶、内伤再扣血。
     assert!(index(TurnStartPhase::TurnStartHealing) < index(TurnStartPhase::InternalInjuryTick));
     assert!(index(TurnStartPhase::TurnStartHealing) < index(TurnStartPhase::DreamGreatReturnPill));
     assert!(
@@ -1102,9 +1085,6 @@ fn turn_start_phase_table_keeps_documented_order() {
         index(TurnStartPhase::SpiritGatheringFormation) < index(TurnStartPhase::RonghuiTurnStart)
     );
     assert!(index(TurnStartPhase::RonghuiTurnStart) < index(TurnStartPhase::TurnStartHealing));
-    // 水月剑阵快照（MarkSpiritTurtleFootwork）必须先于 buff duration tick
-    // （BuffDurationTicks，其会递减阵层数本身）再进入防御衰减（DefenseDecay，
-    // 读的是快照）。快照驱动局部默认 0 = “衰减生效”，乱序会静默改变行为。
     assert!(
         index(TurnStartPhase::MarkSpiritTurtleFootwork)
             < index(TurnStartPhase::MirageRonghuiTurnStart)
@@ -1130,9 +1110,6 @@ fn turn_end_phase_table_keeps_documented_hook_order() {
             .position(|candidate| *candidate == phase)
             .expect("phase must be present in the table")
     };
-    // 融会/荣辉 turn-end 钩子与 hook_trace.rs 的 ReplayTurnEndHookReceipt
-    // 稳定顺序一致：ronghui → mirageRonghui → formations → waterMomentum，
-    // statusDecay 产出被紧随的 fengMoPhysique 消费。
     assert!(index(TurnEndPhase::Ronghui) < index(TurnEndPhase::MirageRonghui));
     assert!(index(TurnEndPhase::MirageRonghui) < index(TurnEndPhase::Formations));
     // Rejuvenation Tune remains within Formations so it opens the cap
@@ -1171,7 +1148,6 @@ fn card_effect_phase_table_keeps_documented_order() {
             .position(|candidate| *candidate == phase)
             .expect("phase must be present in the table")
     };
-    // 出牌前钩子 → 效果体 → 行动判定 → 出牌后钩子 → 收栈。
     assert!(index(CardEffectPhase::OpenInvocation) < index(CardEffectPhase::PlayCardEntry));
     assert!(index(CardEffectPhase::PlayCardEntry) < index(CardEffectPhase::PreBodyHooks));
     assert!(index(CardEffectPhase::PreBodyHooks) < index(CardEffectPhase::Body));
@@ -1247,10 +1223,6 @@ fn after_card_phase_tables_keep_documented_hook_order() {
 }
 
 fn xiaoyao_single_card_loop_fixture() -> BattleFixture {
-    // 1-card 逍遥游 (10435, base 435): every play attacks, sets actionAgain
-    // and raises its own per-round limit, so `count < limit` never trips.
-    // P2 is an invulnerable defender (dodge/invulnerability equivalent):
-    // without the per-turn action guard this turn spins forever.
     let xiaoyao = original_card_definition_by_id(10_435).expect("missing 逍遥游 10435");
     let mut fixture = minimal_fixture(
         filler_cards(xiaoyao),
@@ -1264,8 +1236,6 @@ fn xiaoyao_single_card_loop_fixture() -> BattleFixture {
             life_damage: None,
         },
     );
-    // Effectively unkillable (dodge/invulnerability equivalent): 10435 deals
-    // a flat 10 per play, so the unguarded turn needs ~4e13 plays to end.
     fixture.players.p2.base_max_hp = 400_000_000_000_000;
     fixture
 }

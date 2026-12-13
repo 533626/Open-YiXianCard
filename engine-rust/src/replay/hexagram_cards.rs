@@ -25,7 +25,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             4_000_003 => {
-                // 震卦：攻击并加卦象；易卦自解触发时对目标施加 4 层破绽。
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 let hexagram = card.hexagram.filter(|value| *value > 0).unwrap_or(1);
                 self.gain_hexagram(actor_side, hexagram);
@@ -185,7 +184,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 let realm = super::original_config::original_card_realm_level(card.id).unwrap_or(1);
                 if realm <= 4 {
-                    // Card_4000088.cs:86-92 reads hidden buff 700 without
+                    // Card_4000088-92 reads hidden buff 700 without
                     // clearing it. Build 24180265 restores the accumulated
                     // positive Hexagram-loss ledger.
                     let lost_hexagram = self.original_lost_hexagram_ledger(actor_side);
@@ -193,7 +192,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         self.modify_hexagram(actor_side, lost_hexagram);
                     }
                 } else {
-                    // Card_4000088.cs:94-97 installs the persistent 梦御雷 hook.
+                    // Card_4000088-97 installs the persistent 梦御雷 hook.
                     self.actor_mut(actor_side).astrology.dream_thunder_hexagram += 1;
                 }
                 Some(attack > 0)
@@ -213,8 +212,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // LiuYaoShaZhen, otherParams[0])。与卡 4000014 六爻绝阵同一 buff
                 // （formations.six_yao_formation，mechanic_cards_extra.rs
                 // 4_000_014 同款）；持续效果「每加 1 卦象 → 对方伤害」由共享
-                // gain_hexagram hook 承担（combat_core_status.rs gain_hexagram，
-                // 对应 BattleCharacter.cs:8761-8766）。4010100/4020100 数值由
+                // gain_hexagram hook 承担（combat_core_status.rs gain_hexagram。
+                // 对应 BattleCharacter-8766）。4010100/4020100 数值由
                 // 配置档位提供；再次行动由配置 actionAgain 统一判定。
                 self.actor_mut(actor_side).formations.six_yao_formation +=
                     other_param(card, 0).max(0);
@@ -336,11 +335,28 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return false;
         }
         self.actor_mut(actor_side).formations.spirit_formation_echo -= 1;
-        // Original only replays the base-card effect and consumes the echo.
-        // It does not add cannot_act here.
         self.actor_mut(actor_side)
             .formations
             .spirit_formation_echo_triggered = true;
+        true
+    }
+
+    pub(super) fn apply_xian_mo_30014_echo_setup(
+        &mut self,
+        actor_side: PlayerSide,
+        card: &CardDefinition,
+    ) -> bool {
+        let kind = card.card_type.as_ref().map_or(0, |kind| kind.value);
+        if self.actor(actor_side).formations.xian_mo_30014_echo <= 0
+            || kind != super::CARD_TYPE_SUSTAIN
+        {
+            return false;
+        }
+        self.actor_mut(actor_side).formations.xian_mo_30014_echo -= 1;
+        // CardActionBase.cs:1343–1348, before ExecuteEffect repeats the sustain.
+        let amount = 10; // XianMoStrategyConfig[30014].otherParams[0]
+        self.modify_actor_max_hp(actor_side, amount);
+        self.modify_actor_hp(actor_side, amount, false, false);
         true
     }
 

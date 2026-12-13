@@ -97,11 +97,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             7_000_101 => {
-                // Card_7000101.cs:100-114 混元化灵:
-                //   ModifyAnima(cardConfig.anima + GetWuXingCountInDeck())
-                //   ActiveWuXingInName(prev.name); ActiveWuXingInName(next.name)
+                // Card_7000101-114 混元化灵:
+                // ModifyAnima(cardConfig.anima + GetWuXingCountInDeck)
+                // ActiveWuXingInName(prev.name); ActiveWuXingInName(next.name)
                 // ActiveWuXingInName 按名字激活其中出现的全部五行
-                // （BattleCharacter.cs:9216-9237），非单元素映射。
+                // 非单元素映射。
                 let deck_bonus = self.element_count_in_deck(actor_side);
                 let anima_gain = card.anima.filter(|value| *value > 0).unwrap_or(0) + deck_bonus;
                 if anima_gain > 0 {

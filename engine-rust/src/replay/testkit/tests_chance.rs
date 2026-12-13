@@ -489,8 +489,6 @@ fn canonical_five_element_handlers_match_frozen_ts_contracts() {
             Element::Water
         ]
     );
-    // ExecuteTemporaryCard temporarily replaces the physical slot and restores
-    // the original card after each nested invocation.
     assert_eq!(state.p1.deck.slots[0].card.id, bloom.id);
     assert!(state.test_resolve_action_again(PlayerSide::P1, &bloom, 0));
 }
@@ -648,7 +646,6 @@ fn clear_heart_formation_uses_current_anima_for_yuling_condensation_defense() {
 
     state.test_apply_card_effect(PlayerSide::P1, &formation, 0);
 
-    // CardConfig 126.def=2; TalentConfig 20095.otherParams[0]=3; anima=2.
     assert_eq!(state.p1.core.defense, 8);
     assert_eq!(state.p1.core.anima, 2);
 }
@@ -714,6 +711,7 @@ fn one_slot_player(cards: Vec<CardDefinition>) -> FixturePlayer {
         fate_strategy_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
         active_slot_count: 1,
         initial_defense: 0,
         initial_anima: 0,
@@ -754,7 +752,6 @@ fn talent_153_pays_missing_anima_with_hp_only() {
 
     state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.p1.core.hp, 27);
-    // build 25796222 起不再扣体魄，最大生命也不随体魄减少。
     assert_eq!(state.p1.core.max_hp, 33);
     assert_eq!(state.p1.core.physique, 3);
     assert_eq!(state.p1.music.immortal_binding_tune, 1);

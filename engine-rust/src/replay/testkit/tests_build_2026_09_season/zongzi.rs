@@ -97,7 +97,6 @@ fn xian_guo_bao_zong_converts_negative_gain_to_recovery() {
     assert_eq!(state.p1.status.internal_injury, 0);
     assert_eq!(state.p1.status.recovery, 2);
     assert_eq!(state.p1.fate.xian_guo_bao_zong, 0);
-    // 转换 return 在辟邪之前：辟邪层数不动。
     assert_eq!(state.p1.fate.exorcism, 2);
 }
 

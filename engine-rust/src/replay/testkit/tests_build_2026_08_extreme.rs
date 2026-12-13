@@ -62,7 +62,6 @@ fn extreme_six_yao_death_formation_grants_liu_yao_buff_and_hexagram_gain_damages
     assert_eq!(state.p1.formations.six_yao_formation, 1);
     assert_eq!(state.p2.core.hp, 30);
 
-    // 加 2 卦象 → 对方 2×1 伤害（0 防目标）。
     state.gain_hexagram(PlayerSide::P1, 2);
     assert_eq!(state.p2.core.hp, 28);
     assert_eq!(state.p1.astrology.hexagram, 2);
@@ -94,17 +93,14 @@ fn extreme_mantis_catches_cicada_attacks_twice_then_rear_move_attacks_again() {
     // otherParams[0]) → CheckHouZhao 成功时再 Attack(attack, attackCount)。
     let mantis = original_card_definition_by_id(4000101).expect("missing 极•螳螂捕蝉");
     let mut battle = fixture(deck(mantis.clone()), deck(basic_attack()));
-    battle.players.p1.initial_anima = 1; // 满足费用
+    battle.players.p1.initial_anima = 1;
     let mut state = ReplayState::test_from_fixture(&battle);
 
     state.test_apply_card_effect(PlayerSide::P1, &mantis, 0);
 
-    // 主攻击 3×2 段 = 6；无后招（非首次出牌）。
     assert_eq!(state.p2.core.hp, 30 - 6);
     assert_eq!(state.p1.core.attack_bonus, 2);
 
-    // 后招成功 → 追加同数值同段数攻击；后招命中时新获得的 2 层加攻已生效
-    // （Attack() 共享结算读取 JiaGong）：主攻击 3×2=6，后招 (3+2)×2=10。
     let mut battle = fixture(deck(mantis.clone()), deck(basic_attack()));
     battle.players.p1.initial_anima = 1;
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -112,7 +108,7 @@ fn extreme_mantis_catches_cicada_attacks_twice_then_rear_move_attacks_again() {
 
     state.test_apply_card_effect(PlayerSide::P1, &mantis, 0);
 
-    assert_eq!(state.p2.core.hp, 30 - 16); // 6 + 后招 10
+    assert_eq!(state.p2.core.hp, 30 - 16);
     assert_eq!(state.p1.core.attack_bonus, 2);
 }
 
@@ -145,21 +141,20 @@ fn extreme_forge_bone_grants_duan_gu_charges_and_agility() {
     // bonus）。
     let forge = original_card_definition_by_id(10000100).expect("missing 极•锻骨");
     let mut battle = fixture(deck(forge.clone()), deck(basic_attack()));
-    battle.players.p1.initial_anima = 1; // 满足费用
+    battle.players.p1.initial_anima = 1;
     let mut state = ReplayState::test_from_fixture(&battle);
     let physique_before = state.p1.core.physique;
 
     state.test_apply_card_effect(PlayerSide::P1, &forge, 0);
 
-    assert_eq!(state.p1.core.physique, physique_before + 1); // 体魄+1
-    assert_eq!(state.p1.formations.forge_bone_attacks, 1); // 下 1 次攻击
-    assert_eq!(state.p1.formations.forge_bone_attack_bonus, 3); // 多 3 攻
-    assert_eq!(state.p1.turn.agility, 10); // 身法+10
+    assert_eq!(state.p1.core.physique, physique_before + 1);
+    assert_eq!(state.p1.formations.forge_bone_attacks, 1);
+    assert_eq!(state.p1.formations.forge_bone_attack_bonus, 3);
+    assert_eq!(state.p1.turn.agility, 10);
 
-    // 下一次攻击多 3 攻并加 1 体魄，层数消耗。
     let hp_before = state.p2.core.hp;
     state.apply_attack(PlayerSide::P1, 3, 0);
-    assert_eq!(hp_before - state.p2.core.hp, 6); // 3 + 锻骨 3
+    assert_eq!(hp_before - state.p2.core.hp, 6);
     assert_eq!(state.p1.formations.forge_bone_attacks, 0);
     assert_eq!(state.p1.core.physique, physique_before + 2);
 }
@@ -186,15 +181,15 @@ fn extreme_night_ghost_howl_attacks_ignoring_defense_and_weakens_both_sides() {
     // 只查不扣），覆盖本牌攻击。
     let howl = original_card_definition_by_id(10000101).expect("missing 极•夜鬼啸");
     let mut battle = fixture(deck(howl.clone()), deck(basic_attack()));
-    battle.players.p1.initial_anima = 2; // 满足 1 灵气费用
-    battle.players.p2.initial_defense = 20; // 防御足够吸收普通 18 攻
+    battle.players.p1.initial_anima = 2;
+    battle.players.p2.initial_defense = 20;
     let mut state = ReplayState::test_from_fixture(&battle);
 
     state.test_apply_card_effect(PlayerSide::P1, &howl, 0);
 
-    assert_eq!(state.p2.core.hp, 30 - 18); // 无视防御全量命中
-    assert_eq!(state.p2.core.defense, 20); // 防御未被消耗
-    assert_eq!(state.p1.status.weakness, 1); // 双方虚弱+1
+    assert_eq!(state.p2.core.hp, 30 - 18);
+    assert_eq!(state.p2.core.defense, 20);
+    assert_eq!(state.p1.status.weakness, 1);
     assert_eq!(state.p2.status.weakness, 1);
 }
 
@@ -279,23 +274,16 @@ fn yin_fu_jue_zhen_weakens_target_then_reflects_negative_status_gains() {
     state.test_apply_card_effect(PlayerSide::P1, &formation, 0);
     assert_eq!(state.p2.status.weakness, 2);
     assert_eq!(state.p2.status.yin_fu_jue_zhen, 2);
-    // 429 自身施加的虚弱不触发反伤（buff 尚未存在）
     assert_eq!(state.p1.core.hp, 30);
 
-    // 对方获得内伤+3 → 获得负面状态且持有阴符的一方受 3×2=6 反伤。
-    // 原版调用 defaultOpponentTarget.ApplyDamage(this, ...) 的 dst 是 this；
-    // 反伤归属不是普通 source→opponent 伤害。
     state.add_actor_negative_status(PlayerSide::P2, 100, 3);
     assert_eq!(state.p1.core.hp, 30);
     assert_eq!(state.p2.core.hp, 30 - 6);
 
-    // 冥（367）豁免：获得冥不触发反伤
     state.add_actor_negative_status(PlayerSide::P2, 367, 2);
     assert_eq!(state.p1.core.hp, 30);
-    // 冥本身按原版规则每层扣 3 HP；这里不应再叠加阴符反伤。
     assert_eq!(state.p2.core.hp, 30 - 6 - 2 * 3);
 
-    // 外伤+1 → 再反伤 2
     state.add_actor_negative_status(PlayerSide::P2, 105, 1);
     assert_eq!(state.p1.core.hp, 30);
     assert_eq!(state.p2.core.hp, 30 - 6 - 2 * 3 - 2);
@@ -318,7 +306,6 @@ fn yin_fu_jue_zhen_fate_405_grants_opponent_anima_on_weakness() {
 
 #[test]
 fn extreme_five_elements_spirit_strike_config_matches_build_26776454() {
-    // 26724401→26776454：otherParams[0] 各档 +1（2/3/4 → 3/4/5）。攻击与灵气不变。
     let base = original_card_definition_by_id(7000107).expect("missing 极•五行灵击");
     assert_eq!(base.attack, Some(15));
     assert_eq!(base.anima, Some(-5));
@@ -386,7 +373,7 @@ fn qiang_gong_attack_switch_to_gun_grants_jia_gong() {
     // 再按最终 QuanJiaShi>0 与否发 +1 气势 / +1 加攻。
     let zhuan_shi = original_card_definition_by_id(10_222).expect("missing 转势");
     let mut battle = fixture(deck(zhuan_shi.clone()), deck(basic_attack()));
-    battle.players.p1.character_id = Some(4_000_005); // 李㵘：拳架势开局
+    battle.players.p1.character_id = Some(4_000_005);
     battle.players.p1.fate_strategies = vec![429];
     battle.players.p1.initial_momentum_limit = Some(6);
     let mut state = ReplayState::test_from_fixture(&battle);
@@ -397,14 +384,13 @@ fn qiang_gong_attack_switch_to_gun_grants_jia_gong() {
 
     assert_eq!(state.p1.beng.quan_stance, 0);
     assert_eq!(state.p1.beng.gun_stance, 1);
-    assert_eq!(state.p1.core.attack_bonus, 1); // 切到棍 → 强攻架势 +1 加攻
-    assert_eq!(state.p1.turn.agility, 14); // 转势 身法+8，拳架势 +6
-    assert_eq!(state.p1.beng.momentum, 0); // 未发气势
+    assert_eq!(state.p1.core.attack_bonus, 1);
+    assert_eq!(state.p1.turn.agility, 14);
+    assert_eq!(state.p1.beng.momentum, 0);
 }
 
 #[test]
 fn qiang_gong_attack_switch_to_quan_grants_momentum() {
-    // 强攻架势：切回拳 → +1 气势（不重复发加攻）。
     let zhuan_shi = original_card_definition_by_id(10_222).expect("missing 转势");
     let mut battle = fixture(deck(zhuan_shi.clone()), deck(basic_attack()));
     battle.players.p1.character_id = Some(4_000_005);
@@ -412,19 +398,17 @@ fn qiang_gong_attack_switch_to_quan_grants_momentum() {
     battle.players.p1.initial_momentum_limit = Some(6);
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0); // 拳→棍
+    state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0);
     assert_eq!(state.p1.core.attack_bonus, 1);
-    state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0); // 棍→拳
+    state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0);
     assert_eq!(state.p1.beng.quan_stance, 1);
     assert_eq!(state.p1.beng.gun_stance, 0);
-    assert_eq!(state.p1.beng.momentum, 1); // 切到拳 → 强攻架势 +1 气势
-    assert_eq!(state.p1.core.attack_bonus, 1); // 加攻不重复发放
+    assert_eq!(state.p1.beng.momentum, 1);
+    assert_eq!(state.p1.core.attack_bonus, 1);
 }
 
 #[test]
 fn qiang_gong_attack_switch_bonus_still_consumes_momentum_limit() {
-    // 拳奖励走 modify_momentum 常规通道：气势上限为 0 时 +1 气势会溢出为防御
-    // （BattleCharacter.ModifyBuffValue 只在下限 clamp，上限走后续 hook）。
     let zhuan_shi = original_card_definition_by_id(10_222).expect("missing 转势");
     let mut battle = fixture(deck(zhuan_shi.clone()), deck(basic_attack()));
     battle.players.p1.character_id = Some(4_000_005);
@@ -433,7 +417,7 @@ fn qiang_gong_attack_switch_bonus_still_consumes_momentum_limit() {
     let mut state = ReplayState::test_from_fixture(&battle);
 
     state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0);
-    state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0); // 棍→拳：+1 气势，上限 0 → 溢出
+    state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0);
 
     assert_eq!(state.p1.beng.momentum, 0);
     assert!(state.p1.core.defense > 0);
@@ -459,13 +443,12 @@ fn xun_shen_zhang_palm_card_grants_agility() {
 
     state.test_apply_card_effect(PlayerSide::P1, &palm, 0);
 
-    assert_eq!(state.p1.turn.agility, 2); // 迅身掌 +2 身法
-    assert_eq!(state.p1.core.attack_bonus, 0); // 无负面状态可转，不加攻
+    assert_eq!(state.p1.turn.agility, 2);
+    assert_eq!(state.p1.core.attack_bonus, 0);
 }
 
 #[test]
 fn xun_shen_zhang_non_palm_card_grants_nothing() {
-    // 非「掌」牌不触发迅身掌。
     let zhuan_shi = original_card_definition_by_id(10_222).expect("missing 转势");
     let mut battle = fixture(deck(zhuan_shi.clone()), deck(basic_attack()));
     battle.players.p1.fate_strategies = vec![427];
@@ -474,7 +457,7 @@ fn xun_shen_zhang_non_palm_card_grants_nothing() {
 
     state.test_apply_card_effect(PlayerSide::P1, &zhuan_shi, 0);
 
-    assert_eq!(state.p1.turn.agility, 8); // 棍架势：只有转势自身的身法+8，迅身掌不加
+    assert_eq!(state.p1.turn.agility, 8);
 }
 
 // ---- FateStrategy 424 月魂爪（HF 415 簇）----
@@ -496,12 +479,9 @@ fn month_claw_grid7_attack_grants_bonus_per_three_debuffs() {
     battle.players.p1.initial_momentum_limit = Some(6);
     let mut state = ReplayState::test_from_fixture(&battle);
 
-    // 内伤 7 层（debuff 计数 7 → 7/3 = 2）。
     state.add_actor_negative_status(PlayerSide::P1, 100, 7);
     state.test_apply_card_effect(PlayerSide::P1, &palm, 7);
 
-    // 迎风掌 10010028：5 攻 + min(floor(体魄/6), 5)=0 → 5/段 × 2 段 = 10；
-    // 月魂爪 +2/段 × 2 = 4 → 共 14。
     assert_eq!(state.p2.core.hp, 30 - 14);
 }
 
@@ -514,7 +494,7 @@ fn month_claw_non_grid7_attack_grants_nothing() {
     let mut state = ReplayState::test_from_fixture(&battle);
 
     state.add_actor_negative_status(PlayerSide::P1, 100, 7);
-    state.test_apply_card_effect(PlayerSide::P1, &palm, 6); // 非第 8 格
+    state.test_apply_card_effect(PlayerSide::P1, &palm, 6);
 
     assert_eq!(state.p2.core.hp, 30 - 10);
 }

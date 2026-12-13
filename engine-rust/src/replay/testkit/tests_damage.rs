@@ -101,14 +101,12 @@ fn leaf_blade_flower_grants_persistent_defense_piercing_after_its_own_attack() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    // ApplyDamage's low-attack branch doubles 4 to 8 when 4 * 2 < 10.
     state.p2.core.hp = 50;
     state.p2.core.defense = 10;
     state.apply_attack(PlayerSide::P1, 4, 0);
     assert_eq!(state.p2.core.hp, 50);
     assert_eq!(state.p2.core.defense, 2);
 
-    // At the threshold, 4 gains ceil(6 / 2) before the ordinary defense loss.
     state.p2.core.hp = 50;
     state.p2.core.defense = 6;
     state.apply_attack(PlayerSide::P1, 4, 0);
@@ -193,8 +191,6 @@ fn non_attack_dream_reflection_uses_damage_after_flat_but_before_percent_reducti
         1,
     );
 
-    // 17 - 5 = 12. The target takes floor(12 * 25%) after the two
-    // reductions; the source loses ceil(12 * 25%) to dream reflection.
     state.apply_damage(PlayerSide::P1, 17, false, false, false);
     assert_eq!(state.p2.core.hp, 47);
     assert_eq!(state.p1.core.hp, 47);
@@ -218,9 +214,6 @@ fn guard_makes_same_hit_defense_absorption_worth_zero_hp() {
 
     state.apply_damage(PlayerSide::P1, 20, false, false, false);
 
-    // Original ordering is unchanged: defense is spent first, then guard cancels
-    // the remaining 14. The counterfactual telemetry must not claim the spent 6
-    // defense saved HP because guard would also have cancelled a full 20-point hit.
     assert_eq!(state.p2.core.hp, 50);
     assert_eq!(state.p2.core.defense, 0);
     assert_eq!(state.p2.core.guard, 0);
@@ -655,7 +648,7 @@ fn hidden_basic_attack_inherits_card_0_xiaoyao_tune_and_guqin() {
     let mut tuned = common_card_state(286, 0, 1);
     tuned.p1.music.xiaoyao_tune = 9;
     assert!(!tuned.test_execute_one_card(PlayerSide::P1));
-    assert_eq!(tuned.p2.core.hp, 69); // 80 - (3 + 9 - 1)
+    assert_eq!(tuned.p2.core.hp, 69);
 
     let mut plain = common_card_state(0, 0, 1);
     plain.p1.music.xiaoyao_tune = 9;
@@ -670,8 +663,6 @@ fn hidden_basic_attack_inherits_card_0_xiaoyao_tune_and_guqin() {
 
 #[test]
 fn lian_beng_keeps_crash_fist_star_seize_for_the_next_beng_quan() {
-    // IsLianBeng 时 OnAfterExecuted 不扣 BengQuanDuoXing。连崩自己仍按
-    // 实际伤害的 60% 回血，下一张崩拳再回血并消耗标记。
     let chain = original_card(10_000_035);
     let thrust = original_card(10_000_015);
     let mut cards = deck();
@@ -960,7 +951,6 @@ fn wan_mo_shi_xin_qu_self_damage_precedes_frenzy_sword_zero_lifesteal_per_segmen
         player.core.max_hp = 123;
         player.music.chaotic_mind_tune = 4;
         player.sword.frenzy_sword_zero = 50;
-        // 云剑•无妄须狂龙吞云在身才归为狂剑（IsKuangJian：HasBuff(357) && 卡名含「云剑」）。
         player.sword.frenzy_dragon_swallows_cloud = 1;
     });
 
@@ -975,9 +965,6 @@ fn wan_mo_shi_xin_qu_self_damage_precedes_frenzy_sword_zero_lifesteal_per_segmen
 
 #[test]
 fn wan_mo_shi_xin_qu_full_hp_segment_lifesteal_is_not_truncated_by_max_hp() {
-    // 满血截断场景：狂剑•一式（1010022，1 段，attack=8，名含「狂剑」天然归狂剑类）
-    // 满血 123 攻击，万魔噬心曲 4、狂剑灵石 50%（8×50%=4）：
-    //   原版顺序：123 −4 +4 = 123（吸血全额入账，不被 maxHp 截断）
     let mut state = ReplayState::test_from_fixture(&fixture_with(
         player_with(deck_with(original_card(1_010_022))),
         player(),
@@ -999,10 +986,6 @@ fn wan_mo_shi_xin_qu_full_hp_segment_lifesteal_is_not_truncated_by_max_hp() {
 
 #[test]
 fn frenzy_sword_zero_does_not_lifesteal_from_after_card_formation_attack() {
-    // BattleCharacter.ApplyDamage (build 24610558:10882, 24466094:10820)
-    // gates KuangJianLingShi with !HasBuff(AfterCardAciton). The printed
-    // frenzy-sword hit can lifesteal, but a Zhou Tian formation follow-up in
-    // OnAfterExecuted cannot inherit that identity for lifesteal.
     let mut state = ReplayState::test_from_fixture(&fixture_with(
         player_with(deck_with(original_card(2))),
         player(),
@@ -1046,7 +1029,5 @@ fn cloud_way_talent_grades_apply_separate_defense_gains_for_nishi_and_he_ba_huan
 
     assert!(!state.test_execute_one_card(PlayerSide::P1));
 
-    // 伤害：云之道 2/2/3 三档各反弹 1 + 游龙 2×2 攻 + 连云 +3 反弹 1 = 8；
-    // 合八荒 3 层退款前三次防御损失 1+1+1 = 3 → 16 - 8 + 3 = 11。
     assert_eq!(state.p2.core.defense, 11);
 }

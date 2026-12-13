@@ -63,8 +63,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             7_000_085 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 self.apply_configured_anima(actor_side, card);
-                // 原版 Card_7000085.cs:63-71 读持有者持久 ActualDamage(302)
-                //（残留 + 本卡）→ 水势 +302/otherParams[0]。
+                // 原版 Card_7000085-71 读持有者持久 ActualDamage(302)
+                // （残留 + 本卡）→ 水势 +302/otherParams[0]。
                 let actual_damage = self.actor(actor_side).turn.actual_damage_carry.max(0);
                 if actual_damage > 0 {
                     let parameter = other_param(card, 0);
@@ -83,8 +83,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let bonus = self.actor(actor_side).core.anima.max(0)
                     + self.actor(actor_side).elements.water_momentum.max(0);
                 let attacked = self.attack_by_config(actor_side, card, bonus, slot);
-                // 原版 Card_7000103.cs:84-92 读持有者持久 ActualDamage(302)
-                //（残留 + 本卡）→ 生命及上限 +302/otherParams[0]。
+                // 原版 Card_7000103-92 读持有者持久 ActualDamage(302)
+                // （残留 + 本卡）→ 生命及上限 +302/otherParams[0]。
                 let actual_damage = self.actor(actor_side).turn.actual_damage_carry.max(0);
                 let divisor = other_param(card, 0);
                 if realm >= 4 && actual_damage > 0 && divisor > 0 {

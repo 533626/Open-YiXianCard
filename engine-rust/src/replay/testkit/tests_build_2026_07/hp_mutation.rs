@@ -130,9 +130,7 @@ fn revive_preserves_last_stand_intent_until_the_next_lethal_checkpoint() {
 }
 
 #[test]
-fn lethal_attack_converts_last_stand_intent_at_the_hit() {
-    // BattleCharacter.ApplyDamage:11309 `hp > 0 || CanRevive() || CheckSiZhan()`：
-    // 致命攻击当下即转换，不等 DeathCheck（synthetic batch-029 treatment 见证）。
+fn lethal_attack_defers_last_stand_intent_to_death_check() {
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
     state.p2.core.hp = 5;
@@ -141,12 +139,15 @@ fn lethal_attack_converts_last_stand_intent_at_the_hit() {
     state.apply_attack_damage(PlayerSide::P1, 8, 0, 100, false, false, false);
 
     assert_eq!(state.p2.core.hp, -3);
+    assert_eq!(state.p2.fate.last_stand_intent, 1);
+    assert_eq!(state.p2.fate.last_stand_unyielding, 0);
+    assert_eq!(state.death_winner(), None);
     assert_eq!(state.p2.fate.last_stand_intent, 0);
     assert_eq!(state.p2.fate.last_stand_unyielding, 1);
 }
 
 #[test]
-fn lethal_damage_converts_last_stand_intent_at_the_hit() {
+fn lethal_damage_defers_last_stand_intent_to_death_check() {
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
     state.p2.core.hp = 5;
@@ -155,14 +156,15 @@ fn lethal_damage_converts_last_stand_intent_at_the_hit() {
     state.apply_damage(PlayerSide::P1, 8, false, false, false);
 
     assert_eq!(state.p2.core.hp, -3);
+    assert_eq!(state.p2.fate.last_stand_intent, 1);
+    assert_eq!(state.p2.fate.last_stand_unyielding, 0);
+    assert_eq!(state.death_winner(), None);
     assert_eq!(state.p2.fate.last_stand_intent, 0);
     assert_eq!(state.p2.fate.last_stand_unyielding, 1);
 }
 
 #[test]
 fn lethal_reflect_damage_defers_last_stand_to_death_check() {
-    // BattleCharacter.OnHit:11627：ReflectDamage 不求值 CheckSiZhan，留给
-    // BattleExecuter.DeathCheck:2455-2470 转换（HF 10-12 簇 B，灵元外放溢出反伤）。
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
     state.p1.core.hp = 30;
@@ -279,7 +281,6 @@ fn wild_ferry_seal_hp_gain_consumes_only_on_own_turn() {
     // oracle: pa_6f7c9169 [7] own-turn heal converts the seal.
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
-    // Default test fixture acts first as P1, so P2 gains are opponent-turn gains.
     assert_eq!(state.current_actor, PlayerSide::P1);
     state.p2.core.hp = 10;
     state.p2.core.max_hp = 30;

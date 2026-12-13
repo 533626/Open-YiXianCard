@@ -91,17 +91,8 @@ pub struct EventRow {
     pub p2: EventSnapshot,
 }
 
-/// `--events-extended` 快照：29 字段 parity 协议原样保留，另附
-/// detail_entries 里的四个 BuffType 值（298 QiShiShangXian、
-/// 10024 TiPoShangXian、351 LoseHpCount、409 LoseHpTimesCount）、
-/// parity 快照上的锻玄架势（443/444）与
-/// 全量暴露缺口字段（档 1a/1b，见 build_display_gap_report.py 锚定表；
-/// 625 JianQi 剑气、264 HuangQueZaiHou 黄雀在后等原版 RefreshBuff 会显示、
-/// 左侧状态条此前缺失的 BuffType）。
-/// parity 协议本身（EventSnapshot 29 字段）不动，扩展只发生在 CLI 序列化层。
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct ExtendedEventSnapshot {
-    /// Detailed battle counters keyed by original BuffType ID. Older streams may omit this field.
     #[serde(default, rename = "machineBuffs")]
     pub machine_buffs: std::collections::BTreeMap<i64, i64>,
     #[serde(flatten)]
@@ -110,15 +101,6 @@ pub struct ExtendedEventSnapshot {
     pub display_gap: DisplayGapSnapshot,
 }
 
-/// 显示缺口字段：61 个直接来自 `ReplayPlayerSnapshot`（锻玄架势 + 剑气 +
-/// 全量暴露缺口），9 个来自 detail_entries（momentum_limit / physique_limit /
-/// lose_hp_count / lose_hp_times_count / actual_damage_carry / wounded_count_carry /
-/// ji_lu_zong_ji_shang_zhi / last_stand_intent / last_stand_unyielding，
-/// 原版 BuffType 298/10024/351/409/302/303/644/17/18）。
-/// 字段名与 `RUST_EXTENDED_SNAPSHOT_FIELDS`
-/// （battle-evaluator/scripts/lib/original-oracle-rust-buff-map.ts）一一对应。
-/// `define_gap_snapshot!` 一次声明结构体与 `from_parity` 拷贝，
-/// 用 `#[serde(flatten)]` 平铺进 `ExtendedEventSnapshot`，避免逐字段手抄。
 macro_rules! define_gap_snapshot {
     ([$($field:ident),* $(,)?]) => {
         #[derive(Debug, Default, Serialize, schemars::JsonSchema)]
@@ -132,15 +114,11 @@ macro_rules! define_gap_snapshot {
             pub ji_lu_zong_ji_shang_zhi: i64,
             pub last_stand_intent: i64,
             pub last_stand_unyielding: i64,
-            /// 原版 battleTempData.actionAgainPerRound（Rust 梦境再动上限）。
             pub action_again_per_round: i64,
-            /// 已解锁格数（原版 unlockGrids）。
             pub active_slot_count: i64,
             $(pub $field: i64),*
         }
         impl DisplayGapSnapshot {
-            /// 从 `ReplayPlayerSnapshot` 取显示缺口字段；
-            /// `momentum_limit` / `physique_limit` 等 9 个来自 detail_entries，由调用方填充。
             pub fn from_parity(parity: &ReplayPlayerSnapshot) -> Self {
                 let mut out = Self::default();
                 $(out.$field = parity.$field;)*
@@ -227,10 +205,10 @@ pub struct ExtendedEventRow {
     pub card_name: Option<String>,
     pub p1: ExtendedEventSnapshot,
     pub p2: ExtendedEventSnapshot,
-    /// 剩余出牌队列（原版 oracle trace 的 cardQueue）。
+    // / 剩余出牌队列（原版 oracle trace 的 cardQueue）。
     pub p1_card_queue: Vec<ReplayQueuedCard>,
     pub p2_card_queue: Vec<ReplayQueuedCard>,
-    /// 已解锁格位（原版 oracle trace 的 activeDeck）。
+    // / 已解锁格位（原版 oracle trace 的 activeDeck）。
     pub p1_physical_deck: Vec<ReplayQueuedCard>,
     pub p2_physical_deck: Vec<ReplayQueuedCard>,
 }
@@ -259,8 +237,6 @@ pub struct ExtendedEventStream {
     pub turn_end_hooks: Vec<ReplayTurnEndHookReceipt>,
 }
 
-/// CLI 序列化层快照：字段名与 `ReplayPlayerSnapshot` 一一对应，
-/// 由 `define_snapshot!` 一次声明结构体与拷贝函数，避免手抄漂移。
 macro_rules! define_snapshot {
     ($name:ident, $from_fn:ident, [$($field:ident),* $(,)?]) => {
         #[derive(Debug, Serialize, schemars::JsonSchema)]

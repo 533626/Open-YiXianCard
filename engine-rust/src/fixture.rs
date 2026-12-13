@@ -9,9 +9,6 @@ fn default_active_slot_count() -> usize {
     DECK_SIZE
 }
 
-/// Exact BattleBuffType names currently represented by ReplayHpMutationState.
-/// Fixture validation and runtime adaptation share this list so unsupported
-/// original state cannot be silently discarded.
 pub const ORIGINAL_HP_MUTATION_RUNTIME_BUFF_NAMES: [&str; 5] = [
     "XiaHuiHeKaiShiQianBuZaiSunShiShengMing",
     "ShiYu",
@@ -42,8 +39,6 @@ pub struct BattleFixture {
     pub players: FixturePlayers,
 }
 
-/// Borrowed preparation view. Replay mutates its own runtime state, never this
-/// input; deck/hand/seed overlays have the same semantics as an owned variant.
 pub(crate) struct BattleFixtureView<'a> {
     base: &'a BattleFixture,
     pub players: FixturePlayerViews<'a>,
@@ -62,12 +57,6 @@ pub(crate) struct FixturePlayerView<'a> {
     base: &'a FixturePlayer,
     pub cards: &'a [CardDefinition],
     pub hand_cards: &'a [i64],
-    /// Deck-size overlay. Field lookup takes precedence over the
-    /// [`Deref`](std::ops::Deref) base, so every `view.active_slot_count`
-    /// read on a [`FixturePlayerView`] observes this value, never
-    /// `base.active_slot_count`. Initialized from the base player; deck
-    /// overlays that change the card count must update it explicitly via
-    /// [`BattleFixtureView::with_deck_and_slots`].
     pub active_slot_count: usize,
 }
 
@@ -120,10 +109,6 @@ impl<'a> BattleFixtureView<'a> {
             capture_decision_events: true,
         }
     }
-    /// Overlay `cards` (and optionally `hand`) for `side`, keeping the
-    /// base player's `active_slot_count`. Callers whose overlay changes the
-    /// deck length must use [`Self::with_deck_and_slots`] instead so the
-    /// queue (`0..active_slot_count`) matches the overlaid deck.
     pub fn with_deck(
         &mut self,
         side: PlayerSide,
@@ -148,10 +133,6 @@ impl<'a> BattleFixtureView<'a> {
                 .retain(|entry| entry.side != side);
         }
     }
-    /// Overlay `cards` for `side` together with its `active_slot_count`
-    /// (hand unchanged). Deck-length-changing overlays (e.g. the beam-deploy
-    /// candidate battles) must use this so the queue, the opening-card scan
-    /// and deck construction all observe the overlaid count.
     pub fn with_deck_and_slots(
         &mut self,
         side: PlayerSide,
@@ -203,17 +184,9 @@ pub struct FixtureSource {
     pub synthetic_decision_seed: Option<u32>,
     pub synthetic_decision_sides: Vec<PlayerSide>,
     pub synthetic_decision_fallback_seed: Option<u32>,
-    /// Solver scenarios for count-dependent effects when a participant's card identities are unknown.
-    /// Order is p1, p2. A missing count preserves the supplied hand.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub synthetic_hand_counts: Option<[Option<u16>; 2]>,
-    /// Analysis-only robust mode for synthetic (tape-less) decisions: integer
-    /// random ranges resolve to floor((min+max)/2); percent rolls without a
-    /// hexagram resolve against p1 (p1 fails, p2 succeeds). Never set on
-    /// replay fixtures; tape-backed decisions are untouched.
     pub robust_decisions: bool,
-    /// Analysis-only perturbations applied after ordinary battle-start setup
-    /// and before the first canonical observation checkpoint.
     pub solver_starting_perturbations: Vec<SolverStartingPerturbation>,
 }
 
@@ -312,9 +285,6 @@ impl BattleFixture {
                     player.cards.len()
                 )));
             }
-            // 低格轮次（R1–R5，activeSlotCount < 8）的夹具允许短数组：
-            // 战斗只走 queue（0..active_slot_count），超出的槽位从不入列，
-            // 上面的 active_slot_count <= cards.len() 已是充分下界。
             if player.cards.len() > DECK_SIZE {
                 return Err(EngineError::InvalidFixture(format!(
                     "{side} has {} cards, expected at most {DECK_SIZE}",
@@ -403,8 +373,6 @@ pub struct FixturePlayer {
     pub base_max_hp: i64,
     #[serde(rename = "extraMaxHp", default)]
     pub extra_max_hp: Option<i64>,
-    /// Persistent current HP sampled for battle-start rule predicates. Combat
-    /// temporary HP still follows the original max-HP initialization path.
     #[serde(rename = "battleStartHp", default)]
     pub battle_start_hp: Option<i64>,
     #[serde(rename = "characterId", default)]
@@ -417,12 +385,12 @@ pub struct FixturePlayer {
     pub fate_strategies: Vec<i64>,
     #[serde(rename = "fateStrategyTempDatas", default)]
     pub fate_strategy_temp_datas: BTreeMap<String, i64>,
-    /// 仙魔策略（BattlePlayerLastRoundData.xianMoStrategies，build 25621897 起）。
     #[serde(rename = "xianMoStrategies", default)]
     pub xian_mo_strategies: Vec<i64>,
-    /// XianMoData.tempDatas：开关（IsSwitchActive 值为 0 才生效）与附魔格（GetFuMoGrid）。
     #[serde(rename = "xianMoTempDatas", default)]
     pub xian_mo_temp_datas: BTreeMap<String, i64>,
+    #[serde(rename = "xianMoTempArrDatas", default)]
+    pub xian_mo_temp_arr_datas: BTreeMap<String, Vec<i64>>,
     #[serde(rename = "activeSlotCount", default = "default_active_slot_count")]
     pub active_slot_count: usize,
     #[serde(rename = "initialDefense", default)]
@@ -503,13 +471,6 @@ pub fn load_fixture_file(path: impl AsRef<Path>) -> Result<BattleFixture> {
     Ok(fixture)
 }
 
-/// Resolve a candidate fixture path by id (`<source>/<round>`), falling back to
-/// the in-flight admission batch under `fixtures/incoming/<batchId>` when the
-/// candidates tree lacks the file and `REPLAY_ADMISSION_INFLIGHT_BATCH_ID` is
-/// set. Mirrors the TypeScript `candidateFixturePath` inflight fallback so the
-/// Rust engine/tests can load not-yet-admitted fixtures during `freeze:replay
-/// --full --inflight-batch <id>`; without the env the candidates path is returned
-/// as before.
 pub fn candidate_fixture_path(root: &Path, case_id: &str) -> std::path::PathBuf {
     let candidates_path = root
         .join("battle-evaluator/fixtures/candidates")
@@ -574,7 +535,6 @@ mod validate_tests {
 
     #[test]
     fn short_deck_matching_active_slots_is_valid() {
-        // V42 前低格轮次（R1–R5）因此被拒判 119 场：短数组＋一致的 activeSlotCount 必须放行。
         assert!(validate_cards(3, 3, 3, 3));
         assert!(validate_cards(5, 5, 4, 4));
         assert!(validate_cards(8, 8, 8, 8));

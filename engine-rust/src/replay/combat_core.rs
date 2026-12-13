@@ -3,8 +3,6 @@ use super::support::opponent_side;
 use super::{ReplayAttackSegment, ReplayState};
 use crate::model::{CardDefinition, PlayerSide};
 
-/// Cached one-shot read of the per-attack replay trace toggle so the env
-/// lookup does not repeat on every attack in solver/GA batches.
 fn attack_trace_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("YIXIAN_RUST_REPLAY_TRACE_ATTACK").is_some())
@@ -23,6 +21,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             super::support::is_pu_tong_gong_ji_base_id(super::support::normalized_base_id(card));
         let xiaoyao_bonus = if basic_attack {
             self.actor(actor_side).music.xiaoyao_tune.max(0)
+                + self.actor(actor_side).music.xiaoyao_xin_fa_bonus.max(0)
         } else {
             0
         };
@@ -38,7 +37,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .max(0);
         for _ in 0..attack_count {
             if attack > 0 {
-                // Per-hit sampling happens inside apply_attack_with_options.
                 self.apply_attack(actor_side, attack, slot);
             }
         }
@@ -65,14 +63,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         return_sharpness_percent: i64,
         segment_source: Option<&str>,
     ) -> i64 {
-        // 段来源是驻留串（`&'static str`），直接借用，逐次攻击不再堆分配 String。
         let segment_source = match segment_source {
             Some(source) => Some(source),
             None => Some(self.active_effect_segment_source()).filter(|source| !source.is_empty()),
         };
         let target_side = opponent_side(actor_side);
-        // 26125017: 惊雷 (KeYinJingLei) moved to CalculateAttack: every attack
-        // segment checks the currently executing card for 雷 first.
         if self
             .active_mechanisms
             .has(super::ActiveMechanisms::THUNDER_MINDSET)
@@ -107,13 +102,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let attack_bonus = actor.core.attack_bonus;
         let ignore_defense =
             actor.turn.ignore_defense_attacks > 0 || actor.turn.current_turn_ignore_defense > 0;
-        // 原版 WuShiHuTi（171 首山定岳剑 Card_171.cs:46）只旁路护体格挡
+        let xian_mo_31005_active = ignore_defense && self.xian_mo_effective_at(actor_side, 31005, 9);
+        // 原版 WuShiHuTi只旁路护体格挡
         // （:9961 检查攻击者标），目标护体保留、击伤/锋锐门（:11075）照常
         // 看到护体，实现以 segment 计次标透传
-        // （oracle pa_8a46963b：护体 3 保留、
+        // （oracle pa_8a46963b：护体 3 保留。
         // 锋锐 6 不触发不消耗）。
         let ignore_guard = actor.turn.ignore_guard_attacks > 0;
-        let in_star_slot = actor.astrology.star_slots.contains(&slot);
+        let in_star_slot = {
+            let grid = self.active_grid_number().unwrap_or(slot as i64);
+            grid >= 0 && actor.astrology.star_slots.contains(&(grid as usize))
+        };
         let star_power = actor.astrology.star_power;
         let staff_stance_bonus =
             if actor.identity.talents.contains(&206) && actor.beng.gun_stance > 0 {
@@ -138,10 +137,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             0
         };
         let is_card_segment = segment_source.is_some_and(|source| source.starts_with("card:"));
-        // 冥夜（卡 74 持续，BattleCharacter.cs:11383-11407）与崩拳戳
+        // 冥夜与崩拳戳
         // （11378-11381）都带 !HasBuff(AfterCardAciton) 门控：周天剑阵/
         // 察体等 OnAfterExecuted 追击（原版 AfterCardAciton 窗口内）不享受
-        // 这两项加成，只吃加攻/气势等无门控平值。oracle 锚点：
+        // 这两项加成，只吃加攻/气势等无门控平值。oracle 锚点。
         // hf-latest-32308000-16f9c778 pa_e57f6c74 cp7 p1.hp
         // 57（原版 11+6冥夜+5追击=22 两段；引擎 17+11=28：追击段重复吃
         // 冥夜 6）、pa_eeac753d cp8 p2.hp 45（原版 12+3加攻
@@ -166,9 +165,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             (0, false)
         };
-        // 孤夜狼（卡 99000209 持续）：BattleCharacter.cs:11492-11494 ——
+        // 孤夜狼（卡 99000209 持续）：BattleCharacter-11494 ——
         // HasBuff(GuYeLang) && hp×2 < maxHp 即加攻，无出牌/段源门控
-        // （猛攻之姿 talent 173 追击等非牌体攻击同样享受）。oracle 锚点：
+        // （猛攻之姿 talent 173 追击等非牌体攻击同样享受）。oracle 锚点。
         // hf-latest-32308000-16f9c778 pa_030ed784 cp7 p2.hp
         // 71（原版 14 = 3 猛攻 + 4 加攻 + 3 锻骨 + 4 孤夜狼；引擎 75 =
         // 漏孤夜狼 4）。
@@ -200,11 +199,50 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 xian_mo_attack_bonus += 1;
             }
         }
-        // 月魂爪 FateStrategy 424（otherParams=[3]，断玄宗 4000003）：
+        let xian_mo_31006_bonus = if is_card_segment
+            && self.active_effect_base_id() == 15
+            && self.xian_mo_effective_at(actor_side, 31006, 9)
+        {
+            actor.core.anima.max(0).max(actor.sword.sword_intent.max(0))
+        } else {
+            0
+        };
+        let xian_mo_31039_bonus = if (is_card_segment || segment_source == Some("talent:173"))
+            && super::original_config::original_card_desc_is_negative_state(
+                self.active_effect_card_id(),
+            )
+            && self.xian_mo_effective_at(actor_side, 31039, 10)
+        {
+            actor.status.external_injury.max(0) * 3
+        } else {
+            0
+        };
+        let xian_mo_31046_bonus = if is_card_segment
+            && actor.identity.xian_mo_strategies.contains(&31046)
+            && self.active_effect_base_id() == 220
+        {
+            let divisor = if self.xian_mo_effective_at(actor_side, 31046, 15) {
+                1
+            } else {
+                2
+            };
+            actor.turn.battle_physique_gain_count.max(0) / divisor
+        } else {
+            0
+        };
+        let xian_mo_31048_bonus = if self.active_effect_card_id() > 0
+            && (self.active_effect_is_beng_quan() || actor.beng.beng_tian_step > 0)
+            && self.xian_mo_effective_at(actor_side, 31048, 8)
+        {
+            (actor.core.anima.max(0) / 2).min(5)
+        } else {
+            0
+        };
+        // 月魂爪 FateStrategy 424（otherParams=[3]，断玄宗 4000003）。
         // BattleCharacter.CalculateAttack 11413-11421 —— 使用卡组第 8 格
-        // （gridNumber == 7，0-based）的牌攻击且非后招阶段时，
+        // （gridNumber == 7，0-based）的牌攻击且非后招阶段时。
         // 自身每有 otherParams[0]=3 层负面状态就多 1 攻（每段攻击各自
-        // 读取 GetDebuffCount()，整数除法；oracle 锚点：
+        // 读取 GetDebuffCount，整数除法；oracle 锚点。
         // mirror-32219000-human-01 pa_f9d9294f cp14 迎风掌
         // 26 vs 22、pa_e52bcaae cp13 百杀破境掌 32 vs 16）。
         let month_claw_attack_bonus = if is_card_segment
@@ -216,13 +254,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             0
         };
-        // BattleCharacter.CalculateAttack 11422-11427 (FateStrategy 432):
-        // during the main effect of a 崩拳 card, every 2 current anima adds
-        // one to the attack base, capped at 4.  This must be applied before
-        // the existing percentage factor (for example momentum), and the
-        // original explicitly excludes the AfterCardAciton window.
         let beng_quan_anima_attack_bonus = if is_card_segment
-            // CalculateAttack:11770 仙魔 7092 与 FS432 同效（otherParams 同为 [2,4]）。
             && (actor.identity.fate_strategies.contains(&432)
                 || actor.identity.xian_mo_strategies.contains(&7092))
             && self.active_effect_is_beng_quan()
@@ -234,11 +266,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         };
         let next_attack_bonus = actor.turn.next_attack_bonus.max(0);
         let had_current_effect_shatter_defense = self.active_effect_shatter_defense() > 0;
-        // BattleCharacter.ApplyDamage routes persistent YeRenHua through the
-        // same defense-piercing branch as SuiFang. SuiFang(340) itself is a
-        // card-action-scoped charge (removed at AfterCardAction,
-        // CardActionBase.cs:3738-3742), modeled by the effect-invocation
-        // frame's shatter_defense instead of a per-segment status layer.
         let had_leaf_blade_flower = actor.status.leaf_blade_flower > 0;
         let had_shatter_formation = actor.formations.shatter_formation > 0;
         let next_attack_shatter_defense = actor.turn.next_attack_shatter_defense > 0;
@@ -248,6 +275,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             || had_shatter_formation
             || next_attack_shatter_defense;
         self.actor_mut(actor_side).turn.attack_segments_performed += 1;
+        self.actor_mut(actor_side).turn.battle_attack_segments_total += 1;
         self.record_diagnostic(target_side, |d| d.attacks_received += 1);
         self.add_active_effect_attacks(1);
         self.actor_mut(actor_side).turn.dan_ka_gong_ji_ji_shu += 1;
@@ -256,8 +284,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor_mut(actor_side).beng.consumed_beng_quan_chuo = beng_quan_chuo_bonus;
         }
 
-        // BattleCharacter.ApplyDamage gives the turn-wide source precedence;
-        // persistent ignore-defense charges are consumed only by the else-if.
         if self.actor(actor_side).turn.ignore_guard_attacks > 0 {
             self.actor_mut(actor_side).turn.ignore_guard_attacks -= 1;
         }
@@ -286,7 +312,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_momentum(actor_side, 1);
         }
         let dream_mirage_attack = self.prepare_dream_mirage_attack_segment(actor_side);
-        // BattleCharacter.CalculateAttack:11740 梦•冥影身法同样要求 !AfterCardAciton：
+        // BattleCharacter.CalculateAttack:11740 梦•冥影身法同样要求 !AfterCardAciton。
         // 周天剑阵等后招追加攻击不吃这份加攻（oracle pa_02859c8e）。
         let previous_card_debuff_bonus = if is_card_segment && !self.active_effect_after_action() {
             self.dream_mirage_previous_card_debuff_attack_bonus(actor_side, slot)
@@ -316,6 +342,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             + forge_bone_bonus
             + spirit_claw_attack_bonus
             + xian_mo_attack_bonus
+            + xian_mo_31006_bonus
+            + xian_mo_31039_bonus
+            + xian_mo_31046_bonus
+            + xian_mo_31048_bonus
             + month_claw_attack_bonus
             + beng_quan_anima_attack_bonus
             + min_night_bonus
@@ -326,6 +356,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             + dream_mirage_attack.flat_bonus
             + previous_card_debuff_bonus
             + self.actor(actor_side).music.wild_dance_tune.max(0);
+        if self
+            .actor(actor_side)
+            .identity
+            .xian_mo_strategies
+            .contains(&30023)
+            && self.actor(actor_side).identity.xian_mo_temp_datas.get("30023").copied().unwrap_or(0) == 1
+        {
+            amount += if matches!(self.battle_round, Some(round) if round >= 13) {
+                2
+            } else {
+                1
+            };
+        }
         if next_attack_bonus > 0 {
             self.actor_mut(actor_side).turn.next_attack_bonus = 0;
             self.record_diagnostic(actor_side, |d| d.star_forge_attack_bonus = 0);
@@ -354,6 +397,23 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .pending_sword_intent_outside_card = sword_intent;
         } else {
             self.update_active_effect_pending_sword_intent(sword_intent);
+        }
+        if self
+            .actor(target_side)
+            .identity
+            .xian_mo_strategies
+            .contains(&30023)
+            && self.actor(target_side).identity.xian_mo_temp_datas.get("30023").copied().unwrap_or(0) == 0
+            && amount > 0
+        {
+            amount -= if matches!(self.battle_round, Some(round) if round >= 13) {
+                2
+            } else {
+                1
+            };
+            if amount < 1 {
+                amount = 1;
+            }
         }
         if amount > 0
             && self.actor(target_side).identity.talents.contains(&206)
@@ -417,26 +477,35 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if actor.status.mystic_soul > 0 && !dream_mirage_attack.replaces_percent_momentum {
             let debuff_count = self.negative_status_stack_count(actor_side);
             if debuff_count > 0 {
-                // 原版 CalculateAttack 玄心斩魄分支（BattleCharacter.cs:11701-11706）：
+                // 原版 CalculateAttack 玄心斩魄分支。
                 // 负面状态按 气势 计层，百分比倍率须乘 QiShiBeiLv（气势倍率）。
-                // 卡组含 威震四方（base 10000084）时改走 11583-11584 平值分支，
+                // 卡组含 威震四方（base 10000084）时改走 11583-11584 平值分支。
                 // 平值加攻已在 prepare_dream_mirage_attack_segment 处理，此处跳过。
                 // QiShiBeiLv 由崩拳寸劲被下一张牌消耗时置 2
-                // （CardActionBase.cs:3059-3065，崩拳寸劲标记不计入连崩），
-                // AfterCardAction 清除（CardActionBase.cs:3743-3745）。
+                // AfterCardAction 清除。
                 // oracle 锚点：pa_56a3efec cp13 p1.hp 86 vs 88
-                // （(8+2)*1.4=14，减防 7 + 外伤 2 = 9）、
+                // （(8+2)*1.4=14，减防 7 + 外伤 2 = 9）。
                 // pa_20db30f1 cp13 p2.hp 70 vs 82
                 // （(8+2)*3.4=34，负面 12 层 ×10% ×2 倍率）。
                 let multiplier = actor.beng.momentum_multiplier.max(1);
                 factor_percent += debuff_count * 10 * multiplier;
             }
         }
-        if target.fate.dismantle_move > 0 && target.beng.quan_stance > 0 {
+        if (target.fate.dismantle_move > 0 && target.beng.quan_stance > 0)
+            || target.fate.xian_mo_30025_chai_zhao > 0
+        {
             factor_percent -= 50;
         }
         if self.actor(target_side).elements.water_stealth > 0 {
             factor_percent -= 40;
+        }
+        if self
+            .actor(target_side)
+            .identity
+            .xian_mo_strategies
+            .contains(&33011)
+        {
+            factor_percent -= 10;
         }
         if self.actor(actor_side).turn.own_turn_count == 3
             && (self.is_xian_mo_switch_active(actor_side, 1010)
@@ -462,16 +531,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     .actor(actor_side)
                     .identity
                     .xian_mo_strategies
-                    .contains(&7120))
+                    .contains(&7120)
+                || self
+                    .actor(actor_side)
+                    .identity
+                    .xian_mo_strategies
+                    .contains(&31043))
                 && self.active_effect_name().contains('掌');
             if !retain_momentum {
                 self.modify_momentum(actor_side, -1);
             }
         }
-        // 梦•枯木逢春家族（base 4000087）：原版 CalculateAttack 在百分比
-        // 倍率之前对「当前累计攻击值」整体翻倍（含星力/加攻等平值，
-        // BattleCharacter.cs:11627-11641）。因百分比为乘法，等价于在
-        // 平值削减（减攻/铁骨/注视不移）之后、factor 之前乘倍率。
         let amount_without_sharpness = if self.active_effect_attack_multiplier() > 1 {
             amount_without_sharpness.saturating_mul(self.active_effect_attack_multiplier())
         } else {
@@ -482,15 +552,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             0
         };
+        if xian_mo_31005_active && final_without_sharpness > 0 {
+            final_without_sharpness = final_without_sharpness * 120 / 100;
+        }
         if final_without_sharpness > 0
             && self.actor(actor_side).astrology.all_goes_well > 0
             && final_without_sharpness < 6
         {
             final_without_sharpness = 6;
         }
-        // BattleCharacter.CalculateAttack applies percentage multipliers before
-        // 万事如意. ApplyDamage then lets only that base value cross defense;
-        // Sharpness and 水刃 are post-defense wound effects.
         let actor = self.actor(actor_side);
         let force_wound = fire_blade_wound
             || actor.turn.next_attack_wound_bonus > 0
@@ -504,11 +574,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             };
             self.gain_defense(actor_side, defense_gain);
         }
-        // CalculateAttack: talent 68 defense and its NiShi reflection precede 67.
         if fire_blade_wound {
             self.modify_actor_max_hp(target_side, -1);
         }
-        // 原版每段攻击管道顺序（BattleCharacter.cs:11757-11775，
+        // 原版每段攻击管道顺序（BattleCharacter-11775。
         // decompiled build-24646245）：万魔噬心曲（幽绪乱心曲 5010013）
         // 自伤先于木刺/吸血/木灵回血 —— 先自伤让出 maxHp 余量，木刺等量
         // 回血才不会被上限截断。oracle 锚点：mirror-32299000
@@ -520,11 +589,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_hp(actor_side, -chaotic_mind, false, false);
         }
         self.apply_wood_thorn_before_attack_segment(actor_side);
-        // 原版攻击管道（BattleCharacter.Attack:11757-11775 → ApplyDamage:10787）：
+        // 原版攻击管道（BattleCharacter.Attack:11757-11775 → ApplyDamage:10787）。
         // 万魔噬心曲自伤 → 木刺/吸血等段前钩子 → ApplyDamage 内 wound 判定
         // （含锋锐加成）才读取目标护体。木刺可能先吃掉护体：护体 1 被木刺
-        // 消耗后，本段攻击应照常触发 wound 并附加锋锐（oracle 锚点：
-        // hf-latest-32308000-16f9c778 pa_4387f365 cp8：
+        // 消耗后，本段攻击应照常触发 wound 并附加锋锐（oracle 锚点。
+        // hf-latest-32308000-16f9c778 pa_4387f365 cp8。
         // 原版 44+30+木刺 1=75、锋锐 36→22→14）。
         let target_guard = self.actor(target_side).core.guard;
         let would_wound_without_force = if final_without_sharpness <= 0
@@ -545,8 +614,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             final_without_sharpness > self.actor(target_side).core.defense
         };
-        // Forced-wound effects enter the wound branch even through Guard or
-        // 移花接木. Those defenses still settle the resulting HP request later.
         let would_wound = if force_wound {
             true
         } else {
@@ -566,12 +633,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             self.consume_dream_mirage_return_sharpness(actor_side, sharpness);
-            // 水灵•劲浪（卡 423）水灵激活：BattleCharacter.cs:10819-10824 —
-            // 当前牌 base 423、水灵已激活（CheckWuXing JiHuoShuiLing）、且非
-            // 后招阶段（AfterCardAction）时，每消耗 1 锋锐 → 水势+1 且生命及
-            // 上限+1。锋锐消耗量取 7000099 回锋返还之前的 buffValue2
-            // （原版 10802 先读 FengRui 总值，10808 RemoveBuff 后 10810/10819
-            // 两分支共用该值）。
             if self.active_effect_base_id() == 423
                 && self.check_wu_xing(actor_side, super::Element::Water)
                 && !self.active_effect_after_action()
@@ -605,9 +666,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             shatter_defense,
             ignore_guard,
         );
-        // 梦•反震心法：反弹值在 CalculateAttack 按入伤算好（BattleCharacter.cs:11727-11733
-        // SetBuffValue MengFanZhenFanTan），扣攻击者生命要到 ApplyDamage :11006，
-        // 排在狂剑吸血（:10882）与反震心法（:10996）之后，见 apply_post_attack_buff_hooks。
         let dream_reflection_incoming = dream_mirage_reflection.then_some(amount_without_sharpness);
         if attack_trace_enabled() {
             eprintln!(
@@ -625,19 +683,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 factor_percent,
             );
         }
-        // BattleCharacter.cs:10787-10855：四个「必定击伤」旁路（talent 67 /
+        // BattleCharacter-10855：四个「必定击伤」旁路（talent 67 /
         // 下次攻击后减生命 536 / 必定使击伤 693 / 龙马精神 708）直接进入击伤
-        // 分支，IL_034a-03a4 只有默认分支（num>0 且非 skipWoundCheck）才检查
+        // 分支，-03a4 只有默认分支（num>0 且非 skipWoundCheck）才检查
         // 目标护体与移花接木；旁路分支两者都不检查。因此被护体全挡的伤害
         // 在旁路下仍计 WoundedCount。oracle 锚点：pa_ff5009de
-        // cp[8]（形意剑 1010011 邻接梦•灵气灌注 1040067 → 必定使击伤，
+        // cp[8]（形意剑 1010011 邻接梦•灵气灌注 1040067 → 必定使击伤。
         // 护体 1 全挡 12 伤仍计击伤 → 剑意 1-1+4=4，原版 4 引擎 0）。
         let forced_wounded_count = force_wound;
         if hp_lost > 0 || fire_blade_wound || forced_wounded_count {
             self.add_active_effect_wounded_count(1);
-            // WoundedCount(303) 与 ActualDamage(302) 同生命周期：跨卡持久
-            // 累计（BattleCharacter.cs:10854 +1），仅在该攻击者自己出牌完成
-            // 时（OnAfterExecuted，CardActionBase.cs:4745）一并清零。
             let before = self.actor(actor_side).turn.wounded_count_carry;
             self.actor_mut(actor_side).turn.wounded_count_carry += 1;
             let after = self.actor(actor_side).turn.wounded_count_carry;
@@ -652,14 +707,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if hp_lost > 0 {
             self.add_active_effect_actual_damage(hp_lost);
-            // ActualDamage(302) 原版是攻击者身上跨卡持久计数
-            // （BattleCharacter.cs:10858-10861）：凡走 ApplyDamage 的
-            // Attack 型实际伤害都累加，不区分出牌攻击或回合末被动攻击
-            // （fate 137 凝水化刃等无 invocation 帧的路径），仅在该攻击者
-            // 自己出牌完成时（CardActionBase.cs:4743-4745）转入 644 并清零。
-            // 玫刺(7000027) 等卡在自身攻击后读到的值 = 残留 + 本卡。
             let before = self.actor(actor_side).turn.actual_damage_carry;
-            self.actor_mut(actor_side).turn.actual_damage_carry += hp_lost;
+            let turn = &mut self.actor_mut(actor_side).turn;
+            turn.actual_damage_carry += hp_lost;
+            turn.turn_damage_total += hp_lost;
             let after = self.actor(actor_side).turn.actual_damage_carry;
             self.record_counter_transition(
                 actor_side,
@@ -677,11 +728,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_hp(actor_side, hp_lost, false, false);
         }
         if self.actor(actor_side).elements.spring_flow > 0 {
-            self.actor_mut(actor_side).elements.spring_flow -= 1;
-            if hp_lost > 0 {
-                let momentum_gain = hp_lost / 5;
-                if momentum_gain > 0 {
-                    self.gain_water_momentum(actor_side, momentum_gain);
+            let threshold = if self.is_xian_mo_effective(actor_side, 31030, 11) {
+                15
+            } else {
+                0
+            };
+            if hp_lost >= threshold {
+                self.actor_mut(actor_side).elements.spring_flow -= 1;
+                if hp_lost > 0 {
+                    let momentum_gain = hp_lost / 5;
+                    if momentum_gain > 0 {
+                        self.gain_water_momentum(actor_side, momentum_gain);
+                    }
                 }
             }
         }
@@ -747,8 +805,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor_mut(actor_side).status.strike_void -= 1;
             self.add_actor_negative_status(target_side, 102, 1);
         }
-        // Original Attack consumes 龙影潜遁 after 背孤/击虚 and before
-        // damage calculation, including attacks fully absorbed by defense.
         let stealth = self.actor(target_side).fate.dragon_first_attack_stealth;
         if stealth > 0 {
             self.actor_mut(target_side).fate.dragon_first_attack_stealth = 0;
@@ -756,11 +812,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    /// 截拳式（Fate 430）：BattleCharacter.cs:10981-10990 — ApplyDamage 攻击
-    /// 伤害段中，实际伤害（减防/护体后 HP 损失）> 0 且持有 JieQuanShi(770)
-    /// 时消耗 1 层；自身为拳架势则对目标 +1 减攻（JianGong 103），否则
-    /// +1 虚弱（XuRuo 101）。每场战斗开局仅 1 层（battle_start.rs），
-    /// 即「首次击伤」触发一次。
     fn apply_jie_quan_shi_after_attack(
         &mut self,
         actor_side: PlayerSide,
@@ -797,9 +848,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             self.add_actor_negative_status(target_side, 100, 1);
         }
-        // 万魔噬心曲自伤已移至每段攻击起点（先于木刺/吸血/木灵回血，
+        // 万魔噬心曲自伤已移至每段攻击起点（先于木刺/吸血/木灵回血。
         // 见 apply_attack_with_options 内 segment 前置钩子），原版顺序
-        // BattleCharacter.cs:11757-11759 在 CalculateAttack 阶段、ApplyDamage
+        // BattleCharacter-11759 在 CalculateAttack 阶段、ApplyDamage
         // 之前。此处不再重复结算。build 24610558 与旧 build 24466094
         // 反编译顺序一致（历史行为）。反震（FanZhenXinFa，:10998-11005）
         // 仍在吸血之后、本钩子链末尾。
@@ -832,9 +883,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if dismantle_reflect > 0 {
             self.apply_reflect_damage(target_side, dismantle_reflect);
         }
-        // BattleCharacter.ApplyDamage（build 24666769:10882-11033）：
-        // 狂剑零式吸血、反震先结算，摘花飞叶与伤魂咒阵随后才施加内伤。
-        // 该顺序在接近生命上限及阴符绝阵反伤时会改变实际生命。
         let actor_leaf = self.actor(actor_side).status.leaf_pluck_flying_leaf.max(0);
         if actor_leaf > 0 {
             self.add_actor_negative_status(target_side, 100, actor_leaf);

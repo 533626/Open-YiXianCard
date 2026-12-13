@@ -43,7 +43,6 @@ fn positive_momentum_hooks_observe_gain_before_upper_limit_set() {
         }
     );
     assert_eq!(state.p1.beng.momentum, 1);
-    // 加防探针只剩刻印 109（hook_delta 1 倍）与 overflow 归还，各 2。
     assert_eq!(state.p1.core.defense, 4);
     assert_eq!(state.p1.turn.agility, 2);
     assert_eq!(state.p1.beng.momentum_gain_agility_triggered, 1);
@@ -76,8 +75,6 @@ fn fate423_pending_momentum_uses_common_cap_hooks_and_is_consumed_once() {
         }
     );
     assert_eq!(state.p1.beng.pending_momentum_bonus, 0);
-    // Both the ordinary gain hook and the existing upper-limit overflow path
-    // observe the adjusted +3 request.
     assert_eq!(state.p1.core.defense, 5);
 
     let second = state.modify_momentum(PlayerSide::P1, 1);
@@ -210,8 +207,6 @@ fn negative_status_gain_applies_206_stance_reduction_before_writing() {
 
     let receipt = state.add_actor_negative_status(PlayerSide::P1, 103, 2);
 
-    // 206 棍架势把减攻 delta 先减 1；receipt 必须报告扣减后的写入值，
-    // 否则直写字段的业务模块（receipt.applied == requested）不会被发现。
     assert_eq!(
         receipt,
         NegativeStatusMutationReceipt {
@@ -259,7 +254,7 @@ fn buff_691_counts_applied_negative_status_losses_on_the_affected_side() {
 
     state.remove_actor_negative_status(side, 100, 5);
     state.remove_actor_negative_status(side, 100, 1);
-    state.modify_blood_calamity(side, -1); // Neutral, not Negative.
+    state.modify_blood_calamity(side, -1);
     assert_eq!(lost(&state, PlayerSide::P2), 3);
 
     state.apply_turn_end_phases(side);
@@ -273,7 +268,6 @@ fn buff_691_counts_applied_negative_status_losses_on_the_affected_side() {
 fn blood_calamity_marker_grant_and_consume_go_through_the_status_kernel() {
     let mut state = state();
 
-    // 凶象（卡 11000023）给对方的标记发放必须走状态内核。
     let grant = state.modify_blood_calamity(PlayerSide::P2, 2);
     assert_eq!(
         grant,
@@ -287,7 +281,6 @@ fn blood_calamity_marker_grant_and_consume_go_through_the_status_kernel() {
     );
     assert_eq!(state.p2.status.blood_calamity, 2);
 
-    // 标记消费路径：损失生命时经 AfterHpModifyPhase 同时发外伤并扣一层标记。
     state.p2.core.hp = 10;
     state.mutate_actor_hp(PlayerSide::P2, -1, false, false);
     assert_eq!(state.p2.status.blood_calamity, 1);
@@ -472,7 +465,6 @@ fn nine_heavens_revive_returns_full_revive_receipt() {
         .check_nine_heavens_revive(PlayerSide::P1)
         .expect("revive");
 
-    // 64 - (-5) = 69 治疗按 max_hp 30 截断。
     assert_eq!(
         receipt,
         ReviveReceipt {
@@ -497,7 +489,6 @@ fn qi_xing_jie_ming_revive_returns_full_revive_receipt() {
         .check_qi_xing_jie_ming(PlayerSide::P1)
         .expect("revive");
 
-    // 转换 = (2 + 3) * 3 = 15，上限与生命各 +15。
     assert_eq!(
         receipt,
         ReviveReceipt {
@@ -520,7 +511,6 @@ fn revive_receipt_is_none_when_no_revive_happens() {
     assert_eq!(state.check_nine_heavens_revive(PlayerSide::P1), None);
     assert_eq!(state.check_qi_xing_jie_ming(PlayerSide::P1), None);
 
-    // 持有标记但生命 > 0 时同样不复活。
     state.p1.core.hp = 5;
     state.p1.fate.fire_phoenix_revive_hp = 10;
     assert_eq!(state.check_fire_phoenix_revive(PlayerSide::P1), None);

@@ -8,9 +8,9 @@ const FREE_AND_EASY_REPLICA: i64 = 322;
 const DING_FENG_BO_UNSEALED: i64 = 372;
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
-    /// Source-backed current-build candidates exercised by the full-scope
-    /// synthetic oracle. This dispatch deliberately remains separate from the
-    /// verified-card modules until the original-client campaign is admitted.
+    // / Source-backed current-build candidates exercised by the full-scope
+    // / synthetic oracle. This dispatch deliberately remains separate from the
+    // / verified-card modules until the original-client campaign is admitted.
     pub(super) fn apply_synthetic_full_scope_candidate_card_effect(
         &mut self,
         actor_side: PlayerSide,
@@ -106,8 +106,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let events = self.actor(actor_side).dream_mirage.hp_gain_event_count;
                 let bonus = events * param0(card);
                 let attacked = self.attack_by_config(actor_side, card, bonus, slot);
-                // 原版 Card_373.cs:81-83 读持有者持久 ActualDamage(302)（残留 + 本卡），
-                // 引擎以 turn.actual_damage_carry 表达（CardActionBase.cs:4743-4745
+                // 原版 Card_373-83 读持有者持久 ActualDamage(302)（残留 + 本卡）。
+                // 引擎以 turn.actual_damage_carry 表达（CardActionBase-4745
                 // 出牌完成时清零）。
                 if self.check_wu_xing(actor_side, Element::Wood) {
                     let divisor = other_param(card, 1).max(1);
@@ -120,7 +120,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let events = self.actor(target_side).dream_mirage.lost_max_hp_event_count;
                 let bonus = events * param0(card);
                 let attacked = self.attack_by_config(actor_side, card, bonus, slot);
-                // 原版 Card_374.cs:81-83 读持有者持久 ActualDamage(302)。
+                // 原版 Card_374-83 读持有者持久 ActualDamage(302)。
                 if self.check_wu_xing(actor_side, Element::Fire) {
                     let divisor = other_param(card, 1).max(1);
                     let amount = self.actor(actor_side).turn.actual_damage_carry / divisor;
@@ -135,7 +135,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let events = self.actor(actor_side).dream_mirage.defense_gain_event_count;
                 let bonus = events * param0(card);
                 let attacked = self.attack_by_config(actor_side, card, bonus, slot);
-                // 原版 Card_375.cs:81-83 读持有者持久 ActualDamage(302)。
+                // 原版 Card_375-83 读持有者持久 ActualDamage(302)。
                 if self.check_wu_xing(actor_side, Element::Earth) {
                     let divisor = other_param(card, 1).max(1);
                     let defense = self.actor(actor_side).turn.actual_damage_carry / divisor;
@@ -150,7 +150,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     .sharpness_gain_event_count;
                 let bonus = events * param0(card);
                 let attacked = self.attack_by_config(actor_side, card, bonus, slot);
-                // 原版 Card_376.cs:81-83 读持有者持久 ActualDamage(302)。
+                // 原版 Card_376-83 读持有者持久 ActualDamage(302)。
                 if self.check_wu_xing(actor_side, Element::Metal) {
                     let divisor = other_param(card, 1).max(1);
                     let sharpness = self.actor(actor_side).turn.actual_damage_carry / divisor;
@@ -266,7 +266,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             target_card
         };
-        // CardItem.RefreshSpecialCard (CardItem.cs:1666) reloads base-19 via
+        // CardItem.RefreshSpecialCard reloads base-19 via
         // Card_19.UpdateCardInfo for the executing owner after transforms. A
         // 322-replica cloned from the opponent carries the opponent's
         // 19-adaptation; reset to base config and re-adapt to the actor.
@@ -281,6 +281,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     base,
                     &actor.identity.talents,
                     actor.identity.sword_forging_attack,
+                    actor.identity.permanent_attack_bonus,
                 ));
             }
         }

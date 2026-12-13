@@ -10,9 +10,6 @@ use std::collections::BTreeSet;
 
 use super::FAILED_SCORE;
 
-/// Wire selector kept so requests can keep sending `"scoreProfile": "hpDelta"` and results keep
-/// echoing it. hpDelta is the only profile: the value-v0 profile (weights, area terms, rule-impact
-/// attribution) was removed on 2026-10-21; `git log -- engine-rust/src/solver/value.rs` recovers it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub enum ScoreProfile {
     #[serde(rename = "hpDelta")]
@@ -31,8 +28,6 @@ pub struct SolverEvaluation {
     pub p1_hp: f64,
     pub p2_hp: f64,
     pub hp_delta_for_side: f64,
-    /// 终局时本方体魄（未截上限）。体魄跨轮保留（锻玄宗突破路之一），驱动侧据此给阵型的
-    /// 长期收益计价；只是读数，不参与 winner / actorTurn / hpDelta。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub physique_for_side: Option<f64>,
     pub score: f64,
@@ -161,8 +156,6 @@ pub fn evaluate_fixture_deck_across_battle_seeds(
             "battle seeds reached evaluation without public-entry normalization".to_string(),
         );
     }
-    // 换阵型只克隆一次，再逐种子改决策回退种子（与「先按种子克隆、再换阵型」等价：
-    // 两步改的是不同字段）。原写法每个种子要克隆整个 fixture 两次。
     let mut variant = BattleFixtureView::new(fixture);
     variant.with_deck(side, cards, hand_card_ids.as_deref());
     aggregate_seed_evaluations(
@@ -217,7 +210,6 @@ fn aggregate_seed_evaluations(
     seeds: &[u32],
 ) -> SolverEvaluation {
     let count = evaluations.len() as f64;
-    // The two callers reject an empty seed slice before constructing evaluations.
     let first = evaluations
         .first()
         .expect("non-empty battle seeds produce at least one evaluation");

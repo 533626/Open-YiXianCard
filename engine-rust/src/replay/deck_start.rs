@@ -11,8 +11,6 @@ const BACK_SOLITUDE_CARD_ID: i64 = 216;
 const STRIKE_VOID_CARD_ID: i64 = 217;
 const TIGER_BODY_TALENT: i64 = 125;
 const TIGER_BODY_HP_THRESHOLD: i64 = 120;
-// BattleCharacter.OnBattleStarted case 125 uses this exact base-card whitelist.
-// 426 is absent from build 24371489, but remains here to preserve the original rule.
 const TIGER_BODY_PREFERRED_CARD_IDS: [i64; 5] = [38, 18, 21, 135, 426];
 
 pub(super) fn apply_deck_start_talent_effects(
@@ -55,13 +53,6 @@ fn apply_tiger_body_deck_upgrade(
     if !fixture.talents.contains(&TIGER_BODY_TALENT) {
         return;
     }
-    // BattleCharacter.OnBattleStarted case 125 (IL_1748) gates the deck
-    // upgrade on the current battleTempData.hp at this actor's own
-    // OnBattleStarted boundary, not on maxHp: the second actor's check
-    // already includes the first actor's opening effects. The caller passes
-    // that boundary hp (first actor: battleStartHp persistent sample when
-    // present, else constructed hp; second actor: live hp after the first
-    // actor's opening).
     if battle_start_hp < TIGER_BODY_HP_THRESHOLD {
         return;
     }
@@ -89,8 +80,6 @@ fn find_tiger_body_upgrade_slot(
 }
 
 fn is_tiger_body_upgrade_candidate(card: &CardDefinition, require_preferred: bool) -> bool {
-    // The original only checks rarity/noUpgrade. Requiring the next-tier config
-    // to exist is our defensive guard against manufacturing an unknown card ID.
     if !can_upgrade_original_card(card.id) {
         return false;
     }

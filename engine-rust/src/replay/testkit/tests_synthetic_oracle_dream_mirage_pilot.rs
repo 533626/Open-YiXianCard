@@ -1,4 +1,3 @@
-// Covers all seven admitted batch-008 bodies.
 use super::cards_dream_mirage::DreamMirageValue;
 use super::*;
 use crate::fixture::{BattleFixture, FixturePlayer};

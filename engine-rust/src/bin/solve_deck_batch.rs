@@ -21,22 +21,14 @@ const SUPPORTED_FEATURES: &[&str] = &["syntheticHandCounts"];
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct BatchInput {
-    /// 常驻模式（`--serve`）里用于把响应和请求对齐；一次性模式可省略。
     #[serde(default)]
     batch_id: Option<String>,
-    /// 共享模式：请求不带整份 fixture，而是引用 `template` + `sides` 里的玩家侧（见 BatchRequest）。
-    /// 分布布阵一批几千个请求只有几十个不同的玩家侧，整份 fixture 逐个序列化 / 解析是主要开销。
     #[serde(default)]
     template: Option<BattleFixture>,
     #[serde(default)]
     sides: Vec<FixturePlayer>,
-    /// 精简回复：每个结果只回 winner / hpDeltaForSide / physiqueForSide / failed（字段名与完整评估相同）。
-    /// 分布布阵、机制探索一批上万场只读这几项，完整评估约 400 字节 / 场，单线程序列化与解析占了引擎一半墙钟。
     #[serde(default)]
     compact: bool,
-    /// 行式回复（优先于 compact）：`{"rows":[[胜方, 血差, 行动数, p1血, p2血, 体魄|null, 失败], ...]}`，
-    /// 与请求同序、不带 id；胜方 1 = p1、2 = p2，失败 0 / 1。数值与 compact 同一份 f64。
-    /// 驱动侧逐场只读这几项，免得每场解析出一个 7 键对象。
     #[serde(default)]
     rows: bool,
     requests: Vec<BatchRequest>,
@@ -51,13 +43,10 @@ struct SharedFixtures {
 #[serde(rename_all = "camelCase")]
 struct BatchRequest {
     id: String,
-    /// 完整 fixture；缺省时用 `players` 引用批次的 `sides`，其余字段取批次 `template`。
     #[serde(default)]
     fixture: Option<BattleFixture>,
-    /// `[p1 在 sides 中的下标, p2 在 sides 中的下标]`
     #[serde(default)]
     players: Option<[usize; 2]>,
-    /// 共享模式下覆盖 template 的先手方
     #[serde(default)]
     first_player_side: Option<PlayerSide>,
     side: PlayerSide,
@@ -113,7 +102,6 @@ struct CompactResult {
 struct CompactEvaluation {
     winner: PlayerSide,
     hp_delta_for_side: f64,
-    /// 动数钟读数（驱动侧速度识别）：本场行动回合数与双方终局血量；只是读数，不参与判定。
     actor_turn: f64,
     p1_hp: f64,
     p2_hp: f64,
@@ -122,7 +110,6 @@ struct CompactEvaluation {
     failed: bool,
 }
 
-/// 一行：(胜方 1 = p1 / 2 = p2, 血差, 行动数, p1 血, p2 血, 体魄, 失败 0 / 1)
 type ResultRow = (u8, f64, f64, f64, f64, Option<f64>, u8);
 
 #[derive(Debug, Serialize)]
@@ -206,9 +193,6 @@ fn main() -> Result<()> {
     Ok(())
 }
 
-/// 常驻模式：stdin/stdout 各一行 compact JSON（NDJSON）。
-/// 避免 GA 每批 spawn 一次二进制——启动/退出抖动是整机平均只吃一半核的主因。
-/// 算法与一次性模式共用 `solve_batch`，结果逐字节对齐（同一请求集）。
 fn serve_loop() -> Result<()> {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
@@ -287,13 +271,6 @@ fn serve_loop() -> Result<()> {
     Ok(())
 }
 
-/// Solves every request across worker threads while preserving input order in
-/// the output. On error the failure with the lowest request index wins, so
-/// error selection matches the sequential loop this replaced.
-///
-/// 线程数 1（或一批只有一个请求）时在当前线程内联执行；否则交给进程内常驻的 rayon 线程池。
-/// 原写法每批现起 / 回收一组线程：常驻模式一局上千批、每批几十场，起线程开销与线程本地缓存
-/// （段来源驻留、效果调用单元池）每批归零都落在热路径上。
 fn solve_batch(requests: Vec<BatchRequest>, shared: &SharedFixtures) -> Result<Vec<BatchResult>> {
     let digests = matchup_cache().map(|_| BatchDigests::new(shared));
     let digests = digests.as_ref();
@@ -303,7 +280,6 @@ fn solve_batch(requests: Vec<BatchRequest>, shared: &SharedFixtures) -> Result<V
             .map(|request| solve_request_cached(request, shared, digests))
             .collect();
     }
-    // 有序收集后按下标顺序取首个错误，与顺序循环的报错选择一致
     batch_pool()
         .install(|| {
             requests
@@ -315,10 +291,6 @@ fn solve_batch(requests: Vec<BatchRequest>, shared: &SharedFixtures) -> Result<V
         .collect()
 }
 
-/// 对决置换表：进程内跨批记忆「同一对决 → 评估结果」。键是对决全部输入（模板 / 双方侧 / 整份夹具按
-/// 解析后的规范序列化取 128 位摘要，加先手、出阵方、评分口径、卡组、战斗种子）的摘要；只收不要决策
-/// 事件 / rule impact 的请求，报错不收。`SOLVE_DECK_BATCH_CACHE=<条数>` 开启（默认关：整局仿真主线
-/// 驱动侧已有记忆，引擎侧实测命中仅 ~0.1%，开了只有内存成本），满了整表清空；退出时 stderr 报命中率。
 struct MatchupCache {
     capacity: usize,
     table: Mutex<HashMap<u128, SolverEvaluation>>,
@@ -344,7 +316,6 @@ fn matchup_cache() -> Option<&'static MatchupCache> {
         .as_ref()
 }
 
-/// 128 位内容摘要：两路不同前缀的 SipHash（标准库固定键，跨进程稳定）。
 fn digest(bytes: &[u8]) -> u128 {
     let half = |salt: u8| {
         let mut hasher = DefaultHasher::new();
@@ -359,7 +330,6 @@ fn digest_of<T: Serialize>(value: &T) -> u128 {
     digest(&serde_json::to_vec(value).expect("fixture serializes"))
 }
 
-/// 一批共享部分的摘要（只在开启置换表时算）：模板（不含双方侧与先手）与各侧。
 struct BatchDigests {
     template: Option<u128>,
     sides: Vec<u128>,
@@ -367,7 +337,6 @@ struct BatchDigests {
 
 impl BatchDigests {
     fn new(shared: &SharedFixtures) -> Self {
-        // 模板里的双方侧与先手由请求覆盖，不进摘要
         let template = shared.template.as_ref().map(|template| {
             let mut bare = serde_json::to_value(template).expect("template serializes");
             if let Some(object) = bare.as_object_mut() {
@@ -580,7 +549,6 @@ fn solve_request(request: &BatchRequest, shared: &SharedFixtures) -> Result<Batc
             request.deck.len(),
         )));
     }
-    // 只打指定阵型这一场（solve_deck 的 exact 路径会多打一场 baseline）
     let evaluation = evaluate_exact_deck_with_capture(
         fixture,
         request.side,

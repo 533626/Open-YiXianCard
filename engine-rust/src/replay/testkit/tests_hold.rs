@@ -352,7 +352,7 @@ fn run_hold_echo_tier_case(case: &EchoTierCase) {
     let tier = case.tier;
     let damage = case.damage;
     let first = original_card_definition_by_id(8_000_010).unwrap();
-    let echo = original_card_definition_by_id(8_000_012 + tier as i64 * 10_000).unwrap();
+    let echo = original_card_definition_by_id(8_000_012 + tier * 10_000).unwrap();
     let mut fixture = hold_fixture(first, basic_attack_test_card());
     fixture.players.p1.active_slot_count = 2;
     fixture.players.p1.cards[1] = echo;
@@ -362,11 +362,11 @@ fn run_hold_echo_tier_case(case: &EchoTierCase) {
     state.test_execute_one_card(PlayerSide::P1);
 
     assert_eq!(state.p2.core.hp, 30 - damage, "tier={tier}");
-    assert_eq!(state.p1.formations.eight_gates_formation, 2 + tier as i64);
+    assert_eq!(state.p1.formations.eight_gates_formation, 2 + tier);
     assert_eq!(state.p1.deck.slots[0].card.id, 8_000_010);
     assert_eq!(
         state.p1.deck.slots[1].card.id,
-        8_000_012 + tier as i64 * 10_000
+        8_000_012 + tier * 10_000
     );
     assert!(!state.p1.deck.slots[0].used);
 }

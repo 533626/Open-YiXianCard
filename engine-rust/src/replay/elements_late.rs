@@ -15,14 +15,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.actor(actor_side).fate.qi_xing_lian_zhu <= 0 || !card.name.contains("星弈") {
             return;
         }
-        // CardActionBase.cs:3227,3242 runs FateStrategyFunctions.OnPlayCard,
-        // then XianMoStrategyFunctions.OnPlayCard, even in season 9. Both
-        // consume QiXingLianZhu (746) and call AddXingWei on the same grid
-        // (FateStrategyFunctions.cs:775; XianMoStrategyFunctions.cs:1405).
-        // 26125017: the Fate branch requires fate 331, the XianMo branch
-        // requires xianmo 7056. Each checks the remaining charge
-        // independently; an existing star grid gains 1 anima through
-        // AddXingWei (BattleCharacter.cs:10658).
         let gates = [
             self.actor(actor_side)
                 .identity
@@ -89,6 +81,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
         let _timer = crate::performance::Timer::new(9);
         self.apply_card_classification_completed_hooks(actor_side, card);
+        if card.name.contains("魔剑") {
+            self.actor_mut(actor_side).fate.mo_jian_used_count += 1;
+        }
         if self
             .active_mechanisms
             .has(super::ActiveMechanisms::BENG_QUAN)
@@ -108,8 +103,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let mut attacked = false;
         match base_id {
             7_000_111 => {
-                // Card_7000111（五行阵旗）：每次 GetNextParam 选中的手牌作为临时牌完整执行（isTempCard），
-                // 之后若该牌配置 actionAgain 则 ExActionAgain+1（IL_01c1/IL_0419）。奇数格（1 基）自身减
+                // Card_7000111（五行阵旗）：每次 GetNextParam 选中的手牌作为临时牌完整执行（isTempCard）。
+                // 之后若该牌配置 actionAgain 则 ExActionAgain+1（/）。奇数格（1 基）自身减
                 // otherParams[1] 生命并再次行动；偶数格再取一个参数执行第二张。
                 // 真实回放缺参数仍按 missing-decision 拒绝；仅当存在 synthetic_seed（env/自对弈合成战斗）
                 // 且 tape 为空时，按卡面从开局手牌推导第 1 张[五行灵阵]（封顶 otherParams[0] 级）与[五行灵印]（无则 -1）。
@@ -152,7 +147,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         }
                     }
                 }
-                if slot.is_multiple_of(2) {
+                if self.active_grid_number().map_or(slot.is_multiple_of(2), |g| g.rem_euclid(2) == 0) {
                     self.modify_actor_hp(actor_side, -other_param(card, 1).max(0), false, false);
                     self.modify_extra_actions(actor_side, 1);
                 } else {
@@ -286,7 +281,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             7_000_065 => {
                 // Card_7000065.OnExecuted: ExecuteTemporaryCard is deliberately
-                // routed through the five existing 五灵印 handlers.  Besides
+                // routed through the five existing 五灵印 handlers. Besides
                 // preserving their element-specific side effects, this keeps
                 // temporary-card lifecycle semantics (and invocation order)
                 // identical to the original client.
@@ -336,7 +331,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.modify_actor_max_hp(actor_side, hp_gain);
                     self.modify_actor_hp(actor_side, hp_gain, false, false);
                 }
-                // Card_7000020.cs:97 CheckWuXing(JiHuoShuiLing)（卡组含
+                // Card_7000020 CheckWuXing(JiHuoShuiLing)（卡组含
                 // 7030077|7040077 五行刺恒真），不是仅看水灵激活。
                 if self.check_wu_xing(actor_side, Element::Water) {
                     self.actor_mut(actor_side).elements.water_stealth +=
@@ -364,7 +359,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.gain_sharpness(actor_side, other_param(card, 0).max(0) + bonus);
             }
             7_000_026 => {
-                // 原版 Card_7000026.cs:62-64 金灵激活时读持有者持久
+                // 原版 Card_7000026-64 金灵激活时读持有者持久
                 // ActualDamage(302)（残留 + 本卡）→ 锋锐 +302/2。
                 attacked |= self.attack_by_config(actor_side, card, 0, slot);
                 let actual_damage = self.actor(actor_side).turn.actual_damage_carry;
@@ -384,12 +379,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             7_000_033 => {
-                // Card_7000033.cs:46-50（土灵•流沙）：[土灵] 分支走完整
+                // Card_7000033-50（土灵•流沙）：[土灵] 分支走完整
                 // CardActionBase.CheckWuXing（激活 / 龙马精神 / UsedWuXing
                 // 相生链 / 卡组含 7030077|7040077 五行刺恒真），不是仅看
                 // 土灵激活。oracle 锚点：hf-latest-32308000-16f9c778
                 // pa_97e3e9df cp13 p2.hp 84（原版 21 = 9 +
-                // 72 失去防御/6：卡组含 7040077 恒真；引擎 96 = 无加成 9）、
+                // 72 失去防御/6：卡组含 7040077 恒真；引擎 96 = 无加成 9）。
                 // pa_c7c28408 cp15（同构 -3）。
                 let bonus = if self.check_wu_xing(actor_side, Element::Earth) {
                     let divisor = other_param(card, 0).max(1);
@@ -404,7 +399,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 attacked |= self.attack_by_config(actor_side, card, 0, slot);
             }
             7_000_035 => {
-                // 金灵•铁骨 Card_7000035.cs:80-82 —— CheckWuXing(src,
+                // 金灵•铁骨 Card_7000035-82 —— CheckWuXing(src,
                 // JiHuoJinLing) 完整语义（激活 / 上次使用五行及相生链 /
                 // 龙马精神 / 卡组含 7030077|7040077 五行刺时恒真），不是
                 // 仅看金灵激活。oracle 锚点：hf-latest-32308000-16f9c778
@@ -441,8 +436,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             7_000_039 => {
-                // 原版 Card_7000039.cs:95-108 火灵激活且持 ActualDamage(302)
-                // 时减对方生命上限 302×otherParams[0]——与 413 焚花印同构，
+                // 原版 Card_7000039-108 火灵激活且持 ActualDamage(302)
+                // 时减对方生命上限 302×otherParams[0]——与 413 焚花印同构。
                 // 读持有者持久 302（残留 + 本卡）。
                 attacked |= self.attack_by_config(actor_side, card, 0, slot);
                 let actual_damage = self.actor(actor_side).turn.actual_damage_carry;
@@ -454,7 +449,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             7_000_040 => {
-                // Card_7000040.cs:81（土灵•绝壁）[土灵] 分支走完整
+                // Card_7000040（土灵•绝壁）[土灵] 分支走完整
                 // CheckWuXing（含卡组 7040077 五行刺恒真），非仅激活判断。
                 let bonus = if self.check_wu_xing(actor_side, Element::Earth) {
                     let divisor = other_param(card, 0).max(1);
@@ -482,8 +477,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.modify_actor_hp(actor_side, other_param(card, 1), false, false);
             }
             7_000_047 => {
-                // 土灵·韵金：土灵分支先加防，再把当前防御清空并重新获得，
-                // 因而新旧防御都会计入本回合失防；金灵分支随后读取该累计值。
                 if self.check_wu_xing(actor_side, Element::Earth) {
                     self.gain_defense(actor_side, other_param(card, 0).max(0));
                     let defense = self.actor(actor_side).core.defense.max(0);
@@ -541,7 +534,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // JiHuoShuiLing)（激活 / 龙马精神 / UsedWuXing 相生链 /
                 // 卡组含 7030077|7040077 五行刺恒真），不是仅看水灵激活。
                 // oracle 锚点：hf-32308000 pa_903ecc8a cp[9]
-                // p2.maxHp 125（引擎 107：卡组含 7040077 时原版恒真，
+                // p2.maxHp 125（引擎 107：卡组含 7040077 时原版恒真。
                 // 引擎 last_element 非水漏判 +18/+18）。
                 if self.check_wu_xing(actor_side, Element::Water) {
                     let amount = other_param(card, 1).max(0)
@@ -568,7 +561,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             7_000_062 => {
                 self.apply_configured_defense(actor_side, card);
-                // Card_7000062.cs:97 CheckWuXing(JiHuoTuLing)（卡组含
+                // Card_7000062 CheckWuXing(JiHuoTuLing)（卡组含
                 // 7030077|7040077 五行刺恒真），不是仅看土灵激活。
                 if self.check_wu_xing(actor_side, Element::Earth) {
                     self.actor_mut(actor_side).elements.earth_cliff_counter +=
@@ -611,7 +604,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.activate_element(actor_side, Element::Water);
             }
             371 => {
-                // Card_371.cs: Attack(attack, attackCount + src.GetWuXingActiveNumber()).
+                // Card_371.cs: Attack(attack, attackCount + src.GetWuXingActiveNumber).
                 let attack = card.attack.unwrap_or(0).max(0);
                 let attack_count =
                     card.attack_count.unwrap_or(1).max(0) + self.wu_xing_active_number(actor_side);
@@ -633,11 +626,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         card: &CardDefinition,
         slot: usize,
     ) -> bool {
-        // 已证伪的假设（2026-08-08，DIAG_20260808_hf_32219000 采集 B A-2）：
+        // 已证伪的假设（2026-08-08，DIAG_20260808_hf_32219000 采集 B A-2）。
         // pa_0a7d7655 cp[5] 五行流转 temp 执行 烈燎原 原版承伤
         // 44 vs 引擎 36，曾假设「temp 执行在激活火灵分支后追加一段基础攻击
         // （attack，不加加攻）」。全批次验证：该追加在 mirror-32219000 批次
-        // 回归 165 例（含全部 五行流转→烈燎原 temp 场景），仅 r15 1 例吻合，
+        // 回归 165 例（含全部 五行流转→烈燎原 temp 场景），仅 r15 1 例吻合。
         // 假设不成立、已回退。r15 的 +8 真实机制未明（烈燎原 temp 下
         // 激活火灵 delta 分支与 hp 钳制顺序的候选解释均被 checkpoint 数值
         // 排除），待事件级 oracle 证据再立项。
@@ -674,14 +667,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         direction: i64,
     ) -> Option<CardDefinition> {
         let next_card = active_neighbor_card(self.actor(actor_side), slot, direction)?.clone();
-        // 原版 Card_7000067.cs:60-66 的钳制比较读 CardConfig.rarity
+        // 原版 Card_7000067-66 的钳制比较读 CardConfig.rarity
         // （nextCardConfig.rarity vs card_.cardConfig.rarity），无 rarity
         // 字段的牌按 0 处理——不能沿用 id 档位推断（card_rarity）：梦•
         // 火灵聚炎（7020089/7040089 等，配置无 rarity）不会被钳制，按整卡
         // 执行（anima 3/4）。oracle 锚点：pa_d9bdc8ee
         // cp[0] p2.anima 3=0+3、t17u1 p1 15→5（2+8×1）；ac9dacde7087f49d/
         // round-13 cp[8] p1.anima 18=14+4、p2 81→43（2+18×2）、maxHp-38。
-        // 普通牌 7020022（配置 rarity 2）仍钳制到 7000022（锚点：
+        // 普通牌 7020022（配置 rarity 2）仍钳制到 7000022（锚点。
         // pa_c6ac176d t7u1 承伤 29）。
         let max_rarity = super::original_config::original_config_rarity(card.id);
         let next_rarity = super::original_config::original_config_rarity(next_card.id);

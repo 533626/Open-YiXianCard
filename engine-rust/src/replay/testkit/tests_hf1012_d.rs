@@ -34,7 +34,7 @@ fn parrot_refreshes_cheng_xin_using_the_copying_owner() {
 
     state.test_execute_one_card(PlayerSide::P1);
 
-    assert_eq!(state.p2.core.hp, 82); // 7 + 8 + 3 attack.
+    assert_eq!(state.p2.core.hp, 82);
     assert_eq!(
         (
             state.p1.core.hp,
@@ -115,8 +115,6 @@ fn zero_anima_point_star_still_attacks_with_staff_stance() {
 
 #[test]
 fn reverse_healing_damage_precedes_overflow_and_defense_reflection() {
-    // ModifyHp:10107 NiShi, then :10112 LingYuanWaiFang; losing defense
-    // reflects the first absorbed amount through TuLingJueBi (:10469-10471).
     let f = fixture(
         player(basic_deck(original_card(0))),
         player(basic_deck(original_card(0))),
@@ -138,8 +136,6 @@ fn reverse_healing_damage_precedes_overflow_and_defense_reflection() {
 
 #[test]
 fn vitality_bloom_fills_the_amplified_max_hp_without_overflow_damage() {
-    // ModifyHp:10061-10072 assigns hp=maxHp after ShengJiZhanFang's
-    // ModifyMaxHp; ShunYing also amplifies that maximum increase.
     let f = fixture(
         player(basic_deck(original_card(0))),
         player(basic_deck(original_card(0))),
@@ -174,16 +170,12 @@ fn vitality_bloom_fills_the_amplified_max_hp_without_overflow_damage() {
 
 #[test]
 fn nested_chain_attack_reads_live_temporary_frenzy_depth() {
-    // CardActionBase:2704-2706 raises depth to 2 inside the copied formation;
-    // IsKuangJian:12797-12800 rejects depth 2 when the granted stack is 1.
     let chain = original_card(1_000_064);
     let p1 = player(vec![original_card(1_000_108), chain.clone()]);
     let p2 = player(basic_deck(original_card(0)));
     let mut state = ReplayState::test_from_fixture(&fixture(p1, p2));
     state.p1.core.hp = 60;
     state.p1.sword.next_cards_as_frenzy_sword = 1;
-    // At 100%, stale classification heals 1 on each of the four hits.
-    // At 50%, truncation would hide that bug by making every heal zero.
     state.p1.sword.frenzy_sword_zero = 100;
 
     state.apply_temporary_card_effect(PlayerSide::P1, &chain, 1);
@@ -194,8 +186,6 @@ fn nested_chain_attack_reads_live_temporary_frenzy_depth() {
 
 #[test]
 fn turtle_footwork_stays_suppressed_during_pending_hexagram_damage() {
-    // OnTurnEnded:6326-6331 grants pending hexagram before :6395-6401
-    // clears LingGuiMiZongBuShengXiao. The pending 1 hexagram deals 3 damage.
     let p1 = player(basic_deck(original_card(0)));
     let mut p2 = player(basic_deck(original_card(2_000_010)));
     p2.talents = vec![36, 195];
@@ -215,7 +205,6 @@ fn turtle_footwork_stays_suppressed_during_pending_hexagram_damage() {
 
 #[test]
 fn fire_rope_orchid_clamps_hp_before_its_owner_opening_damage() {
-    // OnBattleStarted:2052 HuoSuoLan precedes this owner's TriggerOpening.
     let mut p1 = player(basic_deck(original_card(11_000_023)));
     p1.permanent_buff_temp_datas.insert("10017".into(), 4);
     let p2 = player(basic_deck(original_card(0)));
@@ -225,5 +214,64 @@ fn fire_rope_orchid_clamps_hp_before_its_owner_opening_damage() {
         (state.p1.core.hp, state.p2.core.hp, state.p2.core.max_hp),
         (97, 93, 96)
     );
-    assert_eq!(state.p2.turn.lose_hp_count, 3); // max-HP clamping is not ModifyHp.
+    assert_eq!(state.p2.turn.lose_hp_count, 3);
+}
+
+#[test]
+fn buff_830_observes_peak_single_hp_loss_per_side() {
+    let p1 = player(basic_deck(original_card(19)));
+    let p2 = player(basic_deck(original_card(19)));
+    let mut state = ReplayState::test_from_fixture(&fixture(p1, p2));
+    for delta in [-9, -6, 4, -8] {
+        state.modify_actor_hp(PlayerSide::P1, delta, false, false);
+    }
+    state.modify_actor_hp(PlayerSide::P2, -2, false, false);
+
+    assert_eq!(state.p1.turn.lose_hp_count, 23);
+    assert_eq!(
+        state.p1.machine_buffs_with(&crate::replay::machine_buffs::ZERO_BUFF_COUNTERS)[&830],
+        9
+    );
+    assert_eq!(
+        state.p2.machine_buffs_with(&crate::replay::machine_buffs::ZERO_BUFF_COUNTERS)[&830],
+        2
+    );
+}
+
+#[test]
+fn buffs_831_832_accumulate_at_attack_and_roll_at_owner_end() {
+    use crate::replay::machine_buffs::ZERO_BUFF_COUNTERS;
+    let p1 = player(basic_deck(original_card(19)));
+    let p2 = player(basic_deck(original_card(19)));
+    let mut state = ReplayState::test_from_fixture(&fixture(p1, p2));
+
+    state.apply_turn_start_phases(PlayerSide::P1);
+    state.apply_attack(PlayerSide::P1, 4, 0);
+    assert_eq!(state.p1.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&832], 4);
+
+    state.flush_actual_damage_carry(PlayerSide::P1);
+    state.apply_turn_end_phases(PlayerSide::P1);
+    assert_eq!(state.p1.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&832], 0);
+    assert_eq!(state.p1.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&831], 4);
+
+    state.apply_turn_start_phases(PlayerSide::P2);
+    state.apply_attack(PlayerSide::P1, 3, 0);
+    assert_eq!(state.p1.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&832], 3);
+    state.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!(state.p1.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&831], 4);
+    assert_eq!(state.p1.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&832], 3);
+    assert_eq!(state.p2.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&831], 0);
+}
+
+#[test]
+fn buff_829_snapshots_hp_before_the_meditation_cost() {
+    use crate::replay::machine_buffs::ZERO_BUFF_COUNTERS;
+    let mut p1 = player(basic_deck(original_card(19)));
+    let p2 = player(basic_deck(original_card(19)));
+    p1.talents.push(179);
+    let expected = p1.base_max_hp + p1.extra_max_hp.unwrap_or(0);
+    let state = ReplayState::test_from_fixture(&fixture(p1, p2));
+
+    assert!(state.p1.core.hp < expected);
+    assert_eq!(state.p1.machine_buffs_with(&ZERO_BUFF_COUNTERS)[&829], expected);
 }
