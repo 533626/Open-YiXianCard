@@ -1,6 +1,4 @@
 use super::*;
-#[cfg(feature = "private-fixtures")]
-use crate::fixture::load_fixture_file;
 use crate::fixture::{BattleFixture, FixturePlayer};
 use crate::model::{CardDefinition, PlayerSide};
 
@@ -92,30 +90,6 @@ fn ming_ye_mi_zong_uses_current_stack_for_first_hp_loss_reward() {
         ),
         (1, 1, 3)
     );
-}
-
-#[cfg(feature = "private-fixtures")]
-#[test]
-fn ming_ye_mi_zong_resets_after_all_late_turn_end_hp_changes() {
-    let fixture = load_fixture_file("tests/data-driven/mirror_32028000_round-14.json")
-        .expect("data-driven A2 fixture");
-    let mut state = ReplayState::test_from_fixture(&fixture);
-
-    for _ in 0..3 {
-        state.test_play_actor_turn();
-        state.test_advance_actor();
-    }
-    assert_eq!(
-        (
-            state.p1.mirage_ronghui.first_hp_loss_reward,
-            state.p1.mirage_ronghui.first_hp_loss_reward_triggered,
-            state.p1.core.anima,
-        ),
-        (1, 0, 1)
-    );
-
-    state.test_play_actor_turn();
-    assert_eq!(state.p1.core.anima, 2);
 }
 
 #[test]
@@ -552,24 +526,4 @@ fn inherited_beng_quan_chan_is_prevented_by_exorcism() {
     assert_eq!(state.p1.beng.beng_quan_chan, 0);
     assert_eq!(state.p2.fate.exorcism, 0);
     assert_eq!(state.p2.status.external_injury, 0);
-}
-
-#[cfg(feature = "private-fixtures")]
-#[test]
-fn eswmbqw_round19_wan_mo_shi_xin_qu_before_frenzy_sword_zero_lifesteal_is_exact() {
-    let fixture = load_fixture_file("tests/data-driven/eswmbqw_round-19.json")
-        .expect("offline pa_43f28c44/round-19 fixture");
-    let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run(&fixture);
-    assert!(
-        summary.matches_fixture(&fixture),
-        "pa_43f28c44/round-19 exact mismatch — expected winner={:?} actorTurn={} hpDelta={}, \
-         actual winner={:?} actorTurn={} hpDelta={}",
-        fixture.expected.winner_side,
-        fixture.expected.actor_turn_count,
-        fixture.expected.hp_delta_p1_minus_p2,
-        summary.winner_side,
-        summary.actor_turn_count,
-        summary.hp_delta_p1_minus_p2,
-    );
 }

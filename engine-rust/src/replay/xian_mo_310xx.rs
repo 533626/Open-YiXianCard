@@ -21,15 +21,69 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         false
     }
 
+    fn marked_grid_param(
+        &mut self,
+        side: crate::model::PlayerSide,
+        strategy: i64,
+        source: i64,
+        used: bool,
+    ) -> i64 {
+        use super::original_config as cfg;
+        // CardActionBase.GetNextParam runs on every visit, including the zero
+        // sentinel. Never replace an observed parameter or infer one in strict replay.
+        if !self.decision_tape.is_empty() || self.synthetic_seed_for(side).is_none() {
+            return self.consume_card_param(side);
+        }
+        let options = if used {
+            vec![0]
+        } else if strategy == 35002 {
+            vec![1]
+        } else if let (Some(sect), Some(realm)) = (
+            self.actor(side)
+                .identity
+                .character_id
+                .and_then(cfg::sect_name_of_character),
+            cfg::original_card_realm_level(source),
+        ) {
+            // 35001: estimate the pool from the caster's sect and the marked
+            // card's realm and rank. The server's sampling weights are unknown.
+            let candidates: Vec<i64> = cfg::synthetic_sect_card_ids(sect)
+                .into_iter()
+                .filter(|&id| {
+                    cfg::original_card_realm_level(id) == Some(realm)
+                        && cfg::original_config_rarity(id) == cfg::original_config_rarity(source)
+                        && !cfg::original_card_is_hidden_or_mi_shu(id)
+                        && cfg::catalog_card(id).is_some_and(|c| {
+                            matches!(
+                                c.definition.card_type.as_ref().map(|t| t.value),
+                                None | Some(0 | 3)
+                            )
+                        })
+                })
+                .collect();
+            // FanXu has no ordinary, non-hidden sect cards in this catalog.
+            // Seeded simulation treats the empty legal draw as no extra card,
+            // matching the client's non-positive parameter branch. An observed
+            // tape always takes precedence; this is not a server receipt.
+            if candidates.is_empty() && realm == 6 { vec![0] } else { candidates }
+        } else {
+            Vec::new()
+        };
+        self.consume_required_decision_or_synthetic(side, strategy, options, |s, ids| {
+            s.synthetic_pick(side, strategy, ids)
+        })
+        .unwrap_or(-1)
+    }
+
     pub(super) fn apply_xian_mo_350xx_chain(
         &mut self,
         actor_side: crate::model::PlayerSide,
-        _card: &crate::model::CardDefinition,
+        card: &crate::model::CardDefinition,
         slot: usize,
         repetition_ctx: &super::flow::EffectRepetitionContext<'_>,
         repetition_index: i64,
         effect_card: &super::RuntimeCard,
-    ) {
+    ) -> Option<bool> {
         let (has_35001, has_35002, has_35003) = {
             let strategies = &self.actor(actor_side).identity.xian_mo_strategies;
             (
@@ -39,7 +93,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             )
         };
         if !has_35001 && !has_35002 && !has_35003 {
-            return;
+            return None;
         }
         let fu_mo_grid = |state: &Self, id: i64| -> i64 {
             state
@@ -50,9 +104,10 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 .copied()
                 .unwrap_or(0)
         };
+        let mut rerun_result = None;
         if has_35002
             && slot as i64 == fu_mo_grid(self, 35002)
-            && self.consume_card_param(actor_side) == 1
+            && self.marked_grid_param(actor_side, 35002, card.id, repetition_ctx.was_slot_used) == 1
         {
             let rerun_action_again = self.execute_selected_card_effect_repetition(
                 actor_side,
@@ -61,12 +116,11 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 repetition_index,
                 super::effect_invocation::EffectInvocationKind::Repeated,
             );
-            if rerun_action_again {
-                self.modify_extra_actions(actor_side, 1);
-            }
+            rerun_result = Some(rerun_action_again);
         }
         if has_35001 && slot as i64 == fu_mo_grid(self, 35001) {
-            let dst = self.consume_card_param(actor_side);
+            let dst =
+                self.marked_grid_param(actor_side, 35001, card.id, repetition_ctx.was_slot_used);
             if dst > 0 {
                 self.execute_xian_mo_ke_wen_extra_card(actor_side, slot, dst);
             }
@@ -92,6 +146,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 self.execute_xian_mo_ke_wen_extra_card(actor_side, slot, dst);
             }
         }
+        rerun_result
     }
 
     fn execute_xian_mo_ke_wen_extra_card(
@@ -143,8 +198,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         &mut self,
         actor_side: crate::model::PlayerSide,
         card: &crate::model::CardDefinition,
-        slot: usize,
-        is_temporary: bool,
     ) {
         if card.name.contains("猫")
             && self
@@ -174,24 +227,15 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.apply_physique_amount(actor_side, 3);
             self.gain_attack_bonus(actor_side, 1);
         }
-        if super::support::normalized_base_id(card) == 1000063
-            && self
-                .actor(actor_side)
-                .identity
-                .xian_mo_strategies
-                .contains(&31002)
-        {
-            let anima = self.actor(actor_side).core.anima.max(0);
-            if anima > 0 {
-                self.gain_defense(actor_side, anima);
-            }
-            if self.is_xian_mo_effective(actor_side, 31002, 13) {
-                let damage = anima;
-                if damage > 0 {
-                    self.apply_damage(actor_side, damage, false, false, false);
-                }
-            }
-        }
+    }
+
+    pub(super) fn apply_xian_mo_310xx_after_enchantments(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        card: &crate::model::CardDefinition,
+        slot: usize,
+        is_temporary: bool,
+    ) {
         if super::original_config::original_card_realm_level(card.id) == Some(5)
             && self.is_xian_mo_effective(actor_side, 31018, 11)
         {
@@ -395,22 +439,37 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         }
     }
 
+    pub(super) fn apply_xian_mo_31002_before_after_card_followups(
+        &mut self,
+        side: crate::model::PlayerSide,
+        card: &crate::model::CardDefinition,
+    ) {
+        if super::support::normalized_base_id(card) == 1000063
+            && self
+                .actor(side)
+                .identity
+                .xian_mo_strategies
+                .contains(&31002)
+        {
+            let anima = self.actor(side).core.anima.max(0);
+            if anima > 0 {
+                self.gain_defense(side, anima);
+            }
+            if self.is_xian_mo_effective(side, 31002, 13) {
+                let damage = anima;
+                if damage > 0 {
+                    self.apply_damage(side, damage, false, false, false);
+                }
+            }
+        }
+    }
+
     pub(super) fn apply_xian_mo_310xx_after_card(
         &mut self,
         side: crate::model::PlayerSide,
         card: &crate::model::CardDefinition,
         is_temporary: bool,
     ) {
-        if card.id == 19 && self.is_xian_mo_effective(side, 31009, 8) {
-            let anima = self.actor(side).core.anima.max(0);
-            if anima >= 2 {
-                self.actor_mut(side).sword.sword_energy += anima / 2;
-            }
-            let energy = self.actor(side).sword.sword_energy.max(0);
-            if energy > 0 {
-                self.apply_damage(side, energy, false, false, false);
-            }
-        }
         if super::support::normalized_base_id(card) == 73
             && !is_temporary
             && self.is_xian_mo_effective(side, 31042, 12)

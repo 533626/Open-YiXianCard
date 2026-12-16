@@ -75,7 +75,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.apply_jing_lei_on_attack_segment(actor_side);
         }
         // Per-hit sampling: record the target's hp/def before this hit lands,
-        // then again after the whole attack settles, so the browser can show
+        // then again after the whole attack settles, so traces can show
         // per-hit damage the way the original client's TmpFloatingText does.
         // Only Detailed mode and only inside a card effect (event_index known);
         // observation never changes the battle. This is the single choke point
@@ -217,8 +217,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             0
         };
-        let xian_mo_31046_bonus = if is_card_segment
-            && actor.identity.xian_mo_strategies.contains(&31046)
+        let xian_mo_31046_bonus = if actor.identity.xian_mo_strategies.contains(&31046)
             && self.active_effect_base_id() == 220
         {
             let divisor = if self.xian_mo_effective_at(actor_side, 31046, 15) {
@@ -230,7 +229,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             0
         };
-        let xian_mo_31048_bonus = if self.active_effect_card_id() > 0
+        let xian_mo_31048_bonus = if !self.effect_invocation_stack.is_empty()
             && (self.active_effect_is_beng_quan() || actor.beng.beng_tian_step > 0)
             && self.xian_mo_effective_at(actor_side, 31048, 8)
         {
@@ -657,7 +656,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         let target_hp_before = self.actor(target_side).core.hp;
         let target_defense_before = self.actor(target_side).core.defense;
-        let hp_lost = self.apply_attack_damage(
+        let signed_hp_loss = self.apply_attack_damage(
             actor_side,
             final_without_sharpness,
             sharpness,
@@ -666,6 +665,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             shatter_defense,
             ignore_guard,
         );
+        let hp_lost = signed_hp_loss.max(0);
         let dream_reflection_incoming = dream_mirage_reflection.then_some(amount_without_sharpness);
         if attack_trace_enabled() {
             eprintln!(
@@ -733,7 +733,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             } else {
                 0
             };
-            if hp_lost >= threshold {
+            // Native ApplyDamage compares signed OnHit; 移花接木 healing is below zero.
+            if signed_hp_loss >= threshold {
                 self.actor_mut(actor_side).elements.spring_flow -= 1;
                 if hp_lost > 0 {
                     let momentum_gain = hp_lost / 5;

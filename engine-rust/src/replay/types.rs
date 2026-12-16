@@ -37,15 +37,15 @@ pub struct ReplayEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ReplayUiEvent {
+pub struct ReplayFrameEvent {
     pub turn: i64,
     pub kind: ReplayEventKind,
     pub actor: PlayerSide,
     pub slot: Option<usize>,
     pub card_id: Option<i64>,
     pub card_name: Option<String>,
-    pub p1: ReplayUiPlayerSnapshot,
-    pub p2: ReplayUiPlayerSnapshot,
+    pub p1: ReplayFramePlayerSnapshot,
+    pub p2: ReplayFramePlayerSnapshot,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
@@ -159,18 +159,18 @@ pub struct ReplayPlayerSnapshot {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ReplayUiPlayerSnapshot {
+pub struct ReplayFramePlayerSnapshot {
     #[serde(flatten)]
     pub parity: ReplayPlayerSnapshot,
     pub momentum_limit: i64,
     pub last_element: Option<&'static str>,
     pub card_queue: Vec<usize>,
-    pub slots: Vec<ReplayUiCardSlotSnapshot>,
+    pub slots: Vec<ReplayFrameCardSlotSnapshot>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ReplayUiCardSlotSnapshot {
+pub struct ReplayFrameCardSlotSnapshot {
     pub index: usize,
     pub card_id: i64,
     pub base_id: i64,
@@ -212,7 +212,7 @@ pub(super) enum ReplayObservationMode {
     None,
     Events,
     Parity,
-    Ui,
+    Frames,
     Detailed,
 }
 
@@ -222,11 +222,11 @@ impl ReplayObservationMode {
     }
 
     pub(super) fn is_parity(self) -> bool {
-        matches!(self, Self::Parity | Self::Ui)
+        matches!(self, Self::Parity | Self::Frames)
     }
 
-    pub(super) fn is_ui(self) -> bool {
-        self == Self::Ui
+    pub(super) fn records_frames(self) -> bool {
+        self == Self::Frames
     }
 
     pub(super) fn is_detailed(self) -> bool {
@@ -239,12 +239,12 @@ pub(crate) struct ReplayObservationRuntime {
     pub(super) prevention: Vec<ReplayPreventionPair>,
     pub(super) mode: ReplayObservationMode,
     pub(super) events: Vec<ReplayEvent>,
-    pub(super) ui_events: Vec<ReplayUiEvent>,
+    pub(super) frame_events: Vec<ReplayFrameEvent>,
     pub(super) detailed_events: Vec<ReplayDetailedEvent>,
     pub(super) detailed_steps: Vec<ReplayDetailedStep>,
     // / Per-hit attack segments sampled inside `attack_by_config`'s loop in
     // / Detailed mode only. Each segment records the target's hp/def before and
-    // / after one hit, so the browser can show per-hit damage the way the
+    // / after one hit, so traces can show per-hit damage the way the
     // / original client's `TmpFloatingText` does (百杀 4 段 8 攻 → 4 个独立数字)
     // / instead of a single net diff. Observation-only: sampling never changes
     // / the battle, so `winner / actorTurn / hpDelta` are unaffected.

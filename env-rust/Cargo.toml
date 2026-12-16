@@ -1,0 +1,33 @@
+[package]
+name = "yixian-env-rust"
+version = "0.1.0"
+edition = "2021"
+description = "Whole-match RL environment for Open-YiXianCard (battle delegated to yixian-engine-rust)"
+license = "MIT"
+publish = false
+
+[features]
+default = []
+
+[[bin]]
+name = "global_env"
+path = "src/bin/global_env.rs"
+
+[lib]
+name = "yixian_env"
+path = "src/lib.rs"
+
+[dependencies]
+yixian-engine-rust = { path = "../engine-rust" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+thiserror = "2"
+rayon = "1"
+
+[profile.release]
+lto = "fat"
+codegen-units = 1
+opt-level = 3
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

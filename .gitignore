@@ -1,6 +1,4 @@
-node_modules/
-dist/
-public/build/
 engine-rust/target/
+env-rust/target/
 *.log
 .DS_Store

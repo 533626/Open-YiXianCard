@@ -250,6 +250,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnStartPhase::InfiniteHexagramPlate => {
+                    if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI) {
+                        self.apply_mirage_infinity_plate_at_turn_start(actor_side);
+                    }
                     if self.actor(actor_side).astrology.infinite_hexagram_plate > 0 {
                         self.gain_hexagram(
                             actor_side,

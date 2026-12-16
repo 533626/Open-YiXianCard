@@ -87,7 +87,7 @@ fn run_wolf_crystal_case(case: &WolfCrystalCase) {
 crate::data_driven_cases! {
     table: WOLF_CRYSTAL_CASES,
     run: run_wolf_crystal_case,
-    suite: "replay::tests_hf1012_d::wolf_crystal_uses_signed_current_hp_and_ceiling",
+    suite: "replay::tests_battle_interactions::wolf_crystal_uses_signed_current_hp_and_ceiling",
     valid: wolf_crystal_uses_signed_current_hp_case_table_is_valid,
     cases: [
         wolf_crystal_uses_signed_current_hp_and_ceiling_before_neg49 => 0,

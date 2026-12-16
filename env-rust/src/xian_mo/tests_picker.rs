@@ -1,0 +1,848 @@
+//! `PickXianMoCard` protocol + the 43 interactive picker strategies
+//! (`PickerId` lists in `picker.rs`).
+//!
+//! Every test uses the pinned original table projection and the real
+//! season-10 pool, so candidate predicates are checked against
+//! actual `CardConfig` rows (names, realms, sects, careers, stars).
+
+use super::*;
+
+use crate::global_env::{GamePhase, GlobalAction, GlobalError, MatchConfig, MatchState, ProfileId};
+
+fn tables() -> XianMoTables {
+    let dir = crate::tables::fixed_config_dir();
+    XianMoTables::load(dir).unwrap()
+}
+
+fn card_table() -> crate::cards::CardTable {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../shared/data/original-card-configs.json");
+    crate::cards::CardTable::load(&path).unwrap()
+}
+
+fn pool_season10() -> crate::card_pool::CardPool {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../shared/data/original-card-configs.json");
+    crate::card_pool::CardPool::from_card_configs_for_season(&path, 2_000_004, 7, 10).unwrap()
+}
+
+fn held_state(id: i64) -> XianMoState {
+    let mut state = XianMoState {
+        strategies: vec![XianMoSelection {
+            id: 1,
+            pendings: vec![id, 2001, 2002, 2],
+            selected: id,
+        }],
+        ..Default::default()
+    };
+    state.temp_datas.insert(id, 0);
+    state.counters.insert(id, 0);
+    state
+}
+
+#[allow(clippy::too_many_arguments)]
+fn use_with(
+    t: &XianMoTables,
+    state: &mut XianMoState,
+    round: u32,
+    id: i64,
+    life: &mut i64,
+    hand: &mut Vec<i64>,
+    exp: &mut i64,
+    grid: &mut [i64],
+    pool: Option<&mut crate::card_pool::CardPool>,
+    cards: Option<&crate::cards::CardTable>,
+    career: Option<i64>,
+    level: i64,
+    rng: &mut crate::offers::OfferRng,
+) -> crate::global_env::GlobalResult<()> {
+    apply_use(
+        t, state, round, id, &mut 3, life, &mut 0, hand, exp, grid, pool, cards, career, level,
+        2, rng,
+    )
+}
+
+#[test]
+fn picker_id_lists_cover_all_evidenced_rows() {
+    let mut all: Vec<i64> = Vec::new();
+    all.extend(PICKER_COUNTABLE_IDS.iter().copied());
+    all.extend(PICKER_COOLDOWN_IDS.iter().copied());
+    all.extend(PICKER_SELECT_IDS.iter().copied());
+    all.extend(PICKER_EFFEFFECT_IDS.iter().copied());
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(
+        all,
+        vec![
+            2007, 5003, 5006, 7015, 7029, 7045, 7073, 7114, 10001, 10003, 11001, 11002,
+            11003, 11004, 15019, 15022, 15023, 15024, 16003, 16019, 18005, 19001, 19002,
+            19003, 19004, 21001, 21002, 21003, 21004, 21005, 21006, 21007, 23047, 23056,
+            23073, 23081, 23082, 23083, 23084, 24006, 25001, 25002, 26004, 28002, 31012, 33015, 37001
+        ]
+    );
+    assert_eq!(all.len(), 47);
+    let t = tables();
+    let current = XianMoTables::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..").join(crate::tables::CONFIG_DIR)).unwrap();
+    for &id in &all {
+        let row = if id == 28002 { current.strategy(id) } else { t.strategy(id) };
+        assert!(row.is_some(), "strategy {id} has a config row");
+        assert!(row.unwrap().is_available, "{id} isAvailable");
+    }
+    assert!(!UNMODELED_MATCH_EFFECT_STRATEGIES.contains(&7114));
+}
+
+#[test]
+fn fixed_set_pickers_pay_exp_and_grant_chosen() {
+    let t = tables();
+    let cards = card_table();
+    {
+        let mut state = held_state(5003);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 5003, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        assert_eq!(exp, 4);
+        assert_eq!(state.counters.get(&5003), Some(&1));
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.strategy_id, 5003);
+        assert_eq!(pick.candidates, vec![280, 281, 322]);
+        assert!(!pick.remove_from_pool);
+        let granted = apply_card_pick(&mut state, 2, &mut hand, Some(&mut pool)).unwrap();
+        assert_eq!(granted, 322);
+        assert_eq!(hand, vec![322]);
+        assert!(state.pending_card_pick.is_none());
+        let mut rng = crate::offers::OfferRng::new(1);
+        assert!(matches!(
+            use_with(&t, &mut state, 5, 5003, &mut life, &mut hand, &mut exp, &mut grid,
+                     Some(&mut pool), Some(&cards), None, 2, &mut rng),
+            Err(GlobalError::IllegalAction(_))
+        ));
+    }
+    {
+        let mut state = held_state(7114);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(2);
+        use_with(&t, &mut state, 5, 7114, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.candidates, vec![7000068, 7000069, 7000070, 7000071, 7000072]);
+        apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
+        assert_eq!(hand, vec![7000068]);
+    }
+}
+
+#[test]
+fn pick_validates_index_and_pending_blocks_uses() {
+    let t = tables();
+    let cards = card_table();
+    let mut state = held_state(5003);
+    let mut pool = pool_season10();
+    let mut life = 100;
+    let mut hand = Vec::new();
+    let mut exp = 5;
+    let mut grid = vec![];
+    let mut rng = crate::offers::OfferRng::new(1);
+    use_with(&t, &mut state, 5, 5003, &mut life, &mut hand, &mut exp, &mut grid,
+             Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+    assert!(matches!(
+        apply_card_pick(&mut state, 3, &mut hand, Some(&mut pool)),
+        Err(GlobalError::IllegalAction(_))
+    ));
+    assert!(state.pending_card_pick.is_some());
+    assert!(hand.is_empty());
+    let mut rng = crate::offers::OfferRng::new(1);
+    assert!(matches!(
+        use_with(&t, &mut state, 5, 5003, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng),
+        Err(GlobalError::IllegalAction(_))
+    ));
+    let mut state2 = held_state(5001);
+    assert!(matches!(
+        apply_card_pick(&mut state2, 0, &mut hand, Some(&mut pool)),
+        Err(GlobalError::IllegalAction(_))
+    ));
+}
+
+#[test]
+fn trait_pair_pickers_sample_predicate_cards() {
+    let t = tables();
+    let cards = card_table();
+    type CardPred = (i64, fn(&crate::cards::CardInfo) -> bool);
+    let cases: &[CardPred] = &[
+        (23056, |i| i.name.contains("土灵") || i.name.contains("金灵")),
+        (23073, |i| i.name.contains("云剑") || i.name.contains("狂剑")),
+        (23081, |i| i.name.contains("崩拳") || i.physique > 0.0),
+        (23082, |i| i.desc.contains("灵气") || i.desc.contains("身法")),
+        (23083, |i| i.name.contains("雷") || i.name.contains("卦")),
+        (23084, |i| i.desc.contains("灵气") || i.desc.contains("生命")),
+    ];
+    for (id, pred) in cases {
+        let mut state = held_state(*id);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(*id as u64);
+        use_with(&t, &mut state, 5, *id, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 3, &mut rng).unwrap();
+        assert_eq!(exp, 4, "{id} pays -1 exp");
+        assert_eq!(state.counters.get(id), Some(&5), "{id} cooldown");
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.candidates.len(), 3, "{id} 3 random");
+        for c in &pick.candidates {
+            let info = cards.get(*c).unwrap();
+            assert!(pred(info), "{id} candidate {c} matches predicate ({})", info.name);
+            assert!(cards.realm(*c) >= 2, "{id} candidate {c} realm >= prev_realm 2");
+        }
+    }
+}
+
+#[test]
+fn career_pickers_enumerate_realm_gated_career_cards() {
+    let t = tables();
+    let cards = card_table();
+    for (id, career) in [(21001, 1), (21002, 2), (21003, 3), (21005, 5), (21006, 6), (21007, 7)] {
+        let mut state = held_state(id);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, id, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), Some(career), 2, &mut rng).unwrap();
+        assert_eq!(exp, 4, "{id} pays -1 exp");
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert!(!pick.candidates.is_empty(), "{id} open pick non-empty");
+        for c in &pick.candidates {
+            let info = cards.get(*c).unwrap();
+            assert_eq!(info.career, Some(career), "{id} candidate {c} career");
+            assert!(info.realm <= 2, "{id} candidate {c} realm <= level");
+            assert_eq!(crate::cards::card_star(*c), 1, "{id} candidate {c} star 1");
+        }
+    }
+    {
+        let mut state = held_state(21004);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(3);
+        use_with(&t, &mut state, 5, 21004, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), Some(4), 5, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        let career4: Vec<i64> = pick.candidates.iter().copied()
+            .filter(|c| cards.get(*c).and_then(|i| i.career) == Some(4)).collect();
+        assert!(!career4.is_empty(), "21004 includes career-4 cards");
+        assert_eq!(pick.candidates.len(), career4.len() + 6, "21004 adds 6 random");
+        for c in &pick.candidates {
+            assert!(cards.get(*c).and_then(|i| i.career).is_some(), "21004 all career");
+        }
+    }
+}
+
+#[test]
+fn pool_pickers_sample_and_remove_from_pool() {
+    let t = tables();
+    let cards = card_table();
+    for id in [2007, 15023, 25002] {
+        let mut state = held_state(id);
+        let mut pool = pool_season10();
+        let total0 = pool.remaining_total();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(id as u64);
+        use_with(&t, &mut state, 5, id, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        assert_eq!(exp, 4, "{id} pays -1 exp");
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.candidates.len(), 3, "{id} 3 random");
+        assert!(pick.remove_from_pool, "{id} removes from pool");
+        assert_eq!(pool.remaining_total(), total0, "{id} sampling is copy-free");
+        let chosen = pick.candidates[0];
+        apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
+        assert_eq!(hand, vec![chosen]);
+        assert_eq!(pool.remaining_total(), total0 - 1, "{id} resolve removes 1");
+    }
+}
+
+#[test]
+fn open_pool_pickers_list_current_pool() {
+    let t = tables();
+    let cards = card_table();
+    {
+        let mut state = held_state(15022);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 15022, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert!(pick.remove_from_pool);
+        assert!(!pick.candidates.is_empty());
+        for c in &pick.candidates {
+            let e = pool.entries.iter().find(|e| e.card_id == *c).unwrap();
+            assert_eq!(e.sect, Some(2), "15022 sect");
+        }
+    }
+    {
+        let mut state = held_state(25001);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 25001, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.candidates.len(), pool.entries.iter().filter(|e| e.remaining > 0).count());
+    }
+    {
+        let mut state = held_state(26004);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 26004, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 1, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert!(!pick.candidates.is_empty());
+        for c in &pick.candidates {
+            assert_eq!(cards.realm(*c), 1, "26004 current realm");
+        }
+    }
+    {
+        let mut state = held_state(23047);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 23047, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 3, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.candidates.len(), 3);
+        for c in &pick.candidates {
+            let e = pool.entries.iter().find(|e| e.card_id == *c).unwrap();
+            assert!(e.min_realm == 3 || e.min_realm == 2, "23047 realm/prev");
+        }
+    }
+}
+
+#[test]
+fn other_career_and_refine_pickers() {
+    let t = tables();
+    let cards = card_table();
+    {
+        let mut state = held_state(16003);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 16003, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), Some(2), 3, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.candidates.len(), 4);
+        for c in &pick.candidates {
+            let info = cards.get(*c).unwrap();
+            assert!(info.career.is_some() && info.career != Some(2), "16003 other career");
+            assert!(cards.realm(*c) >= 2, "16003 realm >= prev");
+        }
+    }
+    {
+        let mut state = held_state(16019);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 16019, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 3, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert!(!pick.candidates.is_empty());
+        for c in &pick.candidates {
+            assert!(cards.get(*c).and_then(|i| i.career).is_some(), "16019 career");
+        }
+    }
+    {
+        let mut state = held_state(15024);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = Vec::new();
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 15024, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.candidates.len(), 3);
+        for c in &pick.candidates {
+            let info = cards.get(*c).unwrap();
+            assert!(
+                cards.card_type(*c) == crate::cards::CARD_TYPE_REFINE || info.desc.contains("[炼化]"),
+                "15024 refine predicate {c}"
+            );
+        }
+    }
+}
+
+#[test]
+fn owned_copy_pickers_grant_level1_copies() {
+    let t = tables();
+    let cards = card_table();
+    let owned = 1000007;
+    assert!(cards.contains(owned));
+    {
+        let mut state = held_state(24006);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = vec![owned];
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 24006, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        assert_eq!(exp, 4);
+        assert_eq!(life, 100);
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert_eq!(pick.grant_star_override, Some(1));
+        assert!(pick.candidates.contains(&owned));
+        let n = hand.len();
+        apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
+        assert_eq!(hand.len(), n + 1);
+        assert_eq!(*hand.last().unwrap(), owned);
+    }
+    {
+        let mut state = held_state(15019);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = vec![owned];
+        let mut exp = 5;
+        let mut grid = vec![];
+        let mut rng = crate::offers::OfferRng::new(1);
+        use_with(&t, &mut state, 5, 15019, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+        assert_eq!(exp, 4);
+        assert_eq!(life, 94);
+        let pick = state.pending_card_pick.clone().unwrap();
+        assert!(pick.candidates.contains(&owned));
+    }
+    // No owned normal card: fail closed.
+    {
+        let mut state = held_state(24006);
+        let mut pool = pool_season10();
+        let mut life = 100;
+        let mut hand = vec![];
+        let mut exp = 5;
+        let mut grid = vec![0];
+        let mut rng = crate::offers::OfferRng::new(1);
+        assert!(matches!(
+            use_with(&t, &mut state, 5, 24006, &mut life, &mut hand, &mut exp, &mut grid,
+                     Some(&mut pool), Some(&cards), None, 2, &mut rng),
+            Err(GlobalError::IllegalAction(_))
+        ));
+        assert_eq!(exp, 5, "failed use does not pay");
+    }
+}
+
+#[test]
+fn picker_18005_sacrifices_rightmost_and_matches_type_star_realm() {
+    let t = tables();
+    let cards = card_table();
+    let mut state = held_state(18005);
+    let mut pool = pool_season10();
+    let mut life = 100;
+    let mut hand = vec![1000007];
+    let mut exp = 5;
+    let mut grid = vec![];
+    let mut rng = crate::offers::OfferRng::new(1);
+    use_with(&t, &mut state, 5, 18005, &mut life, &mut hand, &mut exp, &mut grid,
+             Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+    assert_eq!(life, 97, "18005 pays op[0]=3");
+    assert_eq!(exp, 5, "18005 has no exp cost");
+    assert!(hand.is_empty(), "18005 lost the sacrificed card");
+    let pick = state.pending_card_pick.clone().unwrap();
+    assert!(!pick.candidates.is_empty());
+    for c in &pick.candidates {
+        let info = cards.get(*c).unwrap();
+        assert_eq!(info.sect, Some(1), "18005 sect match");
+        assert_eq!(crate::cards::card_star(*c), 1, "18005 star match");
+        assert_eq!(cards.realm(*c), 1, "18005 realm match");
+    }
+    let mut state = held_state(18005);
+    let mut life = 100;
+    let mut hand: Vec<i64> = vec![];
+    let mut exp = 5;
+    let mut grid = vec![];
+    let mut rng = crate::offers::OfferRng::new(1);
+    assert!(matches!(
+        use_with(&t, &mut state, 5, 18005, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng),
+        Err(GlobalError::IllegalAction(_))
+    ));
+}
+
+#[test]
+fn select_time_1900x_opens_fixed_pick_and_grants_next_round() {
+    let t = tables();
+    let cards = card_table();
+    let mut state = XianMoState {
+        npc_display: vec![(19, 1)],
+        strategies: vec![XianMoSelection {
+            id: 1,
+            pendings: vec![19001, 19002, 19003, 19004],
+            selected: 0,
+        }],
+        ..Default::default()
+    };
+    let mut pool = pool_season10();
+    let mut hand = Vec::new();
+    let mut chance = 3;
+    let mut life = 100;
+    let mut extra_max_hp = 0;
+    let mut exp = 0;
+    let out = apply_select(
+        &t, &mut state, 1, 0, Some(&mut pool), Some(&cards), &mut hand, &[], &mut chance,
+        &mut life, &mut extra_max_hp, &mut exp, 1, None,
+    )
+    .unwrap();
+    assert_eq!(out, XianMoSelectOutcome::Strategy { id: 19001 });
+    let pick = state.pending_card_pick.clone().unwrap();
+    assert_eq!(pick.candidates, vec![282, 283, 284, 285]);
+    apply_card_pick(&mut state, 1, &mut hand, Some(&mut pool)).unwrap();
+    assert_eq!(hand, vec![283]);
+}
+
+#[test]
+fn effect_round_7045_opens_wuxing_pick() {
+    let t = tables();
+    let cards = card_table();
+    let mut state = XianMoState {
+        npc_display: vec![],
+        strategies: vec![XianMoSelection {
+            id: 1,
+            pendings: vec![7045, 2001, 2002, 2],
+            selected: 7045,
+        }],
+        ..Default::default()
+    };
+    let mut pool = pool_season10();
+    let mut hand = Vec::new();
+    let mut grid = vec![0, 0, 0];
+    let mut life = 100;
+    let mut extra_max_hp = 0;
+    let mut exp = 5;
+    let mut chance = 3;
+    let mut rng = crate::offers::OfferRng::new(1);
+    fire_round_start(
+        &t, &mut state, 3_000_001, 13, Some(&mut pool), Some(&cards), &mut hand, &mut grid,
+        &mut life, &mut extra_max_hp, &mut exp, &mut chance, 5, None, &mut rng,
+    )
+    .unwrap();
+    assert_eq!(exp, 4, "7045 pays -1 exp at effectRound");
+    let pick = state.pending_card_pick.clone().unwrap();
+    assert_eq!(pick.candidates, vec![373, 374, 375, 376, 377]);
+    assert_eq!(state.counters.get(&7045), Some(&1));
+}
+
+
+#[test]
+fn effect_round_28002_opens_paid_personal_pool_pick_once() {
+    let t = XianMoTables::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..").join(crate::tables::CONFIG_DIR)).unwrap();
+    let cards = card_table();
+    super::actions::check_selectable(&t, t.strategy(28002).unwrap()).unwrap();
+    let mut state = held_state(28002);
+    let mut pool = pool_season10();
+    let mut hand = Vec::new();
+    let mut grid = vec![0; 3];
+    let (mut life, mut hp, mut exp, mut chance) = (100, 0, 5, 3);
+    let mut rng = crate::offers::OfferRng::new(1);
+    let before = pool.remaining_for_seat(2, Some(2));
+    for _ in 0..2 {
+        fire_round_start(&t, &mut state, 2_000_004, 13, Some(&mut pool), Some(&cards),
+            &mut hand, &mut grid, &mut life, &mut hp, &mut exp, &mut chance, 5, Some(2), &mut rng).unwrap();
+    }
+    assert_eq!((hp, exp, chance), (30, 5, 3));
+    let pick = state.pending_card_pick.clone().unwrap();
+    assert_eq!(pick.strategy_id, 28002);
+    assert!(pick.remove_from_pool && !pick.candidates.is_empty());
+    assert!(pick.candidates.iter().all(|id| before[id] > 0 && cards.get(*id).is_some_and(|c| c.desc.contains("再次行动") || c.desc.contains("身法"))));
+    let chosen = apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
+    assert_eq!(hand, vec![chosen]);
+    assert_eq!(pool.remaining_for_seat(2, Some(2))[&chosen], before[&chosen] - 1);
+    assert!(state.pending_card_pick.is_none());
+}
+
+fn config(seed: u64) -> MatchConfig {
+    MatchConfig {
+        seed,
+        season_mechanism: 10,
+        roster: (0..8)
+            .map(|i| ProfileId::new(2_000_004, 2 + (i % 4) as i64).unwrap())
+            .collect(),
+        max_rounds: 2,
+    }
+}
+
+fn attached(seed: u64) -> MatchState {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut m = MatchState::new(config(seed)).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.phase = GamePhase::Arrange;
+    m
+}
+
+fn hold(m: &mut MatchState, seat: usize, id: i64) {
+    m.seats[seat].xian_mo.strategies = vec![XianMoSelection {
+        id: 1,
+        pendings: vec![id, 2001, 2002, 2],
+        selected: id,
+    }];
+    m.seats[seat].xian_mo.temp_datas.insert(id, 0);
+    m.seats[seat].xian_mo.counters.insert(id, 0);
+}
+
+#[test]
+fn step_pick_lifecycle_and_pending_blocks_use() {
+    let mut m = attached(8101);
+    hold(&mut m, 0, 5003);
+    let exp0 = m.seats[0].exp;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 5003 }).unwrap();
+    assert_eq!(m.seats[0].exp, exp0 - 1);
+    let pick = m.seats[0].xian_mo.pending_card_pick.clone().unwrap();
+    assert_eq!(pick.candidates, vec![280, 281, 322]);
+    assert!(matches!(
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 5003 }),
+        Err(GlobalError::IllegalAction(_))
+    ));
+    assert!(m.seats[0].xian_mo.pending_card_pick.is_some());
+    assert!(matches!(
+        m.step(0, GlobalAction::PickXianMoCard { choice_index: 9 }),
+        Err(GlobalError::IllegalAction(_))
+    ));
+    assert!(m.seats[0].xian_mo.pending_card_pick.is_some());
+    let n = m.seats[0].hand.len();
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 1 }).unwrap();
+    assert_eq!(m.seats[0].hand.len(), n + 1);
+    assert_eq!(*m.seats[0].hand.last().unwrap(), 281);
+    assert!(m.seats[0].xian_mo.pending_card_pick.is_none());
+    let mut m2 = attached(8102);
+    hold(&mut m2, 0, 5003);
+    m2.phase = GamePhase::Battle;
+    assert!(matches!(
+        m2.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }),
+        Err(GlobalError::WrongPhase { .. })
+    ));
+}
+
+#[test]
+fn step_5006_uses_last_opponent_grid() {
+    let mut m = attached(8103);
+    hold(&mut m, 0, 5006);
+    let owned = 1000007;
+    // No opponent grid yet: fail closed.
+    m.seats[0].last_opponent_grid = vec![];
+    assert!(matches!(
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 5006 }),
+        Err(GlobalError::IllegalAction(_))
+    ));
+    m.seats[0].last_opponent_grid = vec![owned, 0];
+    let exp0 = m.seats[0].exp;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 5006 }).unwrap();
+    assert_eq!(m.seats[0].exp, exp0 - 1);
+    let pick = m.seats[0].xian_mo.pending_card_pick.clone().unwrap();
+    assert_eq!(pick.candidates, vec![owned]);
+    let n = m.seats[0].hand.len();
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand.len(), n + 1);
+    assert_eq!(*m.seats[0].hand.last().unwrap(), owned);
+}
+
+#[test]
+fn play_round_auto_resolves_pending_with_plan_picks() {
+    let mut m = attached(8104);
+    m.config.max_rounds = 2;
+    m.round = 1;
+    for seat in &mut m.seats[1..8] {
+        seat.eliminated = true;
+    }
+    m.seats[0].xian_mo.pending_card_pick = Some(PendingXianMoCardPick {
+        strategy_id: 5003,
+        candidates: vec![280, 281, 322],
+        remove_from_pool: false,
+        grant_star_override: None,
+    });
+    let mut plans: Vec<crate::global_env::SeatPlan> = vec![Default::default(); 8];
+    plans[0].xianmo_card_picks = vec![2];
+    let n = m.seats[0].hand.len();
+    let report = m.play_round(&plans).unwrap();
+    assert_eq!(report.invalid_actions, 0);
+    assert!(m.seats[0].xian_mo.pending_card_pick.is_none());
+    assert!(m.seats[0].hand.len() > n);
+    assert!(m.seats[0].hand.contains(&322), "plan pick 2 grants 322");
+    let mut m2 = attached(8105);
+    m2.config.max_rounds = 2;
+    m2.round = 1;
+    for seat in &mut m2.seats[1..8] {
+        seat.eliminated = true;
+    }
+    m2.seats[0].xian_mo.pending_card_pick = Some(PendingXianMoCardPick {
+        strategy_id: 5003,
+        candidates: vec![280, 281, 322],
+        remove_from_pool: false,
+        grant_star_override: None,
+    });
+    let plans: Vec<crate::global_env::SeatPlan> = vec![Default::default(); 8];
+    let report = m2.play_round(&plans).unwrap();
+    assert_eq!(report.invalid_actions, 0);
+    assert!(m2.seats[0].hand.contains(&280), "default pick 0 grants 280");
+}
+
+#[test]
+fn cooldown_pickers_gate_reuse() {
+    let t = tables();
+    let cards = card_table();
+    let mut state = held_state(2007);
+    let mut pool = pool_season10();
+    let mut life = 100;
+    let mut hand = Vec::new();
+    let mut exp = 5;
+    let mut grid = vec![];
+    let mut rng = crate::offers::OfferRng::new(1);
+    use_with(&t, &mut state, 5, 2007, &mut life, &mut hand, &mut exp, &mut grid,
+             Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+    assert_eq!(state.counters.get(&2007), Some(&5));
+    apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
+    let mut rng = crate::offers::OfferRng::new(1);
+    assert!(matches!(
+        use_with(&t, &mut state, 6, 2007, &mut life, &mut hand, &mut exp, &mut grid,
+                 Some(&mut pool), Some(&cards), None, 2, &mut rng),
+        Err(GlobalError::IllegalAction(_))
+    ));
+    use_with(&t, &mut state, 7, 2007, &mut life, &mut hand, &mut exp, &mut grid,
+             Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
+    assert_eq!(state.counters.get(&2007), Some(&7));
+}
+
+#[test]
+fn breakthrough_resets_26004() {
+    let mut m = attached(8106);
+    hold(&mut m, 0, 26004);
+    m.seats[0].xian_mo.counters.insert(26004, 1);
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![8];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].xian_mo.counters.get(&26004), Some(&0));
+}
+
+#[test]
+fn blood_draws_reset_23047() {
+    let mut m = attached(8107);
+    hold(&mut m, 0, 23047);
+    m.seats[0].xian_mo.counters.insert(23047, 1);
+    m.seats[0].talents.push(114);
+    m.seats[0].blood_damage_counter = 20;
+    m.trigger_blood_damage(0, 10);
+    assert_eq!(m.seats[0].blood_damage_counter, 2);
+    assert_eq!(m.seats[0].xian_mo.counters.get(&23047), Some(&0));
+}
+
+#[test]
+fn xiu_xing_grants_fire_once_at_next_round() {
+    let mut m = attached(8108);
+    m.round = 2;
+    for seat in [1, 2] {
+        m.seats[seat].xian_mo.strategies = vec![XianMoSelection {
+            id: 1,
+            pendings: vec![19001, 19002, 19003, 19004],
+            selected: 19001,
+        }];
+        m.seats[seat].xian_mo.temp_datas.insert(19001, 0);
+    }
+    let life0 = m.seats[0].life;
+    let life1 = m.seats[1].life;
+    m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[0].life, life0);
+    assert_eq!(m.seats[1].life, life1 + 4);
+    let life2 = m.seats[1].life;
+    m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[1].life, life2);
+}
+
+#[test]
+fn xiu_xing_19001_counts_per_fresh_seat_others_stay_distinct() {
+    {
+        let mut m = attached(8114);
+        m.round = 2;
+        for seat in [1usize, 2, 3] {
+            hold(&mut m, seat, 19001);
+        }
+        hold(&mut m, 4, 19001);
+        m.seats[4].eliminated = true;
+        let life0 = m.seats[0].life;
+        let (life1, life3, life4) = (m.seats[1].life, m.seats[3].life, m.seats[4].life);
+        m.xianmo_round_start().unwrap();
+        assert_eq!(m.seats[0].life, life0, "non-holder gets no grant");
+        assert_eq!(m.seats[1].life, life1 + 6, "3 alive fresh picks * op 2");
+        assert_eq!(m.seats[3].life, life3 + 6, "every holder gains equally");
+        assert_eq!(m.seats[4].life, life4, "eliminated seat never receives");
+    }
+    {
+        let mut m = attached(8115);
+        m.round = 2;
+        for seat in [1usize, 2] {
+            hold(&mut m, seat, 19002);
+        }
+        let chance1 = m.seats[1].chance;
+        m.xianmo_round_start().unwrap();
+        assert_eq!(m.seats[1].chance, chance1 + 1, "19002 op 1, deduplicated");
+        assert_eq!(m.seats[2].chance, chance1 + 1);
+    }
+    {
+        let mut m = attached(8116);
+        m.round = 2;
+        for seat in [1usize, 2] {
+            hold(&mut m, seat, 19003);
+        }
+        let hp1 = m.seats[1].extra_max_hp;
+        m.xianmo_round_start().unwrap();
+        assert_eq!(m.seats[1].extra_max_hp, hp1 + 1, "19003 op 1, deduplicated");
+    }
+    {
+        let mut m = attached(8117);
+        m.round = 2;
+        for seat in [1usize, 2] {
+            hold(&mut m, seat, 19004);
+        }
+        let (exp1, hand1) = (m.seats[1].exp, m.seats[1].hand.len());
+        m.xianmo_round_start().unwrap();
+        assert_eq!(m.seats[1].exp, exp1 - 1, "19004 deduplicated exp cost");
+        assert_eq!(m.seats[1].hand.len(), hand1 + 1, "19004 deduplicated card");
+        assert_eq!(*m.seats[1].hand.last().unwrap(), 5020003);
+    }
+}

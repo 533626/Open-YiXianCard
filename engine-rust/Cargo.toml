@@ -8,7 +8,6 @@ publish = false
 
 [features]
 default = []
-private-fixtures = []
 perf-ceiling = []
 
 [[bin]]
@@ -47,7 +46,6 @@ path = "src/bin/synthetic_oracle_rust_diff.rs"
 [lib]
 name = "yixian_engine"
 path = "src/lib.rs"
-crate-type = ["rlib", "cdylib"]
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }

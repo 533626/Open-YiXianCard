@@ -72,7 +72,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
 impl ReplayPlayer {
     #[inline(always)]
-    fn machine_buff_entries(&self, diagnostic: &BuffCounters) -> [(i64, i64); 329] {
+    fn machine_buff_entries(&self, diagnostic: &BuffCounters) -> [(i64, i64); 330] {
         let star_mask = self
             .astrology
             .star_slots
@@ -431,6 +431,7 @@ impl ReplayPlayer {
             (831, self.turn.prev_turn_damage),
             (832, self.turn.turn_damage_total),
             (811, self.fate.xian_mo_30017_revive),
+            (812, self.formations.xian_mo_30014_echo),
             (813, self.fate.xian_mo_31003_triggered),
             (814, self.fate.xian_mo_31015_pending),
             (815, self.fate.xian_mo_31023_triggered),
@@ -491,13 +492,12 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "private-fixtures")]
     #[test]
     fn machine_buff_ids_match_archive_without_key_map_overlap() {
         use serde_json::Value;
 
-        const POST_ARCHIVE_ORIGINAL_BUFF_IDS: [i64; 25] = [
-            792, 793, 794, 795, 806, 810, 811, 813, 814, 815, 816, 817, 818, 819, 820, 822, 825, 826, 827,
+        const POST_ARCHIVE_ORIGINAL_BUFF_IDS: [i64; 26] = [
+            792, 793, 794, 795, 806, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 822, 825, 826, 827,
             828, 829, 830, 831, 832, 833,
         ];
 
@@ -505,17 +505,16 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .expect("engine-rust has repo root parent");
-        let key_map: Value = serde_json::from_str(
-            &std::fs::read_to_string(root.join("battle-evaluator/generated/buff-id-rust-key-map.json"))
-                .expect("read buff-id-rust-key-map.json"),
+        let ids: Value = serde_json::from_str(
+            &std::fs::read_to_string(root.join("shared/data/buff-ids.json")).unwrap(),
         )
-        .expect("parse buff-id-rust-key-map.json");
-        let mapped_ids: HashSet<i64> = key_map["entries"]
-            .as_array()
-            .expect("buff-id-rust-key-map.entries array")
-            .iter()
-            .map(|entry| entry["buffTypeId"].as_i64().expect("entry.buffTypeId"))
-            .collect();
+        .unwrap();
+        let load = |key: &str| -> HashSet<i64> {
+            serde_json::from_value(ids[key].clone()).unwrap()
+        };
+        let mapped_ids = load("mapped");
+        let archive_ids = load("archive");
+        let current_config_ids = load("current");
         const SHARED_WITH_KEY_MAP: [i64; 2] = [204, 358];
         let overlaps: Vec<i64> = seen_ids
             .iter()
@@ -526,30 +525,6 @@ mod tests {
             overlaps.is_empty(),
             "machine_buffs overlaps buff-id-rust-key-map.json IDs: {overlaps:?}"
         );
-
-        let archive: Value = serde_json::from_str(
-            &std::fs::read_to_string(root.join("battle-evaluator/generated/buff-category-archive.json"))
-                .expect("read buff-category-archive.json"),
-        )
-        .expect("parse buff-category-archive.json");
-        let archive_ids: HashSet<i64> = archive["buffs"]
-            .as_object()
-            .expect("buff-category-archive.buffs object")
-            .values()
-            .map(|entry| entry["id"].as_i64().expect("archive entry id"))
-            .collect();
-
-        let current_buff_config: Value = serde_json::from_str(
-            &std::fs::read_to_string(root.join("research/original-game/extracted/current/BuffConfig.json"))
-                .expect("read extracted/current/BuffConfig.json"),
-        )
-        .expect("parse extracted/current/BuffConfig.json");
-        let current_config_ids: HashSet<i64> = current_buff_config["records"]
-            .as_array()
-            .expect("BuffConfig.records array")
-            .iter()
-            .filter_map(|record| record.get("type")?.get("value")?.as_i64())
-            .collect();
 
         let allowlist: HashSet<i64> = POST_ARCHIVE_ORIGINAL_BUFF_IDS.into_iter().collect();
         for &buff_id in &seen_ids {

@@ -788,7 +788,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.set_active_effect_phase(EffectInvocationPhase::AfterHooks);
                 }
                 AfterCardPhase::OrdinaryOnlyHooks => {
+                    if card.id == 19 && self.is_xian_mo_effective(actor_side, 31009, 8) {
+                        let anima = self.actor(actor_side).core.anima.max(0);
+                        self.actor_mut(actor_side).sword.sword_energy += anima / 2;
+                    }
                     if !is_temporary {
+                        // Original OnAfterPlayCard resolves 31002 before the JianQi follow-up.
+                        if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
+                            self.apply_xian_mo_31002_before_after_card_followups(actor_side, card);
+                        }
                         self.apply_ordinary_only_after_card_effect_hooks(actor_side, card, slot);
                     }
                 }
@@ -845,6 +853,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 AfterCardPhase::ClearAfterCardState => {
+                    // CardActionBase resolves 惊触's LoseHpCount attack before 5012 pays HP.
+                    if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
+                        self.apply_xian_mo_5012_after_follow_ups(actor_side, slot, is_temporary);
+                    }
                     self.clear_active_effect_attacks();
                     self.actor_mut(actor_side).turn.dan_ka_gong_ji_ji_shu = 0;
                 }
@@ -878,16 +890,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         card: &CardDefinition,
         slot: usize,
     ) {
-        let chase = self.actor(actor_side).fate.mo_jian_zui_hun;
-        if chase > 0 && !card.name.contains("魔剑") {
-            let before = self.actor(actor_side).turn.actual_damage_carry;
-            self.apply_attack(actor_side, chase, slot);
-            let gained = (self.actor(actor_side).turn.actual_damage_carry - before).max(0);
-            if gained > 0 {
-                self.modify_actor_hp(actor_side, gained, false, false);
-            }
-        }
-        static_phases! { phase in ORDINARY_AFTER_CARD_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] {
+        static_phases! { phase in ORDINARY_AFTER_CARD_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] {
             match phase {
                 OrdinaryAfterCardPhase::SecretSwordFormation => {
                     if self
@@ -922,6 +925,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         self.apply_ling_xuan_bu_xi_after_card_effect(actor_side, slot);
                     }
                 }
+                OrdinaryAfterCardPhase::ChasingSoul => {
+                    // MoveNext IL_0b52 follows 周天剑阵/察体 and precedes 百兽.
+                    let chase = self.actor(actor_side).fate.mo_jian_zui_hun;
+                    if chase > 0 && !card.name.contains("魔剑") {
+                        let before = self.actor(actor_side).turn.actual_damage_carry;
+                        self.apply_attack(actor_side, chase, slot);
+                        let gained = (self.actor(actor_side).turn.actual_damage_carry - before).max(0);
+                        if gained > 0 {
+                            self.modify_actor_hp(actor_side, gained, false, false);
+                        }
+                    }
+                }
                 OrdinaryAfterCardPhase::HundredBeastSpiritSwordFormation => {
                     if self
                         .active_mechanisms
@@ -935,9 +950,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 OrdinaryAfterCardPhase::SwordEnergyAfterCard => {
-                    if self
-                        .active_mechanisms
-                        .has(super::ActiveMechanisms::SWORD_SECT)
+                    if self.active_mechanisms.has(super::ActiveMechanisms::SWORD_SECT)
+                        || (card.id == 19 && self.is_xian_mo_effective(actor_side, 31009, 8))
                     {
                         self.apply_sword_energy_after_card_hook(actor_side, card);
                     }

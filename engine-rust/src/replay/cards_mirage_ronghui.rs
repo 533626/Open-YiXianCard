@@ -57,7 +57,6 @@ pub(super) enum MirageRonghuiValue {
     PanGuFu,
 }
 
-
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     pub(super) fn mirage_ronghui_value(
         &self,
@@ -230,7 +229,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if anima <= 0 {
             return false;
         }
-        let Some(next_grid) = self.mirage_ronghui_next_grid(actor_side, slot) else {
+        // OnBeforeExecuted sees the temporary grid (-1) even when the body
+        // borrows its origin grid (混元无极阵).
+        let grid = self.active_grid_number().unwrap_or(slot as i64);
+        let Some(next_grid) = self.mirage_ronghui_next_grid(actor_side, grid) else {
             return false;
         };
         let Some(next_name) = self
@@ -401,6 +403,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             MirageRonghuiValue::ThisTurnStartHp,
             hp - previous,
         );
+    }
+
+    pub(super) fn apply_mirage_infinity_plate_at_turn_start(&mut self, actor_side: PlayerSide) {
         let plate = self.mirage_ronghui_value(actor_side, MirageRonghuiValue::InfinityPlate);
         if plate > 0 {
             self.gain_hexagram(actor_side, plate);
@@ -643,7 +648,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 let mut grid = slot;
                 for _ in 0..param0(card) {
-                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid) else {
+                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid as i64) else {
                         self.missing_decision("card:292:next active grid");
                         break;
                     };
@@ -811,7 +816,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             128 => {
                 let mut grid = slot;
                 for _ in 0..param0(card) {
-                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid) else {
+                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid as i64) else {
                         self.missing_decision("card:128:next active grid");
                         break;
                     };
@@ -913,7 +918,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 let mut grid = slot;
                 for _ in 0..param0(card) {
-                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid) else {
+                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid as i64) else {
                         self.missing_decision("card:142:next active grid");
                         break;
                     };
@@ -962,7 +967,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let mut grid = slot;
                 let mut primary_kinds = BTreeSet::new();
                 for _ in 0..param0(card) {
-                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid) else {
+                    let Some(next) = self.mirage_ronghui_next_grid(actor_side, grid as i64) else {
                         self.missing_decision("card:153:next active grid");
                         break;
                     };
@@ -1219,7 +1224,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.activate_element(actor_side, element);
                 }
                 let selected_id = self
-                    .mirage_ronghui_next_grid(actor_side, slot)
+                    .mirage_ronghui_next_grid(actor_side, slot as i64)
                     .and_then(|grid| self.actor(actor_side).deck.slots.get(grid))
                     .map(|slot_state| slot_state.card.id);
                 if let Some(selected_id) = selected_id {
@@ -1364,11 +1369,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         true
     }
 
-    fn mirage_ronghui_next_grid(
-        &self,
-        actor_side: PlayerSide,
-        current_grid: usize,
-    ) -> Option<usize> {
+    fn mirage_ronghui_next_grid(&self, actor_side: PlayerSide, current_grid: i64) -> Option<usize> {
         let actor = self.actor(actor_side);
         let active_count = actor
             .deck
@@ -1383,7 +1384,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             1
         };
-        Some((current_grid as i64 + step).rem_euclid(active_count as i64) as usize)
+        Some((current_grid + step).rem_euclid(active_count as i64) as usize)
     }
 
     fn add_mirage_ronghui_star_slot(&mut self, actor_side: PlayerSide, grid: usize) {

@@ -171,16 +171,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             p1: self.p1.snapshot(),
             p2: self.p2.snapshot(),
         };
-        if OBSERVE && self.observation.mode.is_ui() {
-            self.observation.ui_events.push(ReplayUiEvent {
+        if OBSERVE && self.observation.mode.records_frames() {
+            self.observation.frame_events.push(ReplayFrameEvent {
                 turn: event.turn,
                 kind: event.kind,
                 actor: event.actor,
                 slot: event.slot,
                 card_id: event.card_id,
                 card_name: event.card_name.clone(),
-                p1: self.p1.ui_snapshot(),
-                p2: self.p2.ui_snapshot(),
+                p1: self.p1.frame_snapshot(),
+                p2: self.p2.frame_snapshot(),
             });
         }
         if OBSERVE && self.observation.mode.is_detailed() {

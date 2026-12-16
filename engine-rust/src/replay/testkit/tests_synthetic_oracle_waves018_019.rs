@@ -52,6 +52,8 @@ fn player(
         initial_agility: 0,
         initial_battle_buffs: Default::default(),
         permanent_buff_temp_datas,
+        current_permanent_buff_temp_datas: None,
+        current_talent_temp_datas: None,
         talent_resonance_id: None,
         used_ke_yin_cards: Vec::new(),
         is_mirror: false,

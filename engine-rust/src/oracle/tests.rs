@@ -1,7 +1,7 @@
 //! `original-oracle-rust-buff-map.test.ts` / `original-oracle-diff.test.ts`
 //! 关键期望的 Rust 单测移植：映射重锚定漂移、extended 流解析 fail-closed、
 //! compareSide 四分类、未映射零值过滤、trace 解析身份/漂移拒绝、逐 case
-//! 比较（exact / blocked / 首分歧）、真实 fixture 的进程内引擎对照。
+//! 比较（exact / blocked / 首分歧）。
 
 use super::buff_map::{
     compare_side, core_snapshot_value, parse_rust_extended_replay_event_stream,
@@ -15,7 +15,7 @@ use super::diff::{
     OriginalOracleEngineRun, OriginalOracleRuntimeCase,
 };
 use super::full_state::{
-    project_original_oracle_observation, validate_original_oracle_contract_buff_declarations,
+    project_original_oracle_observation,
     FrozenFullStateCase, FrozenFullStateSource,
 };
 use serde_json::{json, Value};
@@ -55,37 +55,24 @@ fn zero_snapshot() -> RustExtendedSnapshot {
     RustExtendedSnapshot::default()
 }
 
-fn repo_root() -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
-}
-
 fn evidence_manifest() -> Value {
-    serde_json::from_str(
-        &std::fs::read_to_string(repo_root().join("research/original-game/EVIDENCE_MANIFEST.json"))
-            .expect("EVIDENCE_MANIFEST exists"),
-    )
-    .expect("EVIDENCE_MANIFEST parses")
+    json!({
+        "steamAppId": 1948800,
+        "steamBuild": "12345",
+        "files": [{"path": "DarkSun.HotUpdate.dll", "bytes": 1, "sha256": "a".repeat(64)}]
+    })
 }
 
 fn oracle_contract_declarations() -> Vec<super::full_state::OriginalOracleContractBuffDeclaration> {
-    validate_original_oracle_contract_buff_declarations(
-        &serde_json::from_str(
-            &std::fs::read_to_string(
-                repo_root().join("battle-evaluator/data/modeled-original-buffs.json"),
-            )
-            .expect("modeled-original-buffs exists"),
-        )
-        .expect("modeled-original-buffs parses"),
-        &serde_json::from_str(
-            &std::fs::read_to_string(
-                repo_root().join("battle-evaluator/data/original-build-profiles.json"),
-            )
-            .expect("original-build-profiles exists"),
-        )
-        .expect("original-build-profiles parses"),
-        &evidence_manifest(),
-    )
-    .expect("modeled declarations validate")
+    [(298, "QiShiShangXian", "momentumLimit"), (308, "ZaiCiXingDong", "actionAgain")]
+        .into_iter()
+        .map(|(original_id, name, storage)| super::full_state::OriginalOracleContractBuffDeclaration {
+            original_id,
+            original_name: name.into(),
+            ts_key: name.into(),
+            storage: storage.into(),
+        })
+        .collect()
 }
 
 // ---- validateRustBuffKeyMap 重锚定（裸键兜底 fail-closed） ----
@@ -529,7 +516,7 @@ fn rust_snapshot_value_maps_field_names() {
 fn runtime_case() -> OriginalOracleRuntimeCase {
     serde_json::from_value(json!({
         "caseId": "example/round-01",
-        "fixture": "battle-evaluator/fixtures/candidates/example/round-01.json",
+        "fixture": "example/round-01.json",
         "fixtureFingerprint": "fixture-sha",
         "expected": { "winnerSide": "p1", "actorTurnCount": 3, "hpDeltaP1MinusP2": 7 },
         "battleResultFile": "example__round-01.battle-result.json",
@@ -1070,17 +1057,6 @@ fn provenance_validation_reports_each_drift_field() {
     assert!(identical.is_empty());
 }
 
-
-#[test]
-fn replays_an_admitted_fixture_through_the_extended_stream() {
-    let fixture_path = repo_root().join("engine-rust/tests/data-driven/eswmbqw_round-19.json");
-    let run = run_original_oracle_rust_engine(&fixture_path);
-    assert_eq!(run.result, "ran");
-    assert_eq!(run.winner, Some(Side::P2));
-    assert_eq!(run.actor_turn, Some(14));
-    assert_eq!(run.hp_delta, Some(-100));
-    assert!(!run.checkpoints.is_empty());
-}
 
 #[test]
 fn reports_an_unreadable_fixture_as_an_engine_error_not_a_verdict() {

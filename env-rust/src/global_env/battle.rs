@@ -1,0 +1,1372 @@
+use super::*;
+
+mod life;
+
+pub(super) struct ReadyStock {
+    pub hand: Vec<i64>,
+    pub grid: Vec<i64>,
+    pub exp: i64,
+}
+
+fn public_board_from_player(
+    round: u32,
+    seat: usize,
+    player: &yixian_engine::FixturePlayer,
+    ready: &[Option<ReadyStock>],
+) -> PublicRoundBoard {
+    PublicRoundBoard {
+        round,
+        seat,
+        stock_confirmed: ready.get(seat).and_then(Option::as_ref).map(|s| {
+            s.exp == player.last_round_exp && s.hand == player.hand_cards
+                && s.grid.len() == player.active_slot_count
+                && s.grid.iter().copied().eq(player.cards.iter().map(|c| c.id))
+        }),
+        level: player.level,
+        exp: player.last_round_exp,
+        extra_max_hp: player.extra_max_hp.unwrap_or_default(),
+        used: player
+            .cards
+            .iter()
+            .take(player.active_slot_count)
+            .map(|c| c.id)
+            .collect(),
+        talents: player.talents.clone(),
+        talent_temp_datas: player.talent_temp_datas.clone(),
+        xian_mo_strategies: player.xian_mo_strategies.clone(),
+        xian_mo_temp_datas: player.xian_mo_temp_datas.clone(),
+        perms: player.permanent_buff_temp_datas.clone(),
+    }
+}
+
+pub(crate) type RoundBattlesWithCaptureResult = (
+    Vec<(crate::matchmaking::MatchPair, ReplaySummary)>,
+    Option<Box<yixian_engine::FixturePlayer>>,
+);
+pub(super) type RoundBattlesWithInitiativeCaptureResult = (
+    Vec<(crate::matchmaking::MatchPair, ReplaySummary, usize)>,
+    RoundBattleCapture,
+);
+
+impl MatchState {
+    /// The same opponent panel as campaign.s10_public.visible_last_round.
+    /// No fighter on the first turn or after a failed battle. Start with an
+    /// empty board in those cases, never the live or pre-menu seat.
+    fn planning_rival(&self, seat: usize) -> SeatState {
+        let live = &self.seats[seat];
+        let mut rival = SeatState::new(ProfileId {
+            character_id: live.profile.character_id,
+            career_id: 0,
+        });
+        rival.life = live.life;
+        rival.eliminated = live.eliminated;
+        let Some(b) = self.last_fighters.iter().find(|b| b.seat == seat && b.round + 1 == self.round)
+        else { return rival };
+        rival.level = b.level;
+        rival.exp = b.exp;
+        rival.extra_max_hp = b.extra_max_hp;
+        rival.grid.clone_from(&b.used);
+        rival.talents.extend(b.talents.iter().take(5));
+        if b.perms.contains_key("10023") {
+            for key in ["10023", "10024"] {
+                if let Some(&value) = b.perms.get(key) {
+                    rival.perms.insert(key.into(), value);
+                }
+            }
+        }
+        rival.xian_mo.strategies = b.xian_mo_strategies.iter().copied()
+            .filter(|&id| id >= 1000 && id != 26001)
+            .map(|id| crate::xian_mo::XianMoSelection { id: 0, pendings: vec![id], selected: id })
+            .collect();
+        rival
+    }
+
+    pub(super) fn planning_rivals(&self) -> Vec<SeatState> {
+        (0..SEAT_COUNT).map(|seat| self.planning_rival(seat)).collect()
+    }
+
+    /// Candidate plans within a round share random draws for a fair comparison.
+    /// Settlement samples a separate stream, including when seat order matches.
+    pub(super) fn planning_battle_seed(&self, seat: usize, opponent: usize) -> u32 {
+        stream_seed(
+            0,
+            seat,
+            self.round,
+            &format!("planning-battle:{opponent}"),
+        ) as u32
+    }
+
+    pub fn build_battle_fixture(
+        &self,
+        p1: usize,
+        p2: usize,
+        first: yixian_engine::PlayerSide,
+    ) -> GlobalResult<BattleFixture> {
+        self.build_battle_fixture_with_grid(p1, p2, first, None)
+    }
+
+    /// Battle fixture where seat p1's formation is replaced by
+    /// `grid_override` (candidate evaluation for deployment lookahead).
+    pub fn build_battle_fixture_with_grid(
+        &self,
+        p1: usize,
+        p2: usize,
+        first: yixian_engine::PlayerSide,
+        grid_override: Option<&[i64]>,
+    ) -> GlobalResult<BattleFixture> {
+        self.seat(p2)?;
+        let panel = grid_override.map(|_| self.planning_rival(p2));
+        self.build_battle_fixture_with_seat_override(p1, p2, first, grid_override, panel.as_ref())
+    }
+
+    /// Battle fixture where seat p1's formation is replaced by `grid_override`
+    /// and p2 optionally uses `p2_override` (pre-round public opponent state).
+    pub fn build_battle_fixture_with_seat_override(
+        &self,
+        p1: usize,
+        p2: usize,
+        first: yixian_engine::PlayerSide,
+        grid_override: Option<&[i64]>,
+        p2_override: Option<&SeatState>,
+    ) -> GlobalResult<BattleFixture> {
+        Ok(BattleFixture {
+            schema_version: 1,
+            source: Some(yixian_engine::fixture::FixtureSource {
+                round: Some(self.round as i64),
+                game_mode: Some(2),
+                synthetic_decision_fallback_seed: Some(if grid_override.is_some() || p2_override.is_some() {
+                    self.planning_battle_seed(p1, p2)
+                } else {
+                    stream_seed(self.config.seed, p1, self.round, &format!("battle:{p2}")) as u32
+                }),
+                ..Default::default()
+            }),
+            first_player_side: first,
+            decision_tape: Vec::new(),
+            random_fallback_tape: Vec::new(),
+            expected: yixian_engine::FixtureExpected {
+                winner_side: first,
+                actor_turn_count: 0,
+                hp_delta_p1_minus_p2: 0,
+                final_hp: None,
+                final_life: None,
+                life_damage: None,
+            },
+            max_actor_turns: None,
+            historical_card_overrides: Vec::new(),
+            catalog_cards: Vec::new(),
+            players: yixian_engine::fixture::FixturePlayers {
+                p1: self.build_fixture_player_for_seat(
+                    p1,
+                    None,
+                    p1,
+                    p2,
+                    p2_override,
+                    grid_override,
+                    first,
+                    None,
+                )?,
+                p2: self.build_fixture_player_for_seat(
+                    p2,
+                    p2_override,
+                    p1,
+                    p2,
+                    p2_override,
+                    grid_override,
+                    first,
+                    (grid_override.is_some() || p2_override.is_some()).then_some(&[][..]),
+                )?,
+            },
+        })
+    }
+
+    /// Build one fixture player for a battle fixture (shared by the
+    /// battle-fixture constructors and the beam-deploy fast path).
+    /// `grid_override` replaces the formation only when `seat == p1_seat`;
+    /// `p2_override` supplies seat `p2_seat`'s public snapshot and the
+    /// `armed_3013` opponent-exp lookup. Extracted verbatim from the
+    /// `build_battle_fixture_with_seat_override` closure: zero semantic change.
+    pub(crate) fn build_fixture_player_for_seat(
+        &self,
+        seat: usize,
+        seat_override: Option<&SeatState>,
+        p1_seat: usize,
+        p2_seat: usize,
+        p2_override: Option<&SeatState>,
+        grid_override: Option<&[i64]>,
+        first: yixian_engine::PlayerSide,
+        hand_override: Option<&[i64]>,
+    ) -> GlobalResult<yixian_engine::FixturePlayer> {
+        let s = match seat_override {
+            Some(ov) => ov,
+            None => self.seat(seat)?,
+        };
+        let base_max_hp = if self.levels.is_empty() {
+            40 + 5 * (s.level - 1)
+        } else {
+            self.levels
+                .iter()
+                .find(|l| l.level == s.level)
+                .map(|l| l.base_max_hp)
+                .unwrap_or(40)
+        };
+        let grid_cards: &[i64] = if seat == p1_seat {
+            grid_override.unwrap_or(&s.grid)
+        } else {
+            &s.grid
+        };
+        // Physical formation contract (admission: private usedCards +
+        // unlockGrids): every unlocked slot is a deck card, with id 0 =
+        // normal attack preserving interior/leading/trailing empties.
+        // Compacting non-zero cards would shorten the cycle and speed up
+        // later slots, which the real battle never does. A shortened
+        // candidate override is therefore priced as deployed on the
+        // parent seat: padded with normal attacks to that seat's actual
+        // grid length (starts at 3, grows to 8; capped at 8 slots).
+        // Unknown ids fail closed instead of being dropped/shifted.
+        // The loop only reads grid_cards/s.grid; no intermediate
+        // physical-vector buffer is built on this hot path.
+        let physical_width = if seat == p1_seat && grid_override.is_some() {
+            grid_cards.len().max(s.grid.len()).min(8)
+        } else {
+            grid_cards.len().min(8)
+        };
+        let mut cards = Vec::with_capacity(physical_width.max(1));
+        for slot in 0..physical_width {
+            let cid = grid_cards.get(slot).copied().unwrap_or(0);
+            let def = yixian_engine::original_card_definition_by_id(cid).ok_or_else(|| {
+                GlobalError::Unmodeled(format!("no battle definition for card {cid}"))
+            })?;
+            cards.push(def);
+        }
+        if cards.is_empty() {
+            if let Some(def) = yixian_engine::original_card_definition_by_id(0) {
+                cards.push(def);
+            }
+        }
+        let recorded = if seat_override.is_some() {
+            s.xian_mo.strategies.iter().all(|choice| choice.id == 0)
+        } else {
+            self.recorded_board_round[seat] == Some(self.round)
+        };
+        let (xian_mo_strategies, xian_mo_temp_datas) =
+            crate::xian_mo::combat_strategies(&s.xian_mo, recorded)?;
+        let mut player = yixian_engine::FixturePlayer {
+            level: s.level,
+            base_max_hp,
+            extra_max_hp: Some(s.extra_max_hp),
+            battle_start_hp: None,
+            character_id: Some(s.profile.character_id),
+            talents: s.talents.clone(),
+            talent_resonance_id: s.talent_resonance_id,
+            fate_strategies: Vec::new(),
+            fate_strategy_temp_datas: Default::default(),
+            // XianMo pass-through: held strategies + tempDatas; codeless
+            // battle-claims fail closed (season 0 holds nothing).
+            // Only the owner and the actual battle receive this private
+            // selector. Never project card pools or active picker contents.
+            xian_mo_temp_arr_datas: if hand_override.is_none() && xian_mo_strategies.contains(&30005) {
+                s.xian_mo.temp_arr_datas.get(&30005).and_then(|v| v.first())
+                    .map(|&choice| ("30005".into(), vec![choice])).into_iter().collect()
+            } else {
+                Default::default()
+            },
+            xian_mo_strategies,
+            xian_mo_temp_datas,
+            active_slot_count: cards.len().max(1),
+            initial_defense: 0,
+            initial_anima: 0,
+            initial_guard: 0,
+            initial_momentum: 0,
+            initial_momentum_limit: None,
+            initial_agility: 0,
+            initial_battle_buffs: Default::default(),
+            permanent_buff_temp_datas: s.perms.iter().map(|(k, v)| (k.clone(), *v)).collect(),
+            current_permanent_buff_temp_datas: None,
+            current_talent_temp_datas: None,
+            talent_temp_datas: {
+                let mut tt = std::collections::BTreeMap::new();
+                if s.physique_cap_wins > 0 {
+                    tt.insert("183".to_string(), s.physique_cap_wins);
+                }
+                if let Some(table) = &self.talents {
+                    if table.held_has_talent_id(&s.talents, 114) {
+                        tt.insert("114".to_string(), s.blood_damage_counter);
+                    }
+                    if table.held_has_talent_id(&s.talents, 105) {
+                        tt.insert("105".to_string(), if s.jiangsha_used { 0 } else { 1 });
+                    }
+                    for tid in [7, 65, 83, 154] {
+                        if table.held_has_talent_id(&s.talents, tid) {
+                            tt.insert(
+                                tid.to_string(),
+                                if s.survival_used.contains(&tid) { 0 } else { 1 },
+                            );
+                        }
+                    }
+                }
+                tt
+            },
+            talent_card_params: {
+                let mut tcp = std::collections::BTreeMap::new();
+                let non_zero: Vec<i64> =
+                    s.bottle_cards.iter().copied().filter(|&c| c != 0).collect();
+                if !non_zero.is_empty() {
+                    tcp.insert("199".to_string(), non_zero);
+                }
+                tcp
+            },
+            last_round_used_card_base_ids: Vec::new(),
+            last_round_life: Some(s.life),
+            last_round_exp: s.exp,
+            hand_cards: hand_override.unwrap_or(&s.hand).to_vec(),
+            used_ke_yin_cards: Vec::new(),
+            is_mirror: false,
+            resonance_talent_flags: Default::default(),
+            cards,
+        };
+        if s.physique_noheal > 0 {
+            let entry = player
+                .permanent_buff_temp_datas
+                .entry("10023".to_string())
+                .or_insert(0);
+            if *entry < s.physique_noheal {
+                *entry = s.physique_noheal;
+            }
+        }
+        if s.xian_mo.physique_cap_bonus > 0 {
+            *player
+                .permanent_buff_temp_datas
+                .entry("10024".to_string())
+                .or_insert(0) += s.xian_mo.physique_cap_bonus;
+        }
+        if s.xian_mo.armed_3013 {
+            let seat_first = if seat == p1_seat {
+                first == yixian_engine::PlayerSide::P1
+            } else {
+                first == yixian_engine::PlayerSide::P2
+            };
+            let opp_exp = if seat == p1_seat {
+                p2_override
+                    .map(|o| o.exp)
+                    .unwrap_or_else(|| self.seats.get(p2_seat).map(|o| o.exp).unwrap_or(s.exp))
+            } else {
+                self.seats.get(p1_seat).map(|o| o.exp).unwrap_or(s.exp)
+            };
+            let op = self
+                .xianmo
+                .as_ref()
+                .and_then(|tb| tb.strategy(3013))
+                .and_then(|r| r.other_params.first().copied())
+                .unwrap_or(10);
+            if seat_first || s.exp == opp_exp {
+                player.extra_max_hp = Some(player.extra_max_hp.unwrap_or(0) + op);
+                player.last_round_life = Some(player.last_round_life.unwrap_or(s.life) + op);
+            } else {
+                *player
+                    .permanent_buff_temp_datas
+                    .entry("17".to_string())
+                    .or_insert(0) += 1;
+            }
+        }
+        if s.sword_forging_attack > 0 {
+            player
+                .talent_temp_datas
+                .insert("92".to_string(), s.sword_forging_attack);
+        }
+        Ok(player)
+    }
+
+    /// Run a battle without an expectation (env-generated fixtures).
+    pub fn run_battle(&self, fixture: &BattleFixture) -> GlobalResult<ReplaySummary> {
+        if self.phase != GamePhase::Battle {
+            return Err(GlobalError::WrongPhase {
+                action: ActionKind::Pass,
+                phase: self.phase,
+            });
+        }
+        run_replay_fixture(fixture).map_err(|e| GlobalError::Battle(e.to_string()))
+    }
+
+    /// Battle sub-state: delegate to the only battle implementation and,
+    /// when the fixture carries an expectation, require the exact triple
+    /// (winner / actorTurn / hpDelta) plus quad life fields when expected,
+    /// used by replay admission.
+    pub fn resolve_battle(&self, fixture: &BattleFixture) -> GlobalResult<ReplaySummary> {
+        if self.phase != GamePhase::Battle {
+            return Err(GlobalError::WrongPhase {
+                action: ActionKind::Pass,
+                phase: self.phase,
+            });
+        }
+        let summary =
+            run_replay_fixture(fixture).map_err(|e| GlobalError::Battle(e.to_string()))?;
+        if !summary.matches_fixture(fixture) {
+            return Err(GlobalError::Battle(format!(
+                "battle triple mismatch: winner={:?} actorTurn={} hpDelta={}",
+                summary.winner_side, summary.actor_turn_count, summary.hp_delta_p1_minus_p2
+            )));
+        }
+        Ok(summary)
+    }
+
+    /// Replace marked seats with a recorded puppet board. Called after plans
+    /// so beam still saw last round's public grid, and before battles so the
+    /// fight uses this round's puppet formation. Life is left alone.
+    pub fn apply_puppet_overlay(&mut self) {
+        self.recorded_board_round.fill(None);
+        let snaps = std::mem::take(&mut self.puppet_overlay);
+        for (seat, snap) in snaps.into_iter().enumerate() {
+            let Some(snap) = snap else { continue };
+            if seat >= self.seats.len() || self.seats[seat].eliminated {
+                continue;
+            }
+            if snap
+                .grid
+                .iter()
+                .take(8)
+                .any(|&c| yixian_engine::original_card_definition_by_id(c).is_none())
+            {
+                continue;
+            }
+            let grid: Vec<i64> = snap.grid.iter().copied().take(8).collect();
+            if grid.is_empty() {
+                continue;
+            }
+            let hand: Vec<i64> = snap
+                .hand
+                .iter()
+                .copied()
+                .filter(|&c| c > 0 && yixian_engine::original_card_definition_by_id(c).is_some())
+                .collect();
+            let s = &mut self.seats[seat];
+            s.level = snap.level.max(1);
+            s.exp = snap.exp;
+            s.extra_max_hp = snap.extra_max_hp;
+            s.talents = snap.talents;
+            s.talent_resonance_id = snap.talent_resonance_id;
+            if let Some(temp) = snap.talent_temp_datas {
+                s.physique_cap_wins = temp.get("183").copied().unwrap_or(0);
+                s.blood_damage_counter = temp.get("114").copied().unwrap_or(0);
+            }
+            s.hand = hand;
+            if snap.character_id > 0 {
+                s.profile.character_id = snap.character_id;
+            }
+            if snap.career_id > 0 {
+                s.profile.career_id = snap.career_id;
+            }
+            // The recorded board supersedes physique earned in the simulated fight.
+            s.physique_noheal = snap.perms.get("10023").copied().unwrap_or(0);
+            s.xian_mo.physique_cap_bonus = 0;
+            s.perms = snap.perms.into_iter().collect();
+            if !snap.xian_mo_strategies.is_empty() {
+                self.recorded_board_round[seat] = Some(self.round);
+                s.xian_mo.strategies = snap
+                    .xian_mo_strategies
+                    .into_iter()
+                    .filter(|&id| id >= 1000 && id != 26001)
+                    .map(|id| crate::xian_mo::XianMoSelection {
+                        id: 0,
+                        pendings: vec![id],
+                        selected: id,
+                    })
+                    .collect();
+                s.xian_mo.temp_datas = snap.xian_mo_temp_datas;
+                // A recorded board carries no payment from the simulated seat.
+                s.xian_mo.transformed_34001 = false;
+                s.xian_mo.temp_arr_datas.remove(&30005);
+            }
+            let mut g = grid;
+            if g.len() < s.grid.len() {
+                g.resize(s.grid.len(), 0);
+            }
+            s.grid = g;
+        }
+    }
+
+    /// Pair the current round among all non-eliminated seats using the internal Matchmaker.
+    pub fn pair_current_round(&mut self) -> GlobalResult<Vec<crate::matchmaking::MatchPair>> {
+        let alive: Vec<usize> = self
+            .seats
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.eliminated)
+            .map(|(i, _)| i)
+            .collect();
+        let pair_seed = stream_seed(self.config.seed, 0, self.round, "matchmaking");
+        self.matchmaker.pair_round(self.round, &alive, pair_seed)
+    }
+
+    /// Public preview of each seat's upcoming opponent for the current round
+    /// (matches live `GameStatus.next_opp` UI; does not mutate matchmaker state
+    /// and never peeks at opponent current-round actions).
+    pub fn peek_next_opponents(&self) -> [Option<usize>; SEAT_COUNT] {
+        let mut out = [None; SEAT_COUNT];
+        if self.phase == GamePhase::MatchEnd {
+            return out;
+        }
+        let alive: Vec<usize> = self
+            .seats
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| !s.eliminated)
+            .map(|(i, _)| i)
+            .collect();
+        if alive.len() < 2 {
+            return out;
+        }
+        let pair_seed = stream_seed(self.config.seed, 0, self.round, "matchmaking");
+        if let Ok(pairs) = self
+            .matchmaker
+            .clone()
+            .pair_round(self.round, &alive, pair_seed)
+        {
+            for pair in pairs {
+                if pair.is_mirror {
+                    out[pair.p1] = Some(pair.p2);
+                } else {
+                    out[pair.p1] = Some(pair.p2);
+                    out[pair.p2] = Some(pair.p1);
+                }
+            }
+        }
+        out
+    }
+
+    /// Run all paired battles for the current round and settle damage/eliminations.
+    /// In mirror battles (is_mirror == true), p1 is the live lone player and p2 is
+    /// the ghost copy: p1 takes damage and triggers talent draws if losing, while p2
+    /// is completely immune to damage and life changes.
+    pub fn run_round_battles(
+        &mut self,
+    ) -> GlobalResult<Vec<(crate::matchmaking::MatchPair, ReplaySummary)>> {
+        Ok(self.run_round_battles_with_capture(false)?.0)
+    }
+
+    /// Same as [`Self::run_round_battles`], optionally capturing the
+    /// learner seat's (seat 0) real played `FixturePlayer`.
+    ///
+    /// When `capture_own_board` is false this is exactly
+    /// `run_round_battles`: no fixture is inspected or moved after the
+    /// replay. When true, the side is moved out of the fixture that
+    /// was actually passed to `run_replay_fixture` (after entry hooks,
+    /// deployment, overlay and tie initiative) — never rebuilt — and
+    /// returned as the second element. It is seat 0's p1 side, or its
+    /// p2 side only in a non-mirror battle; a mirror ghost (p2) is
+    /// never captured, and there is no capture when seat 0 does not
+    /// fight or its battle fails.
+    pub fn run_round_battles_with_capture(
+        &mut self,
+        capture_own_board: bool,
+    ) -> GlobalResult<RoundBattlesWithCaptureResult> {
+        let (results, capture) =
+            self.run_round_battles_with_capture_options(capture_own_board, false)?;
+        Ok((results, capture.own_board))
+    }
+
+    /// Same as [`Self::run_round_battles_with_capture`], allowing callers to
+    /// also capture per-fighter public combat configurations (`publicBoards`)
+    /// from the exact `FixturePlayer` instances passed to `run_replay_fixture`.
+    pub fn run_round_battles_with_capture_options(
+        &mut self,
+        capture_own_board: bool,
+        capture_public_boards: bool,
+    ) -> GlobalResult<(
+        Vec<(crate::matchmaking::MatchPair, ReplaySummary)>,
+        RoundBattleCapture,
+    )> {
+        let (results, capture) = self.run_round_battles_with_initiative_options(
+            capture_own_board,
+            capture_public_boards,
+            &[],
+        )?;
+        Ok((
+            results
+                .into_iter()
+                .map(|(pair, summary, _)| (pair, summary))
+                .collect(),
+            capture,
+        ))
+    }
+
+    pub(super) fn run_round_battles_with_initiative_options(
+        &mut self,
+        capture_own_board: bool,
+        capture_public_boards: bool,
+        ready: &[Option<ReadyStock>],
+    ) -> GlobalResult<RoundBattlesWithInitiativeCaptureResult> {
+        if self.phase != GamePhase::Battle {
+            return Err(GlobalError::WrongPhase {
+                action: ActionKind::Pass,
+                phase: self.phase,
+            });
+        }
+        self.record_2014_battle_entry();
+        self.record_23086_battle_entry()?;
+        let pairs = self.pair_current_round()?;
+        let mut results = Vec::with_capacity(pairs.len());
+        let current_round = self.round;
+
+        let pre_battle_grids: Vec<Vec<i64>> = self
+            .seats
+            .iter()
+            .map(|s| if s.eliminated { Vec::new() } else { s.grid.clone() })
+            .collect();
+
+        use rayon::prelude::*;
+        let computed: Vec<GlobalResult<_>> =
+            pairs
+                .par_iter()
+                .map(|pair| {
+                    let tie_p1 =
+                        stream_seed(self.config.seed, pair.p1, current_round, "initiative").is_multiple_of(2);
+                    let first_side = if real_initiative_enabled() {
+                        let s1 = &self.seats[pair.p1];
+                        let s2 = &self.seats[pair.p2];
+                        self.resolve_first_side_with(s1, &s1.grid, s2, &s2.grid, tie_p1)
+                    } else if tie_p1 {
+                        yixian_engine::PlayerSide::P1
+                    } else {
+                        yixian_engine::PlayerSide::P2
+                    };
+                    let fixture = self.build_battle_fixture(pair.p1, pair.p2, first_side)?;
+                    let summary = run_replay_fixture(&fixture)
+                        .map_err(|e| GlobalError::Battle(e.to_string()))?;
+                    let mut captured_public = vec![public_board_from_player(
+                        current_round, pair.p1, &fixture.players.p1, ready,
+                    )];
+                    if !pair.is_mirror {
+                        captured_public.push(public_board_from_player(
+                            current_round, pair.p2, &fixture.players.p2, ready,
+                        ));
+                    }
+                    let own = if capture_own_board && pair.p1 == 0 {
+                        Some(Box::new(fixture.players.p1))
+                    } else if capture_own_board && pair.p2 == 0 && !pair.is_mirror {
+                        Some(Box::new(fixture.players.p2))
+                    } else {
+                        None
+                    };
+                    Ok((first_side, summary, own, captured_public))
+                })
+                .collect();
+        let mut capture = RoundBattleCapture::default();
+        self.last_battle_errors = vec![String::new(); pairs.len()];
+        for (idx, (pair, computed)) in pairs.into_iter().zip(computed).enumerate() {
+            let (first_side, summary, captured, captured_public) = match computed {
+                Ok(pair_result) => pair_result,
+                Err(e) => {
+                    self.last_battle_errors[idx] = e.to_string();
+                    let first_seat = pair.p1;
+                    results.push((
+                        pair,
+                        ReplaySummary {
+                            winner_side: yixian_engine::PlayerSide::P1,
+                            actor_turn_count: -1,
+                            hp_delta_p1_minus_p2: 0,
+                            final_life: None,
+                            life_damage: None,
+                            life_detail: None,
+                            battle_end_intents: yixian_engine::BattleEndIntents {
+                                p1: yixian_engine::SideEndIntents {
+                                    played_base_ids: Vec::new(),
+                                    played_card_stars: Vec::new(),
+                                    doubled_effect_base_ids: Vec::new(),
+                                    doubled_effect_stars: Vec::new(),
+                                    jin_mao_shu_draws: 0,
+                                    san_wei_huan_replace: 0,
+                                    end_debuff_stacks: 0,
+                                    end_physique: 0,
+                                    physique_cap_gain: 0,
+                                },
+                                p2: yixian_engine::SideEndIntents {
+                                    played_base_ids: Vec::new(),
+                                    played_card_stars: Vec::new(),
+                                    doubled_effect_base_ids: Vec::new(),
+                                    doubled_effect_stars: Vec::new(),
+                                    jin_mao_shu_draws: 0,
+                                    san_wei_huan_replace: 0,
+                                    end_debuff_stacks: 0,
+                                    end_physique: 0,
+                                    physique_cap_gain: 0,
+                                },
+                            },
+                        },
+                        first_seat,
+                    ));
+                    continue;
+                }
+            };
+
+            if let Some(captured) = captured {
+                capture.own_board = Some(captured);
+            }
+            capture.public_boards.extend(captured_public);
+            let first_seat = match first_side {
+                yixian_engine::PlayerSide::P1 => pair.p1,
+                yixian_engine::PlayerSide::P2 => pair.p2,
+            };
+            self.settle_battle_summary(pair, first_side, &summary)?;
+            self.seats[pair.p1].last_opponent_grid = pre_battle_grids[pair.p2].clone();
+            if !pair.is_mirror {
+                self.seats[pair.p2].last_opponent_grid = pre_battle_grids[pair.p1].clone();
+            }
+            results.push((pair, summary, first_seat));
+        }
+
+        capture.public_boards.sort_by_key(|b| b.seat);
+        self.last_fighters = if capture_public_boards {
+            capture.public_boards.clone()
+        } else {
+            std::mem::take(&mut capture.public_boards)
+        };
+        Ok((results, capture))
+    }
+
+    /// Apply the production battle-window settlement to a recorded pair.
+    /// The caller supplies an independently computed engine summary; no
+    /// round advancement, new matchmaking or observed after-state is used.
+    pub fn settle_battle_summary(
+        &mut self,
+        pair: crate::matchmaking::MatchPair,
+        first_side: yixian_engine::PlayerSide,
+        summary: &ReplaySummary,
+    ) -> GlobalResult<()> {
+        let current_round = self.round;
+        let first_seat = match first_side {
+            yixian_engine::PlayerSide::P1 => pair.p1,
+            yixian_engine::PlayerSide::P2 => pair.p2,
+        };
+        if (!pair.is_mirror || first_side == yixian_engine::PlayerSide::P1)
+            && self.seats[first_seat]
+                .xian_mo
+                .strategies
+                .iter()
+                .any(|selection| selection.selected == 7110)
+        {
+            self.seats[first_seat].chance += 1;
+        }
+        let p1_won = summary.winner_side == yixian_engine::PlayerSide::P1;
+        let hp_delta_abs = summary.hp_delta_p1_minus_p2.abs() as f64;
+        let exact = match (&summary.final_life, &summary.life_detail) {
+            (Some(ends), Some(detail)) => Some((ends.p1, ends.p2, detail)),
+            _ => None,
+        };
+
+        let winner = if p1_won { pair.p1 } else { pair.p2 };
+        let fighters = [
+            (
+                pair.p1,
+                p1_won,
+                exact.map(|(end, _, detail)| (end, detail)),
+                &summary.battle_end_intents.p1,
+            ),
+            (
+                pair.p2,
+                !p1_won,
+                exact.map(|(_, end, detail)| (end, detail)),
+                &summary.battle_end_intents.p2,
+            ),
+        ];
+        let real = &fighters[..if pair.is_mirror { 1 } else { 2 }];
+        let mut dealt = 0;
+        for &(seat, won, life, _) in real {
+            if won {
+                self.apply_win(seat, life.map(|(end, _)| end));
+            } else {
+                dealt = self.apply_loss(
+                    seat,
+                    life,
+                    hp_delta_abs,
+                    current_round,
+                    (!pair.is_mirror).then_some(winner),
+                )?;
+            }
+        }
+        if !pair.is_mirror || p1_won {
+            self.apply_2011_win_chance_bonus(winner);
+            self.record_battle_win(winner);
+            if !pair.is_mirror && dealt > 0 {
+                self.accum_threshold_draws(winner, dealt, 30008, 30);
+            }
+            // The real winner's 114 uses damage before the loser's mitigation,
+            // even against a mirror. A copied fighter never receives a draw.
+            let base = exact.map_or(dealt, |(_, _, detail)| detail.base_damage);
+            self.trigger_blood_damage(winner, base);
+        }
+        for &(seat, _, _, intents) in real {
+            self.apply_battle_end_intents(seat, intents, false);
+        }
+        for &(seat, _, _, _) in real {
+            self.apply_post_battle_hooks(seat);
+        }
+        for &(seat, won, _, _) in real {
+            self.record_sword_forging_after_battle(seat, won);
+        }
+        self.apply_23054_chance_bonus(&pair);
+        self.seats[pair.p1].xian_mo.armed_3013 = false;
+        self.seats[pair.p2].xian_mo.armed_3013 = false;
+        Ok(())
+    }
+
+    /// 2011 winner half: `自身加1次换牌机会` on every win (exact and
+    /// fallback alike). Mirror ghost wins grant nothing.
+    pub(super) fn apply_2011_win_chance_bonus(&mut self, winner: usize) {
+        if self
+            .seats
+            .get(winner)
+            .map(|s| s.xian_mo.held().contains(&2011))
+            .unwrap_or(false)
+        {
+            self.seats[winner].chance += 1;
+        }
+    }
+
+    /// 有缘人 benefits both fighters even when the holder is the mirror.
+    /// Only the real participant receives resources in a mirror fight.
+    pub(super) fn apply_23054_chance_bonus(&mut self, pair: &crate::matchmaking::MatchPair) {
+        if [pair.p1, pair.p2].into_iter().any(|seat| {
+            self.seats[seat].xian_mo.strategies.iter().any(|s| s.selected == 23054)
+        }) {
+            self.seats[pair.p1].chance += 1;
+            if !pair.is_mirror {
+                self.seats[pair.p2].chance += 1;
+            }
+        }
+    }
+
+    /// Apply win-triggered resources before battle-end physique is carried.
+    pub(super) fn record_battle_win(&mut self, winner: usize) {
+        let Some(s) = self.seats.get_mut(winner) else { return };
+        if s.xian_mo.held().contains(&23052) {
+            s.xian_mo.wins_23052 += 1;
+        }
+        if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 183)) {
+            if let [gain, limit, ..] = info.other_params.as_slice() {
+                if s.physique_cap_wins < *limit || s.xian_mo.held().contains(&23062) {
+                    s.physique_cap_wins += 1;
+                    *s.perms.entry("10024".into()).or_default() += gain;
+                }
+            }
+        }
+        self.apply_talent_result(winner, true);
+    }
+
+    /// Sword forging after one real battle: TALENT_92 +1 (capped at
+    /// its `otherParams[0]` cap unless 7012/7134/23043 removes the
+    /// cap) plus 23043 +1 on wins from its `effectRound`.
+    pub(super) fn record_sword_forging_after_battle(&mut self, seat: usize, won: bool) {
+        if self.seats.get(seat).map(|s| s.eliminated).unwrap_or(true) {
+            return;
+        }
+        let has92 = self
+            .talents
+            .as_ref()
+            .map(|tb| tb.held_has_talent_id(&self.seats[seat].talents, 92))
+            .unwrap_or(false);
+        let uncapped = self.seats[seat]
+            .xian_mo
+            .held()
+            .iter()
+            .any(|id| matches!(id, 7012 | 7134 | 23043));
+        if has92 {
+            if uncapped {
+                self.seats[seat].sword_forging_attack += 1;
+            } else {
+                let cap = self
+                    .talents
+                    .as_ref()
+                    .and_then(|tb| tb.find_by_talent_id(&self.seats[seat].talents, 92))
+                    .and_then(|i| i.other_params.first().copied())
+                    .unwrap_or(18);
+                self.seats[seat].sword_forging_attack =
+                    (self.seats[seat].sword_forging_attack + 1).min(cap);
+            }
+        }
+        let from_round = if won && self.seats[seat].xian_mo.held().contains(&23043) {
+            self.xianmo
+                .as_ref()
+                .and_then(|tb| tb.strategy(23043))
+                .and_then(|r| r.effect_round)
+                .unwrap_or(3)
+        } else {
+            u32::MAX
+        };
+        if self.round >= from_round {
+            self.seats[seat].sword_forging_attack += 1;
+        }
+    }
+
+    /// 2013 step-level use: raise physique to `cap - op[0]` (never
+    /// decreases). `cap = perms["10024"] + physique_cap_bonus`.
+    pub(super) fn step_2013_physique_use(&mut self, seat: usize) -> GlobalResult<()> {
+        let Some(tables) = self.xianmo.clone() else {
+            return Err(GlobalError::Unmodeled(
+                "xianmo use needs attached xianmo tables".into(),
+            ));
+        };
+        let row = tables.strategy(2013).ok_or_else(|| {
+            GlobalError::Unmodeled("xianmo strategy 2013 has no config row".into())
+        })?;
+        if self.seats[seat].xian_mo.pending_card_pick.is_some() {
+            return Err(GlobalError::IllegalAction(
+                "xianmo card pick is still pending; resolve it before using another strategy"
+                    .into(),
+            ));
+        }
+        if !self.seats[seat].xian_mo.held().contains(&2013) {
+            return Err(GlobalError::IllegalAction(
+                "xianmo 2013 is not held".into(),
+            ));
+        }
+        let limit = row.count_param.ok_or_else(|| {
+            GlobalError::Unmodeled("xianmo strategy 2013 has no countParam".into())
+        })?;
+        let used = self.seats[seat]
+            .xian_mo
+            .counters
+            .get(&2013)
+            .copied()
+            .unwrap_or(0);
+        if used >= limit {
+            return Err(GlobalError::IllegalAction(format!(
+                "xianmo 2013 uses exhausted ({used} >= {limit})"
+            )));
+        }
+        let op0 = row.other_params.first().copied().unwrap_or(5);
+        let s = &mut self.seats[seat];
+        let cap = s.perms.get("10024").copied().unwrap_or(0) + s.xian_mo.physique_cap_bonus;
+        let target = (cap - op0).max(0);
+        if s.physique_noheal < target {
+            s.physique_noheal = target;
+        }
+        let cur = s.perms.entry("10023".to_string()).or_insert(0);
+        if *cur < target {
+            *cur = target;
+        }
+        s.xian_mo.counters.insert(2013, used + 1);
+        Ok(())
+    }
+
+    /// Post-battle hooks for one real fighter: `7038` Lv1 palm upgrade
+    /// and `7011` adjacent-sword draws. Mirror ghosts (p2) never call
+    /// this (they did not fight).
+    pub(super) fn apply_post_battle_hooks(&mut self, seat: usize) {
+        let cards = self.cards.clone();
+        let cards_ref = cards.as_deref();
+        {
+            let held_7038 = self.seats[seat].xian_mo.held().contains(&7038);
+            if held_7038 {
+                let s = &mut self.seats[seat];
+                crate::xian_mo::apply_post_battle_7038(
+                    &s.xian_mo,
+                    cards_ref,
+                    &mut s.grid,
+                );
+            }
+        }
+        let mut rng = crate::offers::OfferRng::new(stream_seed(
+            self.config.seed,
+            seat,
+            self.round,
+            "settle",
+        ));
+        let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
+        {
+            let s = &mut self.seats[seat];
+            crate::xian_mo::apply_post_battle_7011(
+                &s.xian_mo,
+                cards_ref,
+                pool,
+                &s.grid,
+                &mut s.hand,
+                &mut s.exp,
+                &mut rng,
+            );
+        }
+    }
+
+    /// BattleExecuter marks a Consume card skipped for this fight. The next
+    /// CardPanel reloads the paid slots unchanged, including duplicates and
+    /// gaps. Only real seats pay exp, draw (12-cap), then gain uncapped cards.
+    pub(super) fn apply_battle_end_intents(
+        &mut self,
+        seat: usize,
+        side: &yixian_engine::SideEndIntents,
+        ghost: bool,
+    ) {
+        if ghost || self.seats.get(seat).map(|s| s.eliminated).unwrap_or(true) {
+            return;
+        }
+        let planned = Self::plan_settle(self.cards.as_deref(), &self.seats[seat].grid, side);
+        let s = &mut self.seats[seat];
+        s.exp -= planned.exp_pay;
+        let mut draws = planned.draws;
+        if draws > 0 {
+            if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                let s = &mut self.seats[seat];
+                let sect = s.profile.character_id / 1_000_000;
+                let (career, level) = (s.career_id, s.level);
+                while draws > 0 {
+                    draws -= 1;
+                    if s.hand.len()
+                        >= crate::xian_mo::effective_hand_cap(
+                            self.xianmo.as_deref(),
+                            &s.xian_mo,
+                        )
+                    {
+                        continue;
+                    }
+                    if let Some(c) = pool.draw_any(sect, career, level) {
+                        s.hand.push(c);
+                    }
+                }
+            }
+        }
+        if planned.grants > 0 || planned.copies > 0 {
+            let mut rng = crate::offers::OfferRng::new(stream_seed(
+                self.config.seed,
+                seat,
+                self.round,
+                "settle",
+            ));
+            let s = &mut self.seats[seat];
+            s.battle_field_grants += planned.grants as usize;
+            s.battle_field_base_grants += planned.field_grants_before_repeats;
+            for _ in 0..planned.grants {
+                s.hand
+                    .push(GROWTH_GRANT_POOL[rng.below(GROWTH_GRANT_POOL.len())]);
+            }
+            for (count, candidates) in planned.copy_pools {
+                for _ in 0..count {
+                    s.hand.push(candidates[rng.below(candidates.len())]);
+                }
+            }
+        }
+        self.seats[seat].apply_physique_gain(side.physique_cap_gain, 0);
+        if side.end_physique > 0 {
+            let s = &mut self.seats[seat];
+            let carried = if s.has_physique_cap() {
+                side.end_physique.min(s.effective_physique_cap().max(0))
+            } else {
+                side.end_physique
+            };
+            s.physique_noheal = carried;
+            s.perms.insert("10023".to_string(), carried);
+        }
+        let stacks = side.end_debuff_stacks.max(0);
+        if self.seats[seat].xian_mo.held().contains(&7121) {
+            let per = self
+                .xianmo
+                .as_ref()
+                .and_then(|tb| tb.strategy(7121))
+                .and_then(|r| r.other_params.first().copied())
+                .unwrap_or(2)
+                .max(1);
+            self.seats[seat].add_clamped_physique(stacks / per);
+            let thresh = self
+                .xianmo
+                .as_ref()
+                .and_then(|tb| tb.strategy(7121))
+                .and_then(|r| r.other_params.get(1).copied())
+                .unwrap_or(10);
+            if stacks >= thresh {
+                self.seats[seat].extra_max_hp += 1;
+            }
+        }
+    }
+
+    /// Pure settle planner: intents + grid -> actions. Separated for tests.
+    pub(super) fn plan_settle(
+        cards: Option<&crate::cards::CardTable>,
+        grid: &[i64],
+        side: &yixian_engine::SideEndIntents,
+    ) -> SettlePlan {
+        let mut plan = SettlePlan::default();
+        plan.draws += side.jin_mao_shu_draws.max(0);
+        let trigger = |plan: &mut SettlePlan, base: i64, star: i64| {
+            let starred = base + star.max(0) * 10_000;
+            let param = |index: usize, fallback: &[i64]| -> i64 {
+                cards
+                    .and_then(|t| t.get(starred).or_else(|| t.get(base)))
+                    .and_then(|info| info.other_params.get(index).copied())
+                    .unwrap_or_else(|| fallback.get(star.max(0) as usize).copied().unwrap_or(0))
+                    .max(0)
+            };
+            match base {
+                9_000_015 => {
+                    let n = param(0, &[1, 1, 2]);
+                    plan.exp_pay += n;
+                    plan.grants += n;
+                }
+                432 => {
+                    let n = param(0, &[1, 2, 3]);
+                    plan.exp_pay += n;
+                    plan.draws += n;
+                }
+                350 | 434 => {
+                    let Some(table) = cards else { return };
+                    let candidates: Vec<_> = grid.iter().filter_map(|&id| {
+                        let card = table.get(id)?;
+                        if id == 0 || card.hidden {
+                            return None;
+                        }
+                        // 350 requires a level-one source. 434 caps the result and
+                        // can also copy visible pills and continuous cards.
+                        if base == 350 {
+                            return (card.card_type == 0 && crate::cards::card_star(id) == 1)
+                                .then_some(id);
+                        }
+                        let copy = crate::cards::base_id(id);
+                        (copy != 0 && (card.card_type == 0 || table.is_limited(id))
+                            && table.contains(copy)).then_some(copy)
+                    }).collect();
+                    if !candidates.is_empty() {
+                        let n = if base == 434 { param(1, &[1, 2, 3]) } else { 1 };
+                        plan.copies += n;
+                        plan.exp_pay += n;
+                        plan.copy_pools.push((n, candidates));
+                    }
+                }
+                _ => {}
+            }
+        };
+        for (&base, &star) in side
+            .played_base_ids
+            .iter()
+            .zip(side.played_card_stars.iter())
+        {
+            trigger(&mut plan, base, star);
+        }
+        if let Some(table) = cards {
+            let formation_grants: i64 = grid.iter()
+                .map(|&cid| crate::cards::space_field_gain(table, cid))
+                .sum();
+            let unpaid = (formation_grants - plan.grants).max(0);
+            plan.exp_pay += unpaid;
+            plan.grants += unpaid;
+        }
+        plan.field_grants_before_repeats = plan.grants;
+        for (&base, &star) in side
+            .doubled_effect_base_ids
+            .iter()
+            .zip(side.doubled_effect_stars.iter())
+        {
+            trigger(&mut plan, base, star);
+        }
+        plan
+    }
+
+    pub(crate) fn trigger_blood_damage(&mut self, seat: usize, base: i64) {
+        if let Some(table) = &self.talents {
+            let s = &mut self.seats[seat];
+            if let Some(info) = table.find_by_talent_id(&s.talents, 114) {
+                let threshold = info.other_params.first().copied().unwrap_or(28);
+                if threshold > 0 {
+                    let bonus = table
+                        .find_by_talent_id(&s.talents, 115)
+                        .and_then(|t| t.other_params.first())
+                        .copied()
+                        .unwrap_or(0);
+                    s.blood_damage_counter += base + bonus;
+                    let draws = s.blood_damage_counter / threshold;
+                    if draws > 0 {
+                        s.blood_damage_counter %= threshold;
+                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                            let sect = s.profile.character_id / 1_000_000;
+                            let career = s.career_id;
+                            let level = s.level;
+                            for _ in 0..draws {
+                                if let Some(c) = pool.draw_any(sect, career, level) {
+                                    s.hand.push(c);
+                                }
+                            }
+                        }
+                        if s.xian_mo.held().contains(&23047) {
+                            s.xian_mo.counters.insert(23047, 0);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Evaluate one candidate formation for seat `a` against seat `b`'s
+    /// last published formation. Returns (a_won, hp_delta).
+    pub fn eval_duel(&self, a: usize, b: usize, grid_a: &[i64]) -> GlobalResult<(bool, i64)> {
+        self.seat(a)?;
+        self.seat(b)?;
+        self.eval_duel_with_opp_override(a, b, grid_a, Some(&self.planning_rival(b)))
+    }
+
+    pub fn eval_duel_with_side(
+        &self,
+        a: usize,
+        b: usize,
+        grid_a: &[i64],
+        opp_override: Option<&SeatState>,
+        first_side: yixian_engine::PlayerSide,
+    ) -> GlobalResult<(bool, i64)> {
+        let fixture = self.build_battle_fixture_with_seat_override(
+            a,
+            b,
+            first_side,
+            Some(grid_a),
+            opp_override,
+        )?;
+        let summary =
+            run_replay_fixture(&fixture).map_err(|e| GlobalError::Battle(e.to_string()))?;
+        Ok((
+            summary.winner_side == yixian_engine::PlayerSide::P1,
+            summary.hp_delta_p1_minus_p2,
+        ))
+    }
+
+    pub fn seat_speed_for(&self, seat: &SeatState, grid: &[i64], round: u32) -> i64 {
+        self.seat_speed_with_hand_size(seat, grid, round, seat.hand.len() as i64)
+    }
+
+    pub(super) fn public_rival_initiative_bounds(&self, rival: &SeatState) -> (i64, i64) {
+        let low = rival.exp + self.seat_speed_with_hand_size(rival, &rival.grid, self.round, 0);
+        let high = if rival.xian_mo.held().contains(&29001) {
+            i64::MAX
+        } else {
+            rival.exp + self.seat_speed_with_hand_size(rival, &rival.grid, self.round, i64::MAX)
+        };
+        (low, high)
+    }
+
+    pub(super) fn seat_speed_with_hand_size(
+        &self,
+        seat: &SeatState,
+        grid: &[i64],
+        round: u32,
+        hand_size: i64,
+    ) -> i64 {
+        let mut speed: i64 = ["10012", "10045"]
+            .iter()
+            .filter_map(|k| seat.perms.get(*k))
+            .sum();
+        // The client records LongXingPoKong (3005) as 10056 on settled boards.
+        if let Some(&recorded) = seat.perms.get("10056") {
+            speed += recorded;
+        } else if seat.xian_mo.held().contains(&3005) {
+            let bonus = self
+                .xianmo
+                .as_ref()
+                .and_then(|t| t.strategy(3005))
+                .and_then(|r| r.other_params.first().copied())
+                .unwrap_or(3);
+            speed += bonus;
+        }
+        speed += if seat.xian_mo.held().contains(&29001) {
+            hand_size
+        } else {
+            seat.perms.get("369").copied().unwrap_or(0)
+        };
+        let Some(talents_table) = &self.talents else {
+            return speed;
+        };
+        for &tid in &seat.talents {
+            let kind = tid % 10_000;
+            let Some(info) = talents_table.get(tid).or_else(|| talents_table.get(kind)) else {
+                continue;
+            };
+            match kind {
+                128 => {
+                    let mut elem: Option<&str> = None;
+                    let mut pure = true;
+                    for &cid in grid {
+                        if cid <= 0 {
+                            continue;
+                        }
+                        let base = crate::cards::base_id(cid);
+                        let tr = self
+                            .card_traits
+                            .get(&cid)
+                            .or_else(|| self.card_traits.get(&base));
+                        if let Some(traits) = tr {
+                            if let Some(el) = traits.iter().find(|t| t.starts_with("element:")) {
+                                match elem {
+                                    None => elem = Some(el.as_str()),
+                                    Some(prev) if prev != el.as_str() => {
+                                        pure = false;
+                                        break;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                        }
+                    }
+                    if pure && elem.is_some() {
+                        speed += info.other_params.first().copied().unwrap_or(0);
+                    }
+                }
+                270 => {
+                    speed += info.other_params.first().copied().unwrap_or(0);
+                }
+                191 => {
+                    let p0 = info.other_params.first().copied().unwrap_or(0);
+                    let p1 = info.other_params.get(1).copied().unwrap_or(0);
+                    speed += p0 + hand_size.min(p1);
+                }
+                178
+                    if round.is_multiple_of(2) => {
+                        speed += info.other_params.get(1).copied().unwrap_or(0);
+                    }
+                _ => {}
+            }
+        }
+        speed
+    }
+
+    pub fn resolve_first_side_with(
+        &self,
+        s1: &SeatState,
+        g1: &[i64],
+        s2: &SeatState,
+        g2: &[i64],
+        tie_p1: bool,
+    ) -> yixian_engine::PlayerSide {
+        let sc1 = s1.exp + self.seat_speed_for(s1, g1, self.round);
+        let sc2 = s2.exp + self.seat_speed_for(s2, g2, self.round);
+        if sc1 > sc2 {
+            yixian_engine::PlayerSide::P1
+        } else if sc2 > sc1 {
+            yixian_engine::PlayerSide::P2
+        } else if tie_p1 {
+            yixian_engine::PlayerSide::P1
+        } else {
+            yixian_engine::PlayerSide::P2
+        }
+    }
+
+    /// Evaluate one candidate formation for seat `a` against seat `b` (optionally
+    /// using pre-round public snapshot `opp_override`). Returns (a_won, hp_delta).
+    pub fn eval_duel_with_opp_override(
+        &self,
+        a: usize,
+        b: usize,
+        grid_a: &[i64],
+        opp_override: Option<&SeatState>,
+    ) -> GlobalResult<(bool, i64)> {
+        let tie_p1 = stream_seed(0, a, self.round, "planning-initiative").is_multiple_of(2);
+        let first_side = if real_initiative_enabled() {
+            let s2 = opp_override.unwrap_or(&self.seats[b]);
+            let own = self.seats[a].exp + self.seat_speed_for(&self.seats[a], grid_a, self.round);
+            let (low, high) = self.public_rival_initiative_bounds(s2);
+            if own > high || (own >= low && tie_p1) {
+                yixian_engine::PlayerSide::P1
+            } else {
+                yixian_engine::PlayerSide::P2
+            }
+        } else if tie_p1 {
+            yixian_engine::PlayerSide::P1
+        } else {
+            yixian_engine::PlayerSide::P2
+        };
+        self.eval_duel_with_side(a, b, grid_a, opp_override, first_side)
+    }
+
+}

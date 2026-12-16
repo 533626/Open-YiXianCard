@@ -790,6 +790,7 @@ pub(super) fn is_spirit_sword_base_id(base_id: i64) -> bool {
             | 1_000_089
             | 1_000_090
             | 1_000_097
+            | 1_000_118
     )
 }
 

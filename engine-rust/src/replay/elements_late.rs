@@ -56,10 +56,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.actor(actor_side).fate.xing_yi_lian <= 0 || !card.name.contains("星弈") {
             return;
         }
-        if self.actor(actor_side).astrology.star_slots.contains(&slot) {
+        let physical_grid = self.active_grid_number().unwrap_or(slot as i64);
+        if physical_grid >= 0
+            && self.actor(actor_side).astrology.star_slots.contains(&(physical_grid as usize))
+        {
             self.modify_star_power(actor_side, 1);
         } else {
-            self.actor_mut(actor_side).astrology.star_slots.push(slot);
+            // The pre-body temporary grid is -1; AddXingWei wraps it to slot 7.
+            let wrapped = physical_grid.rem_euclid(8) as usize;
+            if self.actor(actor_side).astrology.star_slots.contains(&wrapped) {
+                self.gain_anima(actor_side, 1);
+            } else {
+                self.actor_mut(actor_side).astrology.star_slots.push(wrapped);
+            }
             let heal = super::original_config::original_card_definition(4_000_104)
                 .map(|config| other_param(&config, 1))
                 .unwrap_or(0);

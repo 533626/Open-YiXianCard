@@ -2,14 +2,6 @@ use super::tests::{basic_attack_test_card, filler_cards, minimal_fixture, test_c
 use super::*;
 use crate::fixture::{FixtureExpected, FixtureSource};
 use crate::model::PlayerSide;
-use std::path::{Path, PathBuf};
-
-fn shared_decision_fixture_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("engine-rust has project root parent")
-        .join("battle-evaluator/fixtures/contracts/decisions/exorcism-pill-seed17.json")
-}
 
 #[test]
 fn synthetic_battle_choice_hash_matches_ts_contract() {
@@ -254,75 +246,6 @@ fn repeated_same_card_effects_receive_distinct_execution_and_decision_occurrence
             state.decision_events[1].decision_occurrence,
         )
     );
-}
-
-#[test]
-fn shared_seed17_fixture_locks_decision_and_terminal_state() {
-    let path = shared_decision_fixture_path();
-    let contract_json: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&path).expect("shared decision fixture reads"),
-    )
-    .expect("shared decision fixture JSON parses");
-    let fixture = load_fixture_file(path).expect("shared decision fixture loads");
-    let mut state = ReplayState::test_from_fixture(&fixture);
-
-    let summary = state.test_run(&fixture);
-
-    assert!(summary.matches_fixture(&fixture));
-    assert_eq!(
-        serde_json::to_value(&state.decision_events).expect("decision events serialize"),
-        contract_json["decisionContract"]["events"]
-    );
-    let final_hp = fixture
-        .expected
-        .final_hp
-        .as_ref()
-        .expect("fixture has finalHp");
-    assert_eq!(state.test_final_hp(), (final_hp.p1, final_hp.p2));
-    assert_eq!(
-        state.p1.status.internal_injury,
-        contract_json["decisionContract"]["finalNegativeStatusLayers"]["100"]
-            .as_i64()
-            .expect("fixture has status 100")
-    );
-    assert_eq!(
-        state.p1.status.weakness,
-        contract_json["decisionContract"]["finalNegativeStatusLayers"]["101"]
-            .as_i64()
-            .expect("fixture has status 101")
-    );
-    assert_eq!(
-        serde_json::to_value(&state.decision_tape).expect("remaining tape serializes"),
-        contract_json["decisionContract"]["remainingDecisionTape"]
-    );
-
-    assert_eq!(
-        state.decision_events[0].provider,
-        ReplayDecisionProvider::SeededSynthetic
-    );
-    assert_eq!(
-        state.decision_events[0].decision_kind,
-        ReplayDecisionKind::NegativeStatus
-    );
-    assert_eq!(state.decision_events[0].selected_option, Some(101));
-}
-
-#[test]
-fn battle_start_opening_gets_its_own_execution_before_seeded_decision() {
-    let mut fixture =
-        load_fixture_file(shared_decision_fixture_path()).expect("shared decision fixture loads");
-    fixture.players.p2.cards[7] = test_card(55, 55, "五行开局牌");
-    let mut state = ReplayState::test_from_fixture(&fixture);
-
-    state.test_run(&fixture);
-
-    assert_eq!(state.decision_events.len(), 1);
-    let event = &state.decision_events[0];
-    assert_eq!(event.card_execution_occurrence, 4);
-    assert_eq!(event.decision_occurrence, 1);
-    assert_eq!(event.legal_options(), Some([100, 101].as_slice()));
-    assert_eq!(event.selected_option, Some(100));
-    assert_eq!(state.decision_tape, vec![9_999]);
 }
 
 

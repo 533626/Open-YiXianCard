@@ -1,12 +1,12 @@
 //! Projects internal replay state into the observation surface.
 //!
 //! `snapshot` feeds every ReplayEvent and the parity comparison; `detail_entries`
-//! feeds the Detailed observation mode consumed by the UI. Neither may
+//! feeds the Detailed observation mode for state diagnostics. Neither may
 //! change battle state: they only read what the kernel already settled.
 
 use super::{
     Element, ReplayDetailEntry, ReplayDetailedSideState, ReplayPlayer, ReplayPlayerSnapshot,
-    ReplayQueuedCard, ReplayUiCardSlotSnapshot, ReplayUiPlayerSnapshot,
+    ReplayQueuedCard, ReplayFrameCardSlotSnapshot, ReplayFramePlayerSnapshot,
 };
 
 impl ReplayPlayer {
@@ -109,8 +109,8 @@ impl ReplayPlayer {
         }
     }
 
-    pub(super) fn ui_snapshot(&self) -> ReplayUiPlayerSnapshot {
-        ReplayUiPlayerSnapshot {
+    pub(super) fn frame_snapshot(&self) -> ReplayFramePlayerSnapshot {
+        ReplayFramePlayerSnapshot {
             parity: self.snapshot(),
             momentum_limit: self.beng.momentum_limit,
             last_element: self.elements.last_element.map(|element| match element {
@@ -126,7 +126,7 @@ impl ReplayPlayer {
                 .slots
                 .iter()
                 .enumerate()
-                .map(|(index, slot)| ReplayUiCardSlotSnapshot {
+                .map(|(index, slot)| ReplayFrameCardSlotSnapshot {
                     index,
                     card_id: slot.card.id,
                     base_id: slot.card.base_id.unwrap_or(slot.card.id),

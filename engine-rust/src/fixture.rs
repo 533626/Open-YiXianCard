@@ -409,6 +409,10 @@ pub struct FixturePlayer {
     pub initial_battle_buffs: BTreeMap<String, i64>,
     #[serde(rename = "permanentBuffTempDatas", default)]
     pub permanent_buff_temp_datas: BTreeMap<String, i64>,
+    #[serde(rename = "currentPermanentBuffTempDatas", default, skip_serializing_if = "Option::is_none")]
+    pub current_permanent_buff_temp_datas: Option<BTreeMap<String, i64>>,
+    #[serde(rename = "currentTalentTempDatas", default, skip_serializing_if = "Option::is_none")]
+    pub current_talent_temp_datas: Option<BTreeMap<String, i64>>,
     #[serde(rename = "talentTempDatas", default)]
     pub talent_temp_datas: BTreeMap<String, i64>,
     #[serde(rename = "talentCardParams", default)]
@@ -469,28 +473,6 @@ pub fn load_fixture_file(path: impl AsRef<Path>) -> Result<BattleFixture> {
     let fixture: BattleFixture = serde_json::from_str(&text)?;
     fixture.validate()?;
     Ok(fixture)
-}
-
-pub fn candidate_fixture_path(root: &Path, case_id: &str) -> std::path::PathBuf {
-    let candidates_path = root
-        .join("battle-evaluator/fixtures/candidates")
-        .join(format!("{case_id}.json"));
-    if candidates_path.exists() {
-        return candidates_path;
-    }
-    if let Ok(batch_id) = std::env::var("REPLAY_ADMISSION_INFLIGHT_BATCH_ID") {
-        let batch_id = batch_id.trim();
-        if !batch_id.is_empty() {
-            let inflight_path = root
-                .join("battle-evaluator/fixtures/incoming")
-                .join(batch_id)
-                .join(format!("{case_id}.json"));
-            if inflight_path.exists() {
-                return inflight_path;
-            }
-        }
-    }
-    candidates_path
 }
 
 #[cfg(test)]

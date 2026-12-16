@@ -294,7 +294,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    #[cfg(all(test, feature = "private-fixtures"))]
+    #[cfg(test)]
     pub(super) fn set_hexagram(&mut self, actor_side: PlayerSide, value: i64) -> i64 {
         let before = self.actor(actor_side).astrology.hexagram;
         let after = value.max(0);
@@ -520,7 +520,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         min
     }
 
-    #[cfg(all(test, feature = "private-fixtures"))]
+    #[cfg(test)]
     pub(super) fn consume_random_range_or_default(
         &mut self,
         actor_side: crate::model::PlayerSide,

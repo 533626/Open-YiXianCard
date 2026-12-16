@@ -132,10 +132,9 @@ impl CliOptions {
             }
             index += 1;
         }
-        let fixture = match fixture {
-            Some(f) => f,
-            None => default_fixture_path()?,
-        };
+        let fixture = fixture.ok_or_else(|| {
+            yixian_engine::EngineError::InvalidFixture("solve_deck requires a battle input path".into())
+        })?;
         Ok(Self {
             fixture,
             side,
@@ -151,20 +150,6 @@ impl CliOptions {
     }
 }
 
-// The public build ships no bundled replay corpus. The default fixture was a
-// private corpus manifest lookup that does not exist in a fresh public checkout
-// and is therefore fail-closed: without an explicit --fixture the solver
-// refuses to run instead of silently guessing. The restored private companion
-// (see PRIVATE_ENGINEERING_EXTRACTION.json) keeps the manifest at
-// battle-evaluator/generated/replay-corpus-manifest.json, so this default also
-// works unchanged once the companion mappings are restored.
-fn default_fixture_path() -> Result<PathBuf> {
-    Err(yixian_engine::EngineError::InvalidFixture(
-        "solve_deck requires an explicit --fixture PATH: the public build has no bundled replay corpus manifest (restore the private companion for the corpus-based default)"
-            .to_string(),
-    ))
-}
-
 fn print_help() {
     println!(
         "Rust canonical deck solver\n\n\
@@ -172,7 +157,8 @@ usage: cargo run --release --bin solve_deck -- [fixture.json] [options]\n\n\
 options:\n  --fixture PATH\n  --side p1|p2\n  --mode order|hand\n  \
 --score-profile hpDelta\n  --top N\n  --max-evals N\n  \
 --visit-order canonical|stratified\n  --seed N\n  --battle-seeds 1,2,3\n\n\
---fixture is required: the public build ships no replay corpus manifest, so the default fixture lookup is fail-closed (restore the private companion for the corpus-based default)."    );
+Provide a battle input path positionally or with --fixture."
+    );
 }
 
 fn parse_battle_seeds(value: &str) -> Result<Vec<u32>> {

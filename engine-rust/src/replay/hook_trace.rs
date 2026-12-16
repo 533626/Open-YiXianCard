@@ -469,6 +469,8 @@ mod tests {
             initial_agility: 0,
             initial_battle_buffs: Default::default(),
             permanent_buff_temp_datas: Default::default(),
+            current_permanent_buff_temp_datas: None,
+            current_talent_temp_datas: None,
             talent_temp_datas: Default::default(),
             talent_card_params: Default::default(),
             last_round_used_card_base_ids: Vec::new(),
@@ -696,7 +698,7 @@ mod tests {
     // / Per-hit attack segments must be sampled inside the `attack_by_config`
     // / loop and attached to the MainEffect step of the turn that fired them.
     // / Each segment carries the target's hp/def before and after one hit, so
-    // / the browser can show per-hit damage the way the original client does.
+    // / traces can show per-hit damage the way the original client does.
     #[test]
     fn attack_segments_sample_per_hit_on_main_effect() {
         let fixture = contract_fixture();

@@ -1,0 +1,295 @@
+//! Match phase transitions and round settlement.
+
+use super::{stream_seed, ActionKind, GamePhase, GlobalError, GlobalResult, MatchState, SEAT_COUNT};
+
+impl MatchState {
+    pub fn advance_phase(&mut self) -> GlobalResult<GamePhase> {
+        let next = self
+            .phase
+            .next()
+            .ok_or_else(|| GlobalError::IllegalAction("match already ended".into()))?;
+        if next == GamePhase::Battle {
+            self.record_2014_battle_entry();
+            self.record_23086_battle_entry()?;
+        }
+        if next == GamePhase::Arrange && self.phase == GamePhase::RoundSettle {
+            if self.round + 1 > self.config.max_rounds {
+                self.phase = GamePhase::MatchEnd;
+                return Ok(self.phase);
+            }
+            self.round += 1;
+            for s in &mut self.seats {
+                s.round = self.round;
+                s.ready = false;
+            }
+            self.xianmo_round_start()?;
+        }
+        self.phase = next;
+        Ok(self.phase)
+    }
+
+    /// Storage cap on leftover chances, before next round's income.
+    pub fn effective_chance_cap_for_seat(&self, seat: usize) -> i64 {
+        let s = &self.seats[seat];
+        let held = s.xian_mo.held();
+        if held.contains(&4004) {
+            return 1;
+        }
+        let cap = crate::xian_mo::effective_chance_cap(&s.xian_mo);
+        if held.contains(&23037) {
+            return cap;
+        }
+        let bonus = self
+            .talents
+            .as_ref()
+            .map_or(0, |t| crate::talents::chance_cap_bonus(t, &s.talents));
+        cap.saturating_add(bonus)
+    }
+
+    /// Round settlement (exp/chance/natural draws/grid growth), migrated
+    /// from the campaign close-round rules. Talent-granted draws, growth
+    /// and mutation effects are not migrated yet and do not happen here.
+    /// Returns per-seat breakthrough availability by the exp path.
+    pub fn settle_round(&mut self) -> GlobalResult<Vec<bool>> {
+        if self.phase != GamePhase::RoundSettle {
+            return Err(GlobalError::WrongPhase {
+                action: ActionKind::Pass,
+                phase: self.phase,
+            });
+        }
+        let done_round = self.round;
+        let next_round = done_round + 1;
+        let income = crate::levels::chance_income(next_round);
+        const HERB_KEYS: [&str; 11] = [
+            "10008", "10009", "10010", "10011", "10012", "10013", "10014", "10017", "10018",
+            "10019", "10020",
+        ];
+        for (seat_idx, seat) in self.seats.iter_mut().enumerate() {
+            for key in HERB_KEYS {
+                seat.perms.remove(key);
+            }
+            seat.perms.remove("10000");
+            seat.first_replace_free = true;
+            seat.extra_max_hp += 2;
+            if let Some(table) = &self.cards {
+                let level = seat.level;
+                let mutants = table.growth_mutants(level);
+                for (pos, card) in seat.hand.iter_mut().enumerate() {
+                    if crate::cards::base_id(*card) == 9_000_006 && !mutants.is_empty() {
+                        let roll = stream_seed(
+                            self.config.seed,
+                            seat_idx,
+                            self.round,
+                            &format!("mutate:{pos}"),
+                        );
+                        let picked = mutants[(roll % mutants.len() as u64) as usize];
+                        let tier = ((*card / 10_000 % 100) + 1).min(2) * 10_000;
+                        if table.contains(picked + tier) {
+                            *card = picked + tier;
+                        }
+                    } else if crate::cards::is_lingzhi_growing(table, *card)
+                        && table.contains(*card + 10_000)
+                    {
+                        *card += 10_000;
+                    }
+                }
+            }
+        }
+        for seat in 0..SEAT_COUNT {
+            if self.seats[seat].eliminated {
+                continue;
+            }
+            if self.seats[seat].profile.character_id / 1_000_000 == 4 {
+                *self.seats[seat].perms.entry("10024".to_string()).or_insert(6) += 5;
+            }
+            let fx = self
+                .talents
+                .as_ref()
+                .map(|t| crate::talents::per_round_effects(t, &self.seats[seat].talents))
+                .unwrap_or_default();
+            self.seats[seat].exp += 2 - fx.less_exp;
+            if self.seats[seat].xian_mo.held().contains(&23059) {
+                let cap = self
+                    .xianmo
+                    .as_ref()
+                    .and_then(|t| t.strategy(23059))
+                    .and_then(|r| r.other_params.first().copied())
+                    .unwrap_or(3);
+                let chance = self.seats[seat].chance;
+                self.seats[seat].chance += (chance / 10).min(cap);
+            }
+            let cap = self.effective_chance_cap_for_seat(seat);
+            self.seats[seat].chance = self.seats[seat].chance.min(cap) + income;
+            if next_round % 2 == 1 {
+                self.seats[seat].chance += fx.odd_chance;
+            }
+            if self.seats[seat].chance <= income
+                && self
+                    .talents
+                    .as_ref()
+                    .map(|t| t.held_has_talent_id(&self.seats[seat].talents, 107))
+                    .unwrap_or(false)
+            {
+                let seed = stream_seed(self.config.seed, seat, next_round, "wuzhong");
+                self.seats[seat].chance += (seed % 2 + 1) as i64;
+            }
+            if self.seats[seat].extra_draw_per_round > 0
+                && !self.seats[seat].xian_mo.held().contains(&7107)
+            {
+                if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                    let sect = self.seats[seat].profile.character_id / 1_000_000;
+                    let career = self.seats[seat].career_id;
+                    let level = self.seats[seat].level;
+                    for _ in 0..self.seats[seat].extra_draw_per_round {
+                        if let Some(c) = pool.draw_any(sect, career, level) {
+                            self.seats[seat].hand.push(c);
+                        }
+                    }
+                }
+            }
+            if let Some(table_t) = &self.talents {
+                if let Some(info) = table_t.find_by_talent_id(&self.seats[seat].talents, 133) {
+                    let threshold = info.other_params.first().copied().unwrap_or(15);
+                    let mut elements = std::collections::HashSet::new();
+                    for &cid in self.seats[seat].grid.iter().filter(|&&c| c != 0) {
+                        if let Some(traits) = self.card_traits.get(&cid) {
+                            for tr in traits {
+                                if tr.starts_with("element:") {
+                                    elements.insert(tr.clone());
+                                }
+                            }
+                        }
+                    }
+                    let count = elements.len() as i64;
+                    if count > 0 {
+                        self.seats[seat].life += count;
+                        self.seats[seat].nourish_accumulated_life += count;
+                        if self.seats[seat].nourish_accumulated_life >= threshold {
+                            self.seats[seat].exp += 1;
+                            *self.seats[seat]
+                                .perms
+                                .entry("10021".to_string())
+                                .or_insert(0) += 1;
+                            self.seats[seat].talents.retain(|&t| {
+                                table_t
+                                    .get(t)
+                                    .map(|info| info.talent_id != 133)
+                                    .unwrap_or(true)
+                            });
+                        }
+                    }
+                }
+            }
+            let s = &mut self.seats[seat];
+            let hand_for_natural_draws = s.hand.len()
+                .saturating_sub(std::mem::take(&mut s.battle_field_grants));
+            let paid_field_grants = std::mem::take(&mut s.battle_field_base_grants);
+            if let Some(ct) = &self.cards {
+                let n_field: i64 = self.seats[seat]
+                    .grid
+                    .iter()
+                    .map(|&c| crate::cards::space_field_gain(ct, c))
+                    .sum();
+                let n_field = n_field - paid_field_grants;
+                if n_field > 0 {
+                    self.seats[seat].exp -= n_field;
+                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                        let career = self.seats[seat].career_id.or(Some(6));
+                        let level = self.seats[seat].level;
+                        for _ in 0..n_field {
+                            if let Some(drawn) = pool.draw_filtered(None, career, level, |cid| {
+                                crate::cards::is_lingzhi_growing(ct, cid)
+                            }) {
+                                self.seats[seat].hand.push(drawn);
+                            }
+                        }
+                    }
+                }
+            }
+            let skip_draws = hand_for_natural_draws
+                > crate::xian_mo::effective_hand_cap(
+                    self.xianmo.as_deref(),
+                    &self.seats[seat].xian_mo,
+                );
+            if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                let sect = self.seats[seat].profile.character_id / 1_000_000;
+                let career = self.seats[seat].career_id;
+                let level = self.seats[seat].level;
+                let (sect_n, career_n) = crate::levels::natural_draws(done_round, career.is_some());
+                let sect_n = if next_round >= 12
+                    && self.seats[seat].xian_mo.held().contains(&30018)
+                {
+                    sect_n.saturating_sub(1)
+                } else {
+                    sect_n
+                };
+                let (sect_n, career_n) = if skip_draws {
+                    self.seats[seat].exp += (sect_n + career_n) as i64;
+                    (0, 0)
+                } else {
+                    (sect_n, career_n)
+                };
+                let draw_start = self.seats[seat].hand.len();
+                for _ in 0..sect_n {
+                    if let Some(c) = pool.draw(Some(sect), None, level) {
+                        self.seats[seat].hand.push(c);
+                    }
+                }
+                let base_end = self.seats[seat].hand.len().min(draw_start + 2);
+                for _ in 0..fx.sect_draws {
+                    if let Some(c) = pool.draw(Some(sect), None, level) {
+                        self.seats[seat].hand.push(c);
+                    }
+                }
+                if let Some(ct) = &self.cards {
+                    for _ in 0..fx.phys_draws {
+                        if let Some(c) = pool.draw_filtered(Some(sect), None, level, |cid| {
+                            ct.get(cid).is_some_and(|c| c.physique > 0.0)
+                        }) {
+                            self.seats[seat].hand.push(c);
+                        }
+                    }
+                }
+                if let Some(career_id) = career {
+                    for _ in 0..career_n {
+                        if let Some(c) = pool.draw_natural_career(career_id, level) {
+                            self.seats[seat].hand.insert(base_end, c);
+                        }
+                    }
+                }
+            }
+        }
+        let breakthrough: Vec<bool> = self
+            .seats
+            .iter()
+            .map(|s| {
+                !self.levels.is_empty()
+                    && crate::xian_mo::xianmo_breakthrough_available_with_physique(
+                        self.xianmo.as_deref(),
+                        &s.xian_mo,
+                        s.level,
+                        s.exp,
+                        &self.levels,
+                        next_round,
+                        s.effective_physique(),
+                    )
+            })
+            .collect();
+        if next_round > self.config.max_rounds {
+            self.phase = GamePhase::MatchEnd;
+        } else {
+            self.round = next_round;
+            let cap = (next_round + 2).min(8) as usize;
+            for s in &mut self.seats {
+                s.round = next_round;
+                s.ready = false;
+                if s.grid.len() < cap {
+                    s.grid.resize(cap, 0);
+                }
+            }
+            self.phase = GamePhase::Arrange;
+            self.xianmo_round_start()?;
+        }
+        Ok(breakthrough)
+    }
+}

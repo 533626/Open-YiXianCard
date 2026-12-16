@@ -16,13 +16,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             life_damage: settled.as_ref().map(|outcome| outcome.dealt_signed),
             life_detail: settled.map(|outcome| outcome.detail),
             battle_end_intents: super::BattleEndIntents {
-                p1: self.side_end_intents(PlayerSide::P1),
-                p2: self.side_end_intents(PlayerSide::P2),
+                p1: self.side_end_intents(
+                    PlayerSide::P1,
+                    fixture.players.p1.permanent_buff_temp_datas.get("10024").copied().unwrap_or(0),
+                ),
+                p2: self.side_end_intents(
+                    PlayerSide::P2,
+                    fixture.players.p2.permanent_buff_temp_datas.get("10024").copied().unwrap_or(0),
+                ),
             },
         }
     }
 
-    fn side_end_intents(&self, side: PlayerSide) -> super::SideEndIntents {
+    fn side_end_intents(&self, side: PlayerSide, initial_physique_cap: i64) -> super::SideEndIntents {
         let actor = self.actor(side);
         let mut played: Vec<(i64, i64)> = actor
             .deck
@@ -50,7 +56,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             jin_mao_shu_draws: actor.chance.jin_mao_shu.max(0),
             san_wei_huan_replace: actor.chance.san_wei_huan_replace.max(0),
             end_debuff_stacks: self.negative_status_stack_count(side),
-            end_physique: self.actor(side).core.physique,
+            end_physique: actor.core.physique,
+            physique_cap_gain: actor.core.physique_limit - initial_physique_cap,
         }
     }
 

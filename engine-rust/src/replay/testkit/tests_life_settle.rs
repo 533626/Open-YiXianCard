@@ -220,30 +220,6 @@ fn quad_absent_without_inputs_and_triple_still_matches() {
     assert!(summary.matches_fixture(&fixture));
 }
 
-#[cfg(feature = "private-fixtures")]
-#[test]
-fn real_battles_reproduce_observed_life_ends() {
-    for name in [
-        "mirror_34546000_quad_base_round-01.json",
-        "mirror_34546000_quad_base_round-02.json",
-        "mirror_34546000_quad_cini_round-05.json",
-        "mirror_34546000_quad_mirror_round-01.json",
-        "mirror_34546000_quad_surv_round-13.json",
-    ] {
-        let fixture = crate::fixture::load_fixture_file(format!("tests/data-driven/{name}"))
-            .unwrap_or_else(|_| panic!("load {name}"));
-        let summary =
-            crate::replay::run_replay_fixture(&fixture).unwrap_or_else(|_| panic!("run {name}"));
-        assert!(
-            summary.matches_fixture(&fixture),
-            "{name}: summary={summary:?} expected={:?}",
-            fixture.expected
-        );
-        assert!(summary.final_life.is_some(), "{name}");
-        assert!(summary.life_damage.is_some(), "{name}");
-    }
-}
-
 #[test]
 fn matches_fixture_enforces_quad_when_expected() {
     let mut p1 = player();

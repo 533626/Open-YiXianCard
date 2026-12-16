@@ -1,7 +1,6 @@
 //! Rust port of the yixiancard battle engine.
 //!
-//! This crate is the canonical battle implementation used by native tooling
-//! and the browser through its raw WebAssembly ABI.
+//! This crate is the canonical battle implementation used by native tooling.
 
 pub mod contracts;
 pub mod data;
@@ -15,12 +14,10 @@ pub mod oracle_trace;
 pub mod performance;
 pub mod replay;
 pub mod solver;
-#[cfg(target_arch = "wasm32")]
-mod wasm;
 
 pub use data::{load_battle_data_snapshot, BattleDataCounts, BattleDataSnapshot};
 pub use fixture::{
-    candidate_fixture_path, load_fixture_file, BattleFixture, FinalLife, FixtureExpected,
+    load_fixture_file, BattleFixture, FinalLife, FixtureExpected,
     FixturePlayer, FixtureSource, SolverStartingPerturbation,
 };
 pub use identity::{engine_identity, EngineIdentity};
@@ -30,7 +27,7 @@ pub use replay::{
     run_replay_fixture, run_replay_fixture_file, run_replay_fixture_with_detailed_events,
     run_replay_fixture_with_events, run_replay_fixture_with_p1_deck,
     run_replay_fixture_with_parity_events,
-    run_replay_fixture_with_ui_events, trace_replay_fixture_hooks, BattleEndIntents, BattleError,
+    run_replay_fixture_with_frame_events, trace_replay_fixture_hooks, BattleEndIntents, BattleError,
     LifeSettleDetail, ReplayAttackSegment, ReplayDecisionDomain, ReplayDecisionEvent,
     ReplayDecisionIntegerRange, ReplayDecisionKind, ReplayDecisionProvider, ReplayDetailEntry,
     ReplayDetailedEvent, ReplayDetailedRun, ReplayDetailedSideState, ReplayDetailedStep,
@@ -38,7 +35,7 @@ pub use replay::{
     ReplayHookTraceChange, ReplayHookTraceStep, ReplayPlayerSnapshot, ReplayPreventionPair,
     ReplayPreventionState, ReplayQueuedCard, ReplayRun, ReplaySummary, ReplayTerminationCause,
     ReplayTurnEndHookPair, ReplayTurnEndHookReceipt, ReplayTurnEndHookSnapshot,
-    ReplayUiCardSlotSnapshot, ReplayUiEvent, ReplayUiPlayerSnapshot, ReplayUiRun, SideEndIntents,
+    ReplayFrameCardSlotSnapshot, ReplayFrameEvent, ReplayFramePlayerSnapshot, ReplayFrameRun, SideEndIntents,
 };
 
 #[derive(Debug, thiserror::Error)]

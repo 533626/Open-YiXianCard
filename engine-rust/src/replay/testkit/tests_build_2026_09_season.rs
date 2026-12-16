@@ -757,6 +757,17 @@ fn xian_mo_13020_ji_qu_xue_converts_attack_damage_then_clears_at_turn_start() {
 }
 
 #[test]
+fn xian_mo_13020_does_not_restore_life_when_target_turns_damage_into_healing() {
+    let mut state = ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
+    state.p1.elements.xian_mo_ji_qu_xue = 60;
+    state.p2.fate.graft_flowers_to_tree = 1;
+    state.p2.core.hp -= 4;
+    let (hp, max_hp) = (state.p1.core.hp, state.p1.core.max_hp);
+    state.apply_attack_damage(PlayerSide::P1, 10, 0, 100, false, false, false);
+    assert_eq!((state.p1.core.hp, state.p1.core.max_hp), (hp, max_hp));
+}
+
+#[test]
 fn xian_mo_13021_13022_13023_first_use_free_windows() {
     // XianMoStrategyFunctions.cs:2106/:2112/:2117: FuMo first use gated by
     // IsGridInFreeParams — 13021 [-1,4] last 4 unlocked grids; 13022/13023
@@ -1441,6 +1452,19 @@ fn xian_mo_31019_unused_slot_spends_star_power_for_rear_move() {
 }
 
 #[test]
+fn xian_mo_33005_turn_end_heal_clears_only_the_per_turn_counter() {
+    let mut state = xian_mo310_state(33005, 15);
+    state.apply_turn_end_phases(PlayerSide::P1);
+    let actor = state.actor(PlayerSide::P1);
+    assert_eq!(actor.core.hp, 33);
+    assert_eq!(actor.hp_mutation.add_hp_count, 3);
+    assert_eq!(actor.dream_mirage.turn_hp_gained, 0);
+    state.test_configure_p1(|p| p.turn.turn_attack_segments = 1);
+    state.apply_turn_end_phases(PlayerSide::P1);
+    assert_eq!(state.actor(PlayerSide::P1).core.hp, 33);
+}
+
+#[test]
 fn xian_mo_31020_seven_hexagram_turn_end_costs_hp_and_silences_foe_once() {
     let mut state = xian_mo310_state(31020, 6);
     state.test_configure_p1(|p| p.astrology.hexagram = 7);
@@ -1709,24 +1733,55 @@ fn xian_mo_5012_first_use_at_fu_mo_grid_loses_hp_and_jumps() {
     battle.players.p1.xian_mo_temp_datas.insert("5012".to_string(), 1);
     let mut state = ReplayState::test_from_fixture(&battle);
     let hp_before = state.actor(PlayerSide::P1).core.hp;
-    state.apply_verified_xian_mo_after_card(PlayerSide::P1, 1, &basic_attack(), false);
+    state.apply_xian_mo_5012_after_follow_ups(PlayerSide::P1, 1, false);
     assert_eq!(state.actor(PlayerSide::P1).core.hp, hp_before - 8);
     assert_eq!(state.actor(PlayerSide::P1).turn.jump_to_previous_card, 1);
-    state.apply_verified_xian_mo_after_card(PlayerSide::P1, 1, &basic_attack(), false);
+    state.apply_xian_mo_5012_after_follow_ups(PlayerSide::P1, 1, false);
     assert_eq!(state.actor(PlayerSide::P1).core.hp, hp_before - 8);
     assert_eq!(state.actor(PlayerSide::P1).turn.jump_to_previous_card, 1);
     let mut state = ReplayState::test_from_fixture(&battle);
     let hp_before = state.actor(PlayerSide::P1).core.hp;
-    state.apply_verified_xian_mo_after_card(PlayerSide::P1, 1, &basic_attack(), true);
+    state.apply_xian_mo_5012_after_follow_ups(PlayerSide::P1, 1, true);
     assert_eq!(state.actor(PlayerSide::P1).core.hp, hp_before);
     assert_eq!(state.actor(PlayerSide::P1).turn.jump_to_previous_card, 0);
     let mut battle0 = fixture(deck(basic_attack()), deck(basic_attack()));
     battle0.players.p1.xian_mo_strategies = vec![5012];
     let mut state = ReplayState::test_from_fixture(&battle0);
     let hp_before = state.actor(PlayerSide::P1).core.hp;
-    state.apply_verified_xian_mo_after_card(PlayerSide::P1, 0, &basic_attack(), false);
+    state.apply_xian_mo_5012_after_follow_ups(PlayerSide::P1, 0, false);
     assert_eq!(state.actor(PlayerSide::P1).core.hp, hp_before);
     assert_eq!(state.actor(PlayerSide::P1).turn.jump_to_previous_card, 0);
+}
+
+#[test]
+fn startled_touch_reads_hp_loss_before_5012_payment() {
+    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
+    battle.players.p1.xian_mo_strategies = vec![5012];
+    battle.players.p1.xian_mo_temp_datas.insert("5012".to_string(), 1);
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.p1.turn.lose_hp_count = 22;
+    state.p1.beng.triggered_startled_touch = 1;
+    let (p1, p2) = (state.p1.core.hp, state.p2.core.hp);
+    state.apply_regular_after_card_effect_hooks(PlayerSide::P1, &basic_attack(), 1, false);
+    assert_eq!(state.p2.core.hp, p2 - 5);
+    assert_eq!(state.p1.core.hp, p1 - 8);
+    assert_eq!(state.p1.turn.lose_hp_count, 30);
+    assert_eq!(state.p1.turn.jump_to_previous_card, 1);
+}
+
+#[test]
+fn chasing_soul_does_not_arm_earlier_attack_follow_ups() {
+    let battle = fixture(deck(basic_attack()), deck(basic_attack()));
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.p1.fate.mo_jian_zui_hun = 3;
+    state.p1.formations.heaven_cycle_sword_formation = 2;
+    state.p1.formations.heaven_cycle_sword_formation_damage = 5;
+    state.p1.formations.body_observation = 11;
+    let hp_before = state.p2.core.hp;
+    state.apply_regular_after_card_effect_hooks(PlayerSide::P1, &basic_attack(), 0, false);
+    assert_eq!(state.p2.core.hp, hp_before - 3);
+    assert_eq!(state.p1.formations.heaven_cycle_sword_formation, 2);
+    assert_eq!(state.p1.formations.body_observation, 11);
 }
 
 #[test]
@@ -1859,6 +1914,32 @@ fn xian_mo_33003_first_defense_gain_floors_to_20_once() {
     state.test_configure_p1(|player| player.core.defense = 4);
     state.gain_defense(PlayerSide::P1, 2);
     assert_eq!(state.p1.core.defense, 6);
+}
+
+#[test]
+fn first_defense_floor_uses_talent_order_for_grid_and_cloud_sword() {
+    let cloud = original_card_definition_by_id(1_000_039).unwrap();
+    for (talents, defense) in [(vec![69, 20_057], 26), (vec![20_057, 69], 21)] {
+        let mut battle = fixture(deck(cloud.clone()), deck(basic_attack()));
+        battle.players.p1.talents = talents;
+        battle.players.p1.xian_mo_strategies = vec![33003];
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.apply_selected_card_hooks(PlayerSide::P1, &cloud, 0);
+        assert_eq!(state.p1.core.defense, defense);
+    }
+}
+
+#[test]
+fn cloud_dance_keeps_two_sword_intent_gains_for_31008() {
+    let cloud_dance = original_card_definition_by_id(309).unwrap();
+    let mut battle = fixture(deck(cloud_dance), deck(basic_attack()));
+    battle.players.p1.xian_mo_strategies = vec![31008];
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.p1.turn.own_turn_count = 1;
+    state.p1.turn.used_card_count = 3;
+    state.execute_card_transaction(PlayerSide::P1);
+    assert_eq!(state.p1.sword.sword_intent, 5);
+    assert_eq!(state.p1.sword.frenzy_sword, 2);
 }
 
 #[test]

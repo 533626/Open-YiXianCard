@@ -57,7 +57,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         {
             self.actor_mut(actor_side).fate.xian_mo_30025_chai_zhao += 1;
         }
-        self.apply_xian_mo_310xx_on_play(actor_side, card, slot, is_temporary);
+        self.apply_xian_mo_310xx_on_play(actor_side, card);
         if self
             .actor(actor_side)
             .identity
@@ -207,6 +207,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.apply_verified_xian_mo_first_slot_enchantments(actor_side, card, slot);
             self.apply_xian_mo_13021_13023_first_use(actor_side, slot);
         }
+        // The 31033 snapshot sees defense granted by 13005 and 13011.
+        self.apply_xian_mo_310xx_after_enchantments(actor_side, card, slot, is_temporary);
         if card.id == 19
             && self
                 .actor(actor_side)

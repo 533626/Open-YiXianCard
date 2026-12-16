@@ -39,6 +39,8 @@ pub fn engine_contract_fixture() -> Result<BattleFixture> {
         initial_agility: 0,
         initial_battle_buffs: Default::default(),
         permanent_buff_temp_datas: Default::default(),
+        current_permanent_buff_temp_datas: None,
+        current_talent_temp_datas: None,
         talent_temp_datas: Default::default(),
         talent_card_params: Default::default(),
         last_round_used_card_base_ids: Vec::new(),

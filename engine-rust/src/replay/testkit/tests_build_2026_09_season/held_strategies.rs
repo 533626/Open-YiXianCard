@@ -282,6 +282,63 @@ fn xian_mo_30014_heals_once_before_first_sustain_echo() {
 }
 
 #[test]
+fn xian_mo_30014_echo_finalizes_wood_card_extra_action() {
+    let sustain = original_card_definition_by_id(134).unwrap();
+    for echo in [false, true] {
+        let mut battle = fixture(deck(sustain.clone()), deck(basic_attack()));
+        battle.players.p1.initial_anima = 2;
+        if echo {
+            battle.players.p1.xian_mo_strategies = vec![30014];
+        }
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.battle_round = Some(8);
+        state.apply_verified_xian_mo_battle_start_effects(
+            PlayerSide::P1,
+            &crate::fixture::FixturePlayerView::from(&battle.players.p1),
+        );
+        assert_eq!(state.execute_card_transaction(PlayerSide::P1), echo);
+        assert_eq!(state.p1.status.cannot_act, i64::from(echo));
+    }
+}
+
+#[test]
+fn xian_mo_30014_echo_finalizes_star_moon_fan_extra_action() {
+    let fan = original_card_definition_by_id(23).unwrap();
+    for echo in [false, true] {
+        let mut battle = fixture(deck(fan.clone()), deck(basic_attack()));
+        battle.players.p1.initial_anima = 2;
+        if echo {
+            battle.players.p1.xian_mo_strategies = vec![30014];
+        }
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.battle_round = Some(8);
+        state.p1.astrology.star_power = 1;
+        state.apply_verified_xian_mo_battle_start_effects(
+            PlayerSide::P1,
+            &crate::fixture::FixturePlayerView::from(&battle.players.p1),
+        );
+        assert_eq!(state.execute_card_transaction(PlayerSide::P1), echo);
+        assert_eq!(state.p1.astrology.star_power, 2 + i64::from(echo));
+    }
+}
+
+#[test]
+fn xian_mo_31048_recognizes_basic_attack_with_beng_tian_step() {
+    let base = original_card_definition_by_id(0).unwrap();
+    for (has_step, amount) in [(false, 0), (true, 5)] {
+        let mut battle = fixture(deck(base.clone()), deck(basic_attack()));
+        battle.players.p1.xian_mo_strategies = vec![31048];
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.battle_round = Some(8);
+        state.p1.beng.beng_tian_step = i64::from(has_step);
+        state.p1.core.anima = 10;
+        let hp = state.p2.core.hp;
+        state.execute_card_transaction(PlayerSide::P1);
+        assert_eq!(state.p2.core.hp, hp - base.attack.unwrap_or(3) - amount);
+    }
+}
+
+#[test]
 fn xian_mo_30003_switch_effect_and_30015_guard_at_battle_start() {
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies = vec![30003, 30015];
@@ -359,6 +416,19 @@ fn fire_seals_reduce_life_and_limit_from_round_six() {
         state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &fire, 0, false);
         assert_eq!((state.p2.core.hp, state.p2.core.max_hp), (30 - loss, 30 - loss));
     }
+}
+
+#[test]
+fn fire_seals_snapshot_defense_after_the_first_slot_enchantment() {
+    let fire = original_card_definition_by_id(7_010_009).unwrap();
+    let mut battle = fixture(deck(fire.clone()), deck(basic_attack()));
+    battle.players.p1.xian_mo_strategies = vec![31033, 13011];
+    battle.players.p1.xian_mo_temp_datas.insert("13011".into(), 0);
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.battle_round = Some(12);
+    state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &fire, 0, false);
+    assert_eq!(state.p1.core.defense, 8);
+    assert_eq!((state.p2.core.hp, state.p2.core.max_hp), (22, 22));
 }
 
 #[test]
@@ -441,6 +511,98 @@ fn xian_mo_31022_healing_respects_tape_scope_and_costs() {
     assert!(s.evaluation_error.is_some());
 }
 
+fn marked_play(state: &mut ReplayState, card: &CardDefinition, slot: usize, used: bool) {
+    let runtime: crate::replay::RuntimeCard = card.clone().into();
+    let context = crate::replay::flow::EffectRepetitionContext {
+        physical_card: &runtime,
+        origin_card: &runtime,
+        source_slot: slot,
+        was_slot_used: used,
+        public_adjacent_beng_quan: false,
+        card_completed_event_index: 0,
+    };
+    state.apply_xian_mo_350xx_chain(PlayerSide::P2, card, slot, &context, 1, &runtime);
+}
+
+#[test]
+fn xian_mo_35001_and_35002_only_synthesize_missing_first_use_with_a_seed() {
+    use crate::replay::{original_config as cfg, ReplayDecisionDomain};
+    // The marked card may be a profession card. The caster supplies the sect.
+    for (strategy, actor, source, observed) in [
+        (35001, 1000005, 1010065, 1010035),
+        (35001, 1000003, 1010034, 1010037),
+        (35001, 1000004, 2000008, 1000032),
+        (35001, 2000003, 4020014, 4020038),
+        (35002, 2000003, 0, 1),
+    ] {
+        let card = cfg::original_card_definition(source).unwrap();
+        let mut battle = fixture(deck(basic_attack()), deck(card.clone()));
+        battle.players.p2.character_id = Some(actor);
+        battle.players.p2.xian_mo_strategies = vec![strategy];
+        let mut s = ReplayState::test_from_fixture(&battle);
+        s.fail_on_missing_decision = true;
+        s.capture_decision_events = true;
+        s.battle_round = Some(13);
+        s.synthetic_decision_fallback_seed = Some(17);
+        marked_play(&mut s, &card, 1, false);
+        assert!(s.decision_events.is_empty());
+        marked_play(&mut s, &card, 0, false);
+        assert!(s.evaluation_error.is_none(), "{:?}", s.evaluation_error);
+        let event = &s.decision_events[0];
+        let ReplayDecisionDomain::Discrete { legal_options } = &event.domain else {
+            panic!()
+        };
+        assert_eq!(event.card_id, strategy);
+        assert!(
+            legal_options.contains(&observed)
+                && legal_options.contains(&event.selected_option.unwrap())
+        );
+        if strategy == 35001 {
+            assert!(legal_options.windows(2).all(|w| w[0] < w[1]));
+            assert!(legal_options.iter().all(|&id| {
+                cfg::original_card_sect_name(id).as_deref() == cfg::sect_name_of_character(actor)
+                    && cfg::original_card_realm_level(id) == cfg::original_card_realm_level(source)
+                    && cfg::original_config_rarity(id) == cfg::original_config_rarity(source)
+                    && !cfg::original_card_is_hidden_or_mi_shu(id)
+            }));
+        } else {
+            assert_eq!(legal_options, &[1]);
+        }
+        marked_play(&mut s, &card, 0, true);
+        assert_eq!(s.decision_events.last().unwrap().selected_option, Some(0));
+        let n = s.decision_events.len();
+        s.decision_tape = vec![0];
+        marked_play(&mut s, &card, 0, false);
+        assert!(s.decision_tape.is_empty() && s.evaluation_error.is_none());
+        assert_eq!(s.decision_events.len(), n);
+        s.synthetic_decision_fallback_seed = None;
+        marked_play(&mut s, &card, 0, true);
+        assert!(s.evaluation_error.is_some());
+    }
+}
+
+#[test]
+fn xian_mo_35001_fanxu_empty_domain_is_seeded_only() {
+    use crate::replay::{original_config as cfg, ReplayDecisionDomain};
+    let card = cfg::original_card_definition(171).unwrap();
+    let mut battle = fixture(deck(basic_attack()), deck(card.clone()));
+    battle.players.p2.character_id = Some(4_000_004);
+    battle.players.p2.xian_mo_strategies = vec![35001];
+    let mut s = ReplayState::test_from_fixture(&battle);
+    s.fail_on_missing_decision = true;
+    s.capture_decision_events = true;
+    s.battle_round = Some(17);
+    s.synthetic_decision_fallback_seed = Some(17);
+    marked_play(&mut s, &card, 0, false);
+    assert!(s.evaluation_error.is_none());
+    let e = &s.decision_events[0];
+    assert_eq!(e.selected_option, Some(0));
+    assert_eq!(e.domain, ReplayDecisionDomain::Discrete { legal_options: vec![0] });
+    s.synthetic_decision_fallback_seed = None;
+    marked_play(&mut s, &card, 0, false);
+    assert!(s.evaluation_error.is_some());
+}
+
 #[test]
 fn xian_mo_35003_prices_only_first_use_of_the_marked_slot_from_its_own_hand() {
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
@@ -456,18 +618,7 @@ fn xian_mo_35003_prices_only_first_use_of_the_marked_slot_from_its_own_hand() {
     state.synthetic_decision_fallback_seed = Some(42);
     state.capture_decision_events = true;
     state.fail_on_missing_decision = true;
-    let card: crate::replay::RuntimeCard = basic_attack().into();
-    let play = |s: &mut ReplayState, slot, used| {
-        let context = crate::replay::flow::EffectRepetitionContext {
-            physical_card: &card,
-            origin_card: &card,
-            source_slot: slot,
-            was_slot_used: used,
-            public_adjacent_beng_quan: false,
-            card_completed_event_index: 0,
-        };
-        s.apply_xian_mo_350xx_chain(PlayerSide::P2, &basic_attack(), slot, &context, 1, &card);
-    };
+    let play = |s: &mut ReplayState, slot, used| marked_play(s, &basic_attack(), slot, used);
     play(&mut state, 0, false);
     assert!(state.decision_events.is_empty());
     play(&mut state, 2, false);

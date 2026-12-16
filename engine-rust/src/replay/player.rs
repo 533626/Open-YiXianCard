@@ -180,6 +180,20 @@ impl ReplayPlayer {
                     .get("20088")
                     .copied()
                     .unwrap_or(0),
+                current_sword_forging_attack: fixture
+                    .current_talent_temp_datas
+                    .as_ref()
+                    .unwrap_or(&fixture.talent_temp_datas)
+                    .get("92")
+                    .copied()
+                    .unwrap_or(0),
+                current_permanent_attack_bonus: fixture
+                    .current_permanent_buff_temp_datas
+                    .as_ref()
+                    .unwrap_or(&fixture.permanent_buff_temp_datas)
+                    .get("20088")
+                    .copied()
+                    .unwrap_or(0),
                 talent_resonance_id: fixture.talent_resonance_id,
                 talent_resonance_temp_flags: Vec::new(),
                 ke_yin_card_ids: fixture.used_ke_yin_cards.clone(),

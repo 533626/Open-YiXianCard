@@ -101,6 +101,9 @@ pub(in crate::replay) enum TurnEndPhase {
 }
 
 pub(in crate::replay) const TURN_END_PHASES: [TurnEndPhase; 25] = [
+    // BattleCharacter.cs:5435-5459 resolves 31020 and 330xx before
+    // 31041. Their healing counts this turn, then buff 495 clears at 6286.
+    TurnEndPhase::XianMoTurnEnd,
     TurnEndPhase::XianMo31041,
     TurnEndPhase::XianMo31035,
     TurnEndPhase::XianMo31050,
@@ -125,7 +128,6 @@ pub(in crate::replay) const TURN_END_PHASES: [TurnEndPhase; 25] = [
     TurnEndPhase::FengMoPhysique,
     TurnEndPhase::ResetSpiritTurtleFootwork,
     TurnEndPhase::LedgerReset,
-    TurnEndPhase::XianMoTurnEnd,
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,6 +258,7 @@ pub(in crate::replay) enum OrdinaryAfterCardPhase {
     CloudSwordFollowUp,
     AfterAttackFormations,
     LingXuanBuXi,
+    ChasingSoul,
     HundredBeastSpiritSwordFormation,
     SwordEnergyAfterCard,
     Physique173,
@@ -266,11 +269,12 @@ pub(in crate::replay) enum OrdinaryAfterCardPhase {
     DreamMirageOrdinaryAfter,
 }
 
-pub(in crate::replay) const ORDINARY_AFTER_CARD_PHASES: [OrdinaryAfterCardPhase; 12] = [
+pub(in crate::replay) const ORDINARY_AFTER_CARD_PHASES: [OrdinaryAfterCardPhase; 13] = [
     OrdinaryAfterCardPhase::SecretSwordFormation,
     OrdinaryAfterCardPhase::CloudSwordFollowUp,
     OrdinaryAfterCardPhase::AfterAttackFormations,
     OrdinaryAfterCardPhase::LingXuanBuXi,
+    OrdinaryAfterCardPhase::ChasingSoul,
     OrdinaryAfterCardPhase::HundredBeastSpiritSwordFormation,
     OrdinaryAfterCardPhase::SwordEnergyAfterCard,
     OrdinaryAfterCardPhase::Physique173,

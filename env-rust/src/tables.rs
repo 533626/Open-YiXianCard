@@ -1,0 +1,126 @@
+//! Shared original-game tables for the whole-match env, loaded once and
+//! cloned per match (pool templates are built once per character).
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::card_pool::{CardPool, PoolEntry};
+use crate::cards::CardTable;
+use crate::global_env::GlobalResult;
+use crate::levels::LevelInfo;
+use crate::offers::TalentPools;
+use crate::talents::TalentTable;
+
+pub struct EnvTables {
+    pub cards: Arc<CardTable>,
+    pub talents: Arc<TalentTable>,
+    pub levels: Arc<Vec<LevelInfo>>,
+    pub offers: Arc<TalentPools>,
+    pub card_traits: Arc<HashMap<i64, Vec<String>>>,
+    pub xianmo: Arc<crate::xian_mo::XianMoTables>,
+    cards_path: PathBuf,
+    sect_talent_path: PathBuf,
+    character_path: PathBuf,
+    pool_templates: HashMap<(i64, i64), Arc<Vec<PoolEntry>>>,
+    offers_cache: HashMap<i64, Arc<TalentPools>>,
+}
+
+pub const CONFIG_DIR: &str = "env-rust/data";
+
+pub const TALENT_ARCHIVE: &str = "shared/data/talent-archive.json";
+
+impl EnvTables {
+    pub fn load(root: &std::path::Path) -> GlobalResult<Self> {
+        Self::load_from(root, &root.join(CONFIG_DIR))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn load_fixed(root: &std::path::Path) -> GlobalResult<Self> {
+        Self::load_from(root, fixed_config_dir())
+    }
+
+    /// Load the same tables from an explicit configuration snapshot.
+    pub fn load_from(root: &std::path::Path, extracted: &std::path::Path) -> GlobalResult<Self> {
+        let cards_path = root.join("shared/data/original-card-configs.json");
+        let character_path = extracted.join("CharacterConfig.json");
+        let sect_talent_path = extracted.join("SectTalentConfig.json");
+        Ok(Self {
+            cards: Arc::new(CardTable::load(&cards_path)?),
+            talents: Arc::new(TalentTable::load(
+                &root.join(TALENT_ARCHIVE),
+            )?),
+            levels: Arc::new(crate::levels::load_levels(&extracted.join("LevelConfig.json"))?),
+            offers: Arc::new(TalentPools::load(&character_path, &sect_talent_path)?),
+            card_traits: Arc::new(crate::cards::load_card_traits(
+                &root.join("shared/data/base-card-traits.json"),
+            )?),
+            xianmo: Arc::new(crate::xian_mo::XianMoTables::load(extracted)?),
+            cards_path,
+            sect_talent_path,
+            character_path,
+            pool_templates: HashMap::new(),
+            offers_cache: HashMap::new(),
+        })
+    }
+
+    /// Cached per-(season, character) card pool template, shared via `Arc` so
+    /// forked rollouts can rebuild sanitized opponent pools without disk I/O.
+    pub fn pool_template_for_season(
+        &mut self,
+        character_id: i64,
+        season_mechanism: i64,
+    ) -> GlobalResult<Arc<Vec<PoolEntry>>> {
+        let key = (season_mechanism, character_id);
+        if !self.pool_templates.contains_key(&key) {
+            let entries = Arc::new(crate::card_pool::template_entries_for_season(
+                &self.cards_path,
+                character_id,
+                season_mechanism,
+            )?);
+            self.pool_templates.insert(key, entries);
+        }
+        Ok(Arc::clone(&self.pool_templates[&key]))
+    }
+
+    /// Personal pool for one seat; the name-group template is parsed once
+    /// per (season, character) and cloned, only the RNG seed differs per seat.
+    pub fn pool_for(&mut self, character_id: i64, seed: u64) -> GlobalResult<CardPool> {
+        self.pool_for_season(character_id, seed, crate::global_env::NO_SEASON_MECHANISM)
+    }
+
+    pub fn pool_for_season(
+        &mut self,
+        character_id: i64,
+        seed: u64,
+        season_mechanism: i64,
+    ) -> GlobalResult<CardPool> {
+        let entries = self.pool_template_for_season(character_id, season_mechanism)?;
+        let mut pool = CardPool::from_entries((*entries).clone(), seed);
+        if season_mechanism == crate::global_env::XIAN_MO_SEASON_MECHANISM {
+            pool.wanxiang = Some((character_id / 1_000_000, self.pool_template_for_season(character_id, 9)?));
+        }
+        Ok(pool)
+    }
+
+    /// Talent pools for one season (season 0 is the preloaded default).
+    pub fn offers_for(&mut self, season_mechanism: i64) -> GlobalResult<&Arc<TalentPools>> {
+        if season_mechanism == crate::global_env::NO_SEASON_MECHANISM {
+            return Ok(&self.offers);
+        }
+        if !self.offers_cache.contains_key(&season_mechanism) {
+            let pools = Arc::new(TalentPools::load_for_season(
+                &self.character_path,
+                &self.sect_talent_path,
+                season_mechanism,
+            )?);
+            self.offers_cache.insert(season_mechanism, pools);
+        }
+        Ok(&self.offers_cache[&season_mechanism])
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn fixed_config_dir() -> &'static std::path::Path {
+    std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/data"))
+}

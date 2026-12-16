@@ -218,13 +218,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         && self.apply_xian_mo_30014_echo_setup(actor_side, &prepared_ref.drawn.card)
                     {
                         let repetition_ctx = repetition_context(prepared_ref);
-                        self.execute_selected_card_effect_repetition(
+                        let repeat_action_again = self.execute_selected_card_effect_repetition(
                             actor_side,
                             &repetition_ctx,
                             &prepared_ref.drawn.card,
                             effects_executed,
                             EffectInvocationKind::Repeated,
                         );
+                        // These cards write their final dynamic actionAgain after each execution.
+                        if matches!(super::support::normalized_base_id(&prepared_ref.drawn.card), 23 | 134) {
+                            primary_card_action_again = repeat_action_again;
+                        }
                         self.actor_mut(actor_side).status.cannot_act += 1;
                     }
                     if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO)
@@ -260,14 +264,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
                         let chain_card = prepared_ref.drawn.card.definition().clone();
                         let repetition_ctx = repetition_context(prepared_ref);
-                        self.apply_xian_mo_350xx_chain(
+                        if let Some(action_again) = self.apply_xian_mo_350xx_chain(
                             actor_side,
                             &chain_card,
                             prepared_ref.drawn.source_slot,
                             &repetition_ctx,
                             effects_executed,
                             &prepared_ref.drawn.card,
-                        );
+                        ) {
+                            primary_card_action_again = action_again;
+                        }
                         effects_executed += 1;
                     }
                 }

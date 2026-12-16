@@ -1,0 +1,1 @@
+{"records":[{"level":{"value":1},"baseMaxHp":40},{"level":{"value":2},"needExp":9,"baseMaxHp":45},{"level":{"value":3},"needExp":21,"baseMaxHp":52},{"level":{"value":4},"needExp":36,"baseMaxHp":62},{"level":{"value":5},"needExp":55,"baseMaxHp":75},{"level":{"value":6},"needExp":75,"baseMaxHp":100}]}

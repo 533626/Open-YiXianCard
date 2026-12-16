@@ -580,4 +580,15 @@ fn fate_on_play_updates_star_slots_before_body_and_precedes_counter_element() {
     assert_eq!(counter.p2.core.hp, 28);
     assert_eq!(counter.p2.core.max_hp, 28);
     assert_eq!(counter.p1.core.anima, 5);
+
+    let mut temporary = ReplayState::test_from_fixture(&counter_fixture);
+    temporary.modify_mirage_ronghui_value(
+        PlayerSide::P1,
+        MirageRonghuiValue::CounterElementAnima,
+        3,
+    );
+    let mut spec = TemporaryInvocationSpec::physical(0);
+    spec.grid_number = -1;
+    temporary.apply_temporary_card_effect_with_body_grid(PlayerSide::P1, &fire, spec, Some(0));
+    assert_eq!(temporary.p1.core.anima, 2);
 }

@@ -46,31 +46,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
-    // / CardActionBase-2386（OnBeforeExecuted 天赋参数 switch）。
-    // / `num3 = current % 10000` 逐天赋命中 case 69，每个 69 系天赋档位
-    // / （69/10069/20069/30069）独立执行一次 `ModifyDef(otherParams[0])`。
-    // / 引擎不能汇总成一次加防：NiShi（逆施）与 HeBaHuang（合八荒）都挂在
-    // / ModifyDef 上按次结算，汇总会改变反弹值（floor(7×50/100)=3 对
-    // / 1+1+1）与八荒退款顺序。oracle 锚点：mirror-32299000
-    // / pa_0fa3de62 cp12（游龙后 p2.def 16→4 = 15 伤 - 3
-    // / 退款；引擎汇总 +7 时 16→10）。
-    fn cloud_way_defense_gains(actor: &super::ReplayPlayer) -> [i64; 4] {
-        let mut gains = [0_i64; 4];
-        if actor.identity.talents.contains(&69) {
-            gains[0] = 1;
-        }
-        if actor.identity.talents.contains(&10_069) {
-            gains[1] = 2;
-        }
-        if actor.identity.talents.contains(&20_069) {
-            gains[2] = 2;
-        }
-        if actor.identity.talents.contains(&30_069) {
-            gains[3] = 3;
-        }
-        gains
-    }
-
     #[cfg(test)]
     pub(super) fn apply_selected_card_hooks(
         &mut self,
@@ -235,24 +210,26 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.gain_guard(actor_side, 2);
             }
         }
-        if !temporary_replay && slot == 0 {
-            // CardActionBase case 57: per 57-series talent with gridNumber==0
-            // and not temp: ModifyDef(otherParams[0]) + ShuiYueJianZhen+1. Must NOT
-            // sum into one call: ModifyDef hooks (BattleCharacter: 7133 +1,
-            // fate 382, resonance 20/75, NiShi/HeBaHuang) settle per call.
-            // Oracle anchor r3check-7 b83d/round-14: talents 10057+20057 + 7133 give
-            // (3+1)+(6+1)=11; the summed call gave 9+1=10.
-            for (talent, amount) in [(57, 1), (10_057, 3), (20_057, 6), (30_057, 9)] {
-                if self.actor(actor_side).identity.talents.contains(&talent) {
-                    self.gain_defense(actor_side, amount);
+        let grid_zero = !temporary_replay && slot == 0;
+        let cloud_sword = has_sword && is_cloud_sword(self.actor(actor_side), card);
+        if grid_zero || cloud_sword {
+            // CardActionBase dispatches 57 and 69 in public talent order.
+            // Keep each ModifyDef call: 33003 floors the first gain only.
+            let talents = self.actor(actor_side).identity.talents.clone();
+            for &talent in talents.iter() {
+                let defense = match talent {
+                    57 if grid_zero => 1,
+                    10_057 if grid_zero => 3,
+                    20_057 if grid_zero => 6,
+                    30_057 if grid_zero => 9,
+                    69 if cloud_sword => 1,
+                    10_069 | 20_069 if cloud_sword => 2,
+                    30_069 if cloud_sword => 3,
+                    _ => continue,
+                };
+                self.gain_defense(actor_side, defense);
+                if talent % 10_000 == 57 {
                     self.actor_mut(actor_side).sword.water_month_sword_formation += 1;
-                }
-            }
-        }
-        if has_sword && is_cloud_sword(self.actor(actor_side), card) {
-            for defense_gain in Self::cloud_way_defense_gains(self.actor(actor_side)) {
-                if defense_gain > 0 {
-                    self.gain_defense(actor_side, defense_gain);
                 }
             }
         }

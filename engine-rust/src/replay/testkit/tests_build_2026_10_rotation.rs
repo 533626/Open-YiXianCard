@@ -847,32 +847,6 @@ fn xianshou_10060_life_applies_both_hands_unconditionally() {
     assert_eq!(state.p2.core.hp, plain.p2.core.hp + 10);
 }
 
-#[cfg(feature = "private-fixtures")]
-#[test]
-fn xianshou_10060_taptap_freeze_matches_client_video() {
-    // 冻结回归：pa_d7b90378（HF 34096731_p3 = pa_d40b4116
-    // 同场）。服务器战报判 p1 胜（Δ=11），玩家录像显示客户端 p2 胜：
-    // p1=-76、p2=7、14 回合。引擎必须复现客户端行为；expected 保留服务
-    // 器原值，此 mismatch 是有录像支持的原版客户端/服务器分歧。
-    // 回执：artifacts/evidence/hf/hf-screen-20261027-r3/diag-10060-taptap-receipt.json。
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("data-driven")
-        .join("pa_3994735b.json");
-    let fixture = crate::fixture::load_fixture_file(&path)
-        .unwrap_or_else(|error| panic!("taptap freeze fixture loads: {error}"));
-    let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run(&fixture);
-    assert_eq!(summary.winner_side, PlayerSide::P2);
-    assert_eq!(summary.actor_turn_count, 14);
-    assert_eq!(summary.hp_delta_p1_minus_p2, -83);
-    assert_eq!(state.test_final_hp(), (-76, 7));
-    assert!(
-        !summary.matches_fixture(&fixture),
-        "server expected (p1 win, delta 11) must keep diverging from client result"
-    );
-}
-
 #[test]
 fn replica_322_chengxin_readapts_to_executing_owner() {
     // CardItem.RefreshSpecialCard (CardItem.cs:1666) reloads base-19 via
@@ -1085,61 +1059,6 @@ fn luo_sha_pu_attacks_before_granting_anima() {
     let _ = state.test_execute_one_card(PlayerSide::P1);
     assert_eq!(state.p2.core.hp, p2_hp - 8);
     assert_eq!(state.p1.core.anima, 2);
-}
-
-#[cfg(feature = "private-fixtures")]
-#[test]
-fn xianmo_7116_yields_fate_cycle_on_grid5_overlap() {
-    // 反编译三版 BattleExecuter 都是 7116（:1951）在洞烛机先（:2013）之前，
-    // 但 live oracle 行为相反：洞烛格含第 5 格（gridNumber 4）时，洞烛先跳
-    // 且触发开局，7116 不吞该格。pa_f7c24edd 卡#7（t5）：
-    // 洞烛 4→2（slot3 探灵 + slot4 血光之灾双跳），血光开局内伤 +1 经蛇影
-    // 放大 +1 = +2（3→5）；旧顺序 7116 静默吞 slot4，fate 只 4→3，内伤 +0，
-    // 导致 #9 闪身侧袭内伤结算错 2 血。同模式另见同 match round-15 #8、
-    // pa_57ee18a6 #6/#15、pa_6ba96fbf #10、
-    // pa_3a055ce7 #9（含 blocked-1 的解堵）。
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("data-driven")
-        .join("pa_13f7c765.json");
-    let fixture = crate::fixture::load_fixture_file(&path)
-        .unwrap_or_else(|error| panic!("7116 overlap fixture loads: {error}"));
-    let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run(&fixture);
-    assert_eq!(summary.winner_side, PlayerSide::P2);
-    assert_eq!(summary.actor_turn_count, 12);
-    assert_eq!(summary.hp_delta_p1_minus_p2, -25);
-    assert_eq!(state.test_final_hp(), (-3, 22));
-    assert!(
-        summary.matches_fixture(&fixture),
-        "7116/fate-cycle overlap must replay exact"
-    );
-}
-
-#[cfg(feature = "private-fixtures")]
-#[test]
-fn turn_end_formation_order_bloom_before_maze() {
-    // OnTurnEnded 阵法三相位的源码顺序是生机绽放（states 21-23）→
-    // 不动金刚阵（state 28）→ 万花迷魂阵（state 34），反编译行号误导了旧顺序。
-    // pa_ee3e7add（及镜像 round-16）卡#6 窗口：生机先抬上限
-    // +15/治疗+15/反噬-15，万花后吸（减攻 1→2，按减攻 2 吸血+2）；若万花先行，
-    // +2 被旧上限 149 截断、天赋 64 少触发一次防，飞牙剑（4+剑意6-减攻2=8）
-    // 对 3 防打出 5（149→144），原版对 4 防打出 4（151→147）。
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests")
-        .join("data-driven")
-        .join("pa_31843a8a.json");
-    let fixture = crate::fixture::load_fixture_file(&path)
-        .unwrap_or_else(|error| panic!("formation order fixture loads: {error}"));
-    let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run(&fixture);
-    assert_eq!(summary.winner_side, PlayerSide::P1);
-    assert_eq!(summary.actor_turn_count, 32);
-    assert_eq!(summary.hp_delta_p1_minus_p2, 185);
-    assert!(
-        summary.matches_fixture(&fixture),
-        "bloom-before-maze order must replay exact"
-    );
 }
 
 #[test]

@@ -69,7 +69,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     .actor(actor_side)
                     .identity
                     .xian_mo_strategies
-                    .contains(&7071));
+                    .contains(&7071)
+                || self.is_xian_mo_effective(actor_side, 31009, 8));
         if !(is_spirit_sword
             || is_sword_energy_granted_card
             || is_fate_379_cloud_sword

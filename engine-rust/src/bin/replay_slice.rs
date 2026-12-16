@@ -146,7 +146,6 @@ fn run() -> yixian_engine::Result<()> {
 
     let mut files = Vec::new();
     collect_json_inputs(&cli.root, &mut files)?;
-    append_inflight_batch_fixtures(&cli.root, &mut files)?;
     files.sort();
     files.dedup();
     if let Some(limit) = cli.limit {
@@ -394,8 +393,7 @@ fn parse_cli(args: impl IntoIterator<Item = String>) -> yixian_engine::Result<Cl
     if positionals.len() > max_positionals {
         return Err(cli_error("too many positional arguments"));
     }
-    if mode != OutputMode::Report
-        && !matches!(
+    if !matches!(
             mode,
             OutputMode::AdmissionStream | OutputMode::AdmissionBatchStream
         )
@@ -405,19 +403,15 @@ fn parse_cli(args: impl IntoIterator<Item = String>) -> yixian_engine::Result<Cl
             OutputMode::Events => "--events requires one fixture JSON path",
             OutputMode::EventsExtended => "--events-extended requires one fixture JSON path",
             OutputMode::EventsBatch => "--events-batch requires a fixture JSON or directory path",
-            OutputMode::Report
-            | OutputMode::Admission
-            | OutputMode::AdmissionStream
+            OutputMode::Report | OutputMode::Admission => "expected a battle JSON file or directory",
+            OutputMode::AdmissionStream
             | OutputMode::AdmissionBatchStream => {
                 unreachable!()
             }
         }));
     }
 
-    let root = positionals
-        .first()
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("battle-evaluator/fixtures/candidates"));
+    let root = positionals.first().map(PathBuf::from).unwrap_or_default();
     let limit = positionals
         .get(1)
         .map(|value| {
@@ -465,7 +459,7 @@ fn cli_error(message: impl Into<String>) -> EngineError {
 fn print_usage() {
     println!(
         "Usage:\n\
-  replay_slice [--strict] [--failures-only] [--jobs N] [fixture-json-or-directory] [limit]\n\
+  replay_slice [--strict] [--failures-only] [--jobs N] <fixture-json-or-directory> [limit]\n\
   replay_slice --admission [--jobs N] <fixture-json-or-directory> [limit]\n\
   replay_slice --admission-stream < fixture-paths.txt\n\
   replay_slice --admission-batch-stream [--jobs N] < bounded-jsonl-batches.txt\n\
@@ -473,11 +467,10 @@ fn print_usage() {
   replay_slice --events-extended <fixture-json>\n\
   replay_slice --events-batch <fixture-json-or-directory> [limit]\n\
 \n\
-The report mode defaults to battle-evaluator/fixtures/candidates.\n\
 --failures-only keeps the report totals but omits exact fixture rows.\n\
---admission emits one compact, fail-closed JSON batch for replay admission.\n\
+--admission emits one compact, fail-closed JSON batch for replay comparison.\n\
 --events emits one pretty-printed full event stream.\n\
---events-extended emits the same stream plus momentumLimit/physiqueLimit/LoseHpCount/LoseHpTimesCount from detail_entries, per-hit attackSegments, stable turnEndHooks receipts, and the full exposure-gap fields on the parity snapshot (JianQi 625, HuangQueZaiHou 264, stances 443/444, etc.; see build_display_gap_report.py); the 29-field parity protocol itself is unchanged.\n\
+--events-extended emits the same stream plus momentumLimit/physiqueLimit/LoseHpCount/LoseHpTimesCount from detail_entries, per-hit attackSegments, stable turnEndHooks receipts, and the full exposure-gap fields on the parity snapshot (JianQi 625, HuangQueZaiHou 264, stances 443/444, etc.); the 29-field parity protocol itself is unchanged.\n\
 --events-batch recursively sorts inputs and emits compact JSONL with four completed-state checkpoints plus one final battleEnd marker."
     );
 }
@@ -886,30 +879,6 @@ fn collect_json_inputs(root: &Path, files: &mut Vec<PathBuf>) -> yixian_engine::
     collect_json_files(root, files)
 }
 
-fn append_inflight_batch_fixtures(
-    root: &Path,
-    files: &mut Vec<PathBuf>,
-) -> yixian_engine::Result<()> {
-    let Some(batch_id) = env::var("REPLAY_ADMISSION_INFLIGHT_BATCH_ID")
-        .ok()
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-    else {
-        return Ok(());
-    };
-    if !root.is_dir() {
-        return Ok(());
-    }
-    let Some(parent) = root.parent() else {
-        return Ok(());
-    };
-    let inflight_root = parent.join("incoming").join(&batch_id);
-    if inflight_root.is_dir() {
-        collect_json_inputs(&inflight_root, files)?;
-    }
-    Ok(())
-}
-
 fn is_audit_only_unsupported_build(err: &EngineError) -> bool {
     matches!(
         err,
@@ -1007,10 +976,9 @@ mod tests {
         assert_eq!(batch.limit, Some(2));
         assert!(!batch.strict && !batch.failures_only);
         let stream = parse_cli(args(&["--admission-stream"])).unwrap();
-        assert_eq!(
-            stream.root,
-            PathBuf::from("battle-evaluator/fixtures/candidates")
-        );
+        assert!(stream.root.as_os_str().is_empty());
+        assert!(parse_cli(args(&[])).is_err());
+        assert!(parse_cli(args(&["--admission"])).is_err());
         let batch_stream = parse_cli(args(&["--admission-batch-stream", "--jobs=3"])).unwrap();
         assert_eq!(batch_stream.mode, OutputMode::AdmissionBatchStream);
         assert_eq!(batch_stream.jobs, Some(3));

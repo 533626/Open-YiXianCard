@@ -773,7 +773,7 @@ fn good_fortune_keeps_fate_strategy_27_pre_opening_hp_order() {
 }
 
 #[test]
-fn ui_event_projects_live_momentum_limit_and_slot_lifecycle() {
+fn frame_event_projects_live_momentum_limit_and_slot_lifecycle() {
     let mut awe = card(10_000_051, 10_000_051, "威震四方");
     awe.card_type = Some(OriginalEnumValue {
         value: CARD_TYPE_SUSTAIN,
@@ -781,13 +781,13 @@ fn ui_event_projects_live_momentum_limit_and_slot_lifecycle() {
     });
     awe.defense = Some(8);
     awe.other_params = vec![3, 3].into();
-    let run = run_replay_fixture_with_ui_events(&fixture(deck(awe), deck(basic_attack())))
-        .expect("UI replay should run");
+    let run = run_replay_fixture_with_frame_events(&fixture(deck(awe), deck(basic_attack())))
+        .expect("Frame replay should run");
     let completed = run
         .events
         .iter()
         .find(|event| event.kind == ReplayEventKind::CardCompleted && event.actor == PlayerSide::P1)
-        .expect("missing p1 card-completed UI event");
+        .expect("missing p1 card-completed frame event");
 
     assert_eq!(completed.p1.parity.momentum, 3);
     assert_eq!(completed.p1.momentum_limit, 9);
@@ -797,7 +797,7 @@ fn ui_event_projects_live_momentum_limit_and_slot_lifecycle() {
 }
 
 #[test]
-fn ui_snapshot_projects_last_element_queue_and_runtime_card_identity() {
+fn frame_snapshot_projects_last_element_queue_and_runtime_card_identity() {
     let mut state =
         ReplayState::test_from_fixture(&fixture(deck(basic_attack()), deck(basic_attack())));
     state.p1.elements.last_element = Some(Element::Wood);
@@ -806,7 +806,7 @@ fn ui_snapshot_projects_last_element_queue_and_runtime_card_identity() {
     state.p1.deck.slots[0].used = true;
     state.p1.deck.slots[0].skipped = true;
 
-    let snapshot = state.p1.ui_snapshot();
+    let snapshot = state.p1.frame_snapshot();
 
     assert_eq!(snapshot.last_element, Some("wood"));
     assert_eq!(snapshot.card_queue, vec![3, 1, 0]);

@@ -5,7 +5,7 @@ use crate::model::PlayerSide;
 
 use super::life_settle::LifeSettleDetail;
 use super::{
-    ReplayDecisionEvent, ReplayEvent, ReplayPlayerSnapshot, ReplayPreventionPair, ReplayUiEvent,
+    ReplayDecisionEvent, ReplayEvent, ReplayPlayerSnapshot, ReplayPreventionPair, ReplayFrameEvent,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
@@ -40,6 +40,12 @@ pub struct SideEndIntents {
     pub end_debuff_stacks: i64,
     #[serde(default)]
     pub end_physique: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub physique_cap_gain: i64,
+}
+
+fn is_zero(value: &i64) -> bool {
+    *value == 0
 }
 
 impl ReplaySummary {
@@ -74,11 +80,11 @@ pub struct ReplayRun {
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub struct ReplayUiRun {
+pub struct ReplayFrameRun {
     pub summary: ReplaySummary,
     pub termination_cause: ReplayTerminationCause,
     pub completed_checkpoint_count: usize,
-    pub events: Vec<ReplayUiEvent>,
+    pub events: Vec<ReplayFrameEvent>,
     pub decision_events: Vec<ReplayDecisionEvent>,
 }
 

@@ -58,10 +58,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let used_before = self.actor(actor_side).turn.used_card_count.max(0);
                 self.apply_configured_anima(actor_side, card);
                 self.apply_configured_defense(actor_side, card);
-                self.modify_sword_intent(
-                    actor_side,
-                    card.sword_intent.unwrap_or(0).max(0) + used_before,
-                );
+                self.modify_sword_intent(actor_side, card.sword_intent.unwrap_or(0).max(0));
+                if used_before > 0 {
+                    self.modify_sword_intent(actor_side, used_before);
+                }
                 Some(false)
             }
             325 => {

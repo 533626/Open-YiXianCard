@@ -1228,7 +1228,3 @@ pub fn rust_fixture(
     fixture.insert("expected".into(), Value::Object(expected));
     Ok(Value::Object(fixture))
 }
-
-#[cfg(all(test, feature = "private-fixtures"))]
-#[path = "synthetic_tests.rs"]
-mod tests;

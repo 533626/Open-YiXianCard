@@ -113,11 +113,10 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         drawn.card = card.into();
     }
 
-    pub(super) fn apply_verified_xian_mo_after_card(
+    pub(super) fn apply_xian_mo_5012_after_follow_ups(
         &mut self,
         side: crate::model::PlayerSide,
         slot: usize,
-        card: &crate::model::CardDefinition,
         is_temporary: bool,
     ) {
         let actor = self.actor(side);
@@ -137,9 +136,18 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.modify_actor_hp(side, -8, false, false);
             self.actor_mut(side).turn.jump_to_previous_card += 1;
         }
+    }
+
+    pub(super) fn apply_verified_xian_mo_after_card(
+        &mut self,
+        side: crate::model::PlayerSide,
+        slot: usize,
+        card: &crate::model::CardDefinition,
+        is_temporary: bool,
+    ) {
         {
             let actor = self.actor(side);
-            if actor.identity.xian_mo_strategies.contains(&13006)
+            if !is_temporary && actor.identity.xian_mo_strategies.contains(&13006)
                 && actor
                     .identity
                     .xian_mo_temp_datas
@@ -376,8 +384,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 super::support::adapt_cheng_xin_card(
                     base,
                     &actor.identity.talents,
-                    actor.identity.sword_forging_attack,
-                    actor.identity.permanent_attack_bonus,
+                    actor.identity.current_sword_forging_attack,
+                    actor.identity.current_permanent_attack_bonus,
                 )
             });
         }

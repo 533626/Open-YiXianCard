@@ -2,14 +2,6 @@ use super::tests::{basic_attack_test_card, filler_cards, minimal_fixture, test_c
 use super::*;
 use crate::fixture::{FixtureExpected, FixtureSource};
 use crate::model::PlayerSide;
-use std::path::{Path, PathBuf};
-
-fn shared_random_range_fixture_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("engine-rust has project root parent")
-        .join("battle-evaluator/fixtures/contracts/decisions/random-range-seed17.json")
-}
 
 fn random_attack_card(attack_count: i64) -> CardDefinition {
     let mut card = test_card(1_000_001, 1_000_001, "random-range-probe");
@@ -388,33 +380,4 @@ fn random_range_or_default_records_truthful_fallback_and_default_providers() {
     );
     assert!(state.decision_tape.is_empty());
     assert!(state.random_fallback_tape.is_empty());
-}
-
-#[test]
-fn shared_random_range_fixture_locks_decision_and_terminal_state() {
-    let path = shared_random_range_fixture_path();
-    let contract_json: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&path).expect("shared random-range fixture reads"),
-    )
-    .expect("shared random-range fixture JSON parses");
-    let fixture = load_fixture_file(path).expect("shared random-range fixture loads");
-    let mut state = ReplayState::test_from_fixture(&fixture);
-
-    let summary = state.test_run(&fixture);
-
-    assert!(summary.matches_fixture(&fixture));
-    assert_eq!(
-        serde_json::to_value(&state.decision_events).expect("decision events serialize"),
-        contract_json["decisionContract"]["events"]
-    );
-    let final_hp = fixture
-        .expected
-        .final_hp
-        .as_ref()
-        .expect("fixture has finalHp");
-    assert_eq!(state.test_final_hp(), (final_hp.p1, final_hp.p2));
-    assert_eq!(
-        serde_json::to_value(&state.decision_tape).expect("remaining tape serializes"),
-        contract_json["decisionContract"]["remainingDecisionTape"]
-    );
 }

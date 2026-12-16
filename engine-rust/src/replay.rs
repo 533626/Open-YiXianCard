@@ -173,8 +173,8 @@ mod tests_fate_strategy;
 #[path = "replay/testkit/tests_fate_strategy_batch_009.rs"]
 mod tests_fate_strategy_batch_009;
 #[cfg(test)]
-#[path = "replay/testkit/tests_hf1012_d.rs"]
-mod tests_hf1012_d;
+#[path = "replay/testkit/tests_battle_interactions.rs"]
+mod tests_battle_interactions;
 #[cfg(test)]
 #[path = "replay/testkit/tests_hold.rs"]
 mod tests_hold;
@@ -184,13 +184,13 @@ mod tests_life_settle;
 #[cfg(test)]
 #[path = "replay/testkit/tests_original_grants.rs"]
 mod tests_original_grants;
-#[cfg(all(test, feature = "private-fixtures"))]
+#[cfg(test)]
 #[path = "replay/testkit/tests_percent_roll_decisions.rs"]
 mod tests_percent_roll_decisions;
 #[cfg(test)]
 #[path = "replay/testkit/tests_player.rs"]
 mod tests_player;
-#[cfg(all(test, feature = "private-fixtures"))]
+#[cfg(test)]
 #[path = "replay/testkit/tests_random_range_decisions.rs"]
 mod tests_random_range_decisions;
 #[cfg(test)]
@@ -199,7 +199,7 @@ mod tests_resource_mutation_contract;
 #[cfg(test)]
 #[path = "replay/testkit/tests_star_cards.rs"]
 mod tests_star_cards;
-#[cfg(all(test, feature = "private-fixtures"))]
+#[cfg(test)]
 #[path = "replay/testkit/tests_synthetic_decisions.rs"]
 mod tests_synthetic_decisions;
 #[cfg(test)]
@@ -256,7 +256,7 @@ pub mod wire;
 
 pub use api_types::{
     BattleEndIntents, ReplayEvaluationRun, ReplayRun, ReplaySummary, ReplayTerminationCause,
-    ReplayUiRun, SideEndIntents,
+    ReplayFrameRun, SideEndIntents,
 };
 pub use decisions::{
     ReplayDecisionDomain, ReplayDecisionEvent, ReplayDecisionIntegerRange, ReplayDecisionKind,
@@ -385,6 +385,8 @@ struct ReplayPlayerIdentity {
     sword_forging_attack: i64,
     // / Card_19.UpdateCardFace (27200831) reads permanentBuffTempDatas[20088].
     permanent_attack_bonus: i64,
+    current_sword_forging_attack: i64,
+    current_permanent_attack_bonus: i64,
     talent_resonance_id: Option<i64>,
     talent_resonance_temp_flags: Vec<i64>,
     ke_yin_card_ids: Vec<i64>,
@@ -1114,8 +1116,8 @@ pub fn run_replay_fixture_with_parity_events(fixture: &BattleFixture) -> Result<
     run_replay_fixture_with_observation(fixture, ReplayObservationMode::Parity)
 }
 
-pub fn run_replay_fixture_with_ui_events(fixture: &BattleFixture) -> Result<ReplayUiRun> {
-    let execution = execute_replay_fixture::<true>(fixture, ReplayObservationMode::Ui)
+pub fn run_replay_fixture_with_frame_events(fixture: &BattleFixture) -> Result<ReplayFrameRun> {
+    let execution = execute_replay_fixture::<true>(fixture, ReplayObservationMode::Frames)
         .map_err(EngineError::Battle)?;
     let summary = execution.summary;
     let state = execution.state;
@@ -1124,20 +1126,20 @@ pub fn run_replay_fixture_with_ui_events(fixture: &BattleFixture) -> Result<Repl
             message: "replay has no termination cause".into(),
         })
     })?;
-    if state.observation.ui_events.len() != state.observation.events.len() {
+    if state.observation.frame_events.len() != state.observation.events.len() {
         return Err(EngineError::Battle(BattleError::Invariant {
             message: format!(
-                "UI telemetry is misaligned: {} entries for {} events",
-                state.observation.ui_events.len(),
+                "Frame telemetry is misaligned: {} entries for {} events",
+                state.observation.frame_events.len(),
                 state.observation.events.len()
             ),
         }));
     }
-    Ok(ReplayUiRun {
+    Ok(ReplayFrameRun {
         summary,
         termination_cause,
         completed_checkpoint_count: state.completed_checkpoint_count,
-        events: state.observation.ui_events,
+        events: state.observation.frame_events,
         decision_events: state.decision_events,
     })
 }

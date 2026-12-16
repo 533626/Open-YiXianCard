@@ -1232,7 +1232,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             let percent = self.actor(intent.actor_side).elements.xian_mo_ji_qu_xue;
             if percent > 0 {
-                let converted = remaining * percent / 100;
+                let converted = (-hp_receipt.applied).max(0) * percent / 100;
                 if converted > 0 {
                     self.modify_actor_max_hp(intent.actor_side, converted);
                     self.modify_actor_hp(intent.actor_side, converted, false, false);
@@ -1260,6 +1260,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 dream_mirage_reflected_incoming,
             );
         }
-        (-hp_receipt.applied).max(0)
+        -hp_receipt.applied
     }
 }

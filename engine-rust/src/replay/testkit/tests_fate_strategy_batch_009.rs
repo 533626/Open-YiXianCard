@@ -493,6 +493,8 @@ fn fate_432_player(
         initial_agility: 0,
         initial_battle_buffs: BTreeMap::new(),
         permanent_buff_temp_datas: BTreeMap::new(),
+        current_permanent_buff_temp_datas: None,
+        current_talent_temp_datas: None,
         talent_temp_datas: BTreeMap::new(),
         talent_card_params: BTreeMap::new(),
         last_round_used_card_base_ids: Vec::new(),

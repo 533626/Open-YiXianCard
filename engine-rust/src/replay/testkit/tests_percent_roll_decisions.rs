@@ -2,16 +2,8 @@ use super::tests::{basic_attack_test_card, filler_cards, minimal_fixture, test_c
 use super::*;
 use crate::fixture::{FixtureExpected, FixtureSource};
 use crate::model::PlayerSide;
-use std::path::{Path, PathBuf};
 
 const PERCENT_CARD_ID: i64 = 4_000_057;
-
-fn shared_percent_roll_fixture_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("engine-rust has project root parent")
-        .join("battle-evaluator/fixtures/contracts/decisions/percent-roll-seed17.json")
-}
 
 fn percent_fixture() -> BattleFixture {
     minimal_fixture(
@@ -41,13 +33,6 @@ fn dragonfly_skims_water() -> CardDefinition {
     card.attack_count = Some(1);
     card.other_params = vec![10].into();
     card
-}
-
-fn g326_round_13_fixture_path() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .expect("engine-rust has project root parent")
-        .join("battle-evaluator/fixtures/contracts/g326-round-13.json")
 }
 
 #[test]
@@ -503,40 +488,6 @@ fn outside_execution_scope_keeps_legacy_percent_behavior_without_audit_identity(
 }
 
 #[test]
-fn shared_percent_roll_fixture_locks_decision_and_terminal_state() {
-    let path = shared_percent_roll_fixture_path();
-    let contract_json: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(&path).expect("shared percent-roll fixture reads"),
-    )
-    .expect("shared percent-roll fixture JSON parses");
-    let fixture = load_fixture_file(path).expect("shared percent-roll fixture loads");
-    let mut state = ReplayState::test_from_fixture(&fixture);
-
-    let summary = state.test_run(&fixture);
-
-    assert!(summary.matches_fixture(&fixture));
-    assert_eq!(
-        serde_json::to_value(&state.decision_events).expect("decision events serialize"),
-        contract_json["decisionContract"]["events"]
-    );
-    let final_hp = fixture
-        .expected
-        .final_hp
-        .as_ref()
-        .expect("fixture has finalHp");
-    assert_eq!(state.test_final_hp(), (final_hp.p1, final_hp.p2));
-    assert_eq!(
-        serde_json::to_value(&state.decision_tape).expect("remaining tape serializes"),
-        contract_json["decisionContract"]["remainingDecisionTape"]
-    );
-    assert_eq!(
-        serde_json::to_value(&state.random_fallback_tape)
-            .expect("remaining fallback tape serializes"),
-        contract_json["decisionContract"]["remainingRandomFallbackTape"]
-    );
-}
-
-#[test]
 fn card_4000035_dragonfly_skims_water_percent_roll_contract() {
     let card = dragonfly_skims_water();
 
@@ -592,17 +543,4 @@ fn card_4000035_dragonfly_skims_water_percent_roll_contract() {
         );
         assert_eq!(state.decision_events[0].selected_option, Some(0));
     }
-}
-
-#[test]
-fn replay_g326_round_13_exact_contract() {
-    let path = g326_round_13_fixture_path();
-    let fixture = load_fixture_file(&path).expect("g326 round 13 fixture loads");
-    let mut state = ReplayState::test_from_fixture(&fixture);
-    let summary = state.test_run(&fixture);
-
-    assert!(summary.matches_fixture(&fixture));
-    assert_eq!(summary.winner_side, PlayerSide::P2);
-    assert_eq!(summary.actor_turn_count, 12);
-    assert_eq!(summary.hp_delta_p1_minus_p2, -114);
 }
