@@ -10,39 +10,6 @@ publish = false
 default = []
 perf-ceiling = []
 
-[[bin]]
-name = "export_contracts"
-path = "src/bin/export_contracts.rs"
-
-[[bin]]
-name = "ceiling_probe"
-path = "src/bin/ceiling_probe.rs"
-required-features = ["perf-ceiling"]
-
-[[bin]]
-name = "triage_build_diff"
-path = "src/bin/triage_build_diff.rs"
-
-[[bin]]
-name = "oracle_trace_slice"
-path = "src/bin/oracle_trace_slice.rs"
-
-[[bin]]
-name = "oracle_full_state_projection"
-path = "src/bin/oracle_full_state_projection.rs"
-
-[[bin]]
-name = "original_oracle_diff_core"
-path = "src/bin/original_oracle_diff_core.rs"
-
-[[bin]]
-name = "oracle_full_state_diff"
-path = "src/bin/oracle_full_state_diff.rs"
-
-[[bin]]
-name = "synthetic_oracle_rust_diff"
-path = "src/bin/synthetic_oracle_rust_diff.rs"
-
 [lib]
 name = "yixian_engine"
 path = "src/lib.rs"
@@ -52,8 +19,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 schemars = "1"
 thiserror = "2"
-
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rayon = "1"
 
 [dev-dependencies]

@@ -77,7 +77,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         fixture: &crate::fixture::BattleFixtureView<'_>,
     ) -> super::ReplaySummary {
         self.refresh_active_mechanisms();
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(1);
         while self.actor_turn < self.max_actor_turns {
             self.execute_actor_turn();
@@ -300,7 +300,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         skip_limit: i64,
     ) -> Option<PreparedCardTransaction> {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(8);
         self.actor_mut(actor_side).fate.rear_move_succeeded = false;
         let mut drawn = loop {
@@ -563,7 +563,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         transaction: CompletedCardTransaction,
     ) -> bool {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(11);
         let CompletedCardTransaction {
             drawn,
@@ -721,7 +721,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         skip_limit: i64,
     ) -> Option<(super::RuntimeCard, usize, bool)> {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(7);
         if let Some(source_slot) = self.actor(actor_side).peek_unskipped_next_slot(skip_limit) {
             let actor = self.actor(actor_side);
@@ -747,12 +747,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         "peek_unskipped_next_slot disagrees with draw_next_card"
                     );
                 }
-                #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+                #[cfg(feature = "perf-ceiling")]
                 crate::performance::preview_path(0);
                 return Some(peeked);
             }
         }
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         crate::performance::preview_path(1);
         let mut player = self.actor(actor_side).clone();
         player.fate.rear_move_succeeded = false;
@@ -780,7 +780,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let detailed_steps = std::mem::take(&mut self.observation.detailed_steps);
         let mutation_receipts = std::mem::take(&mut self.observation.mutation_receipts);
         let decision_events = std::mem::take(&mut self.decision_events);
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         crate::performance::preview_path(2);
         let mut preview = self.clone();
         self.observation.events = events;

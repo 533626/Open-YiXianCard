@@ -1,8 +1,6 @@
 //! Breakthrough-talent and daoyun candidate generation.
 //!
-//! Migrated from `analysis/campaign/offers.py::sample_talent` and
-//! `CampaignEnv._daoyun_offer`, whose shapes are witnessed by the headless
-//! traces in `research/original-game/headless_traces/`:
+//! Candidate shapes witnessed by recorded headless match traces:
 //! - talent candidates are always `[character-exclusive for the target
 //!   level, then 3 sampled without replacement]`; at target level L the
 //!   sampled ids carry the tier prefix `(L-2)*10000` (trace check:

@@ -1,8 +1,6 @@
 //! Self-play seat plans inside the env.
 //!
-//! The linear policy in `analysis/rl_v2/selfplay/train.py` (`card_features`,
-//! `Policy.act`) used to run once per seat in Python.
-//! This module is that forward pass: 14-d card features, categorical and
+//! Native linear self-play policy forward pass: 14-d card features, categorical and
 //! Bernoulli score-function samples, and the optional beam deployment.
 //! Advantage-weighted updates stay in Python; when gradients are requested
 //! the returned `SeatGrad` is the same score-function term `Policy.act`

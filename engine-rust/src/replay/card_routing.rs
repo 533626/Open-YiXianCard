@@ -222,7 +222,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         was_used_before_effect: bool,
         base_id: i64,
     ) -> Option<bool> {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(2);
         let mut context = CardEffectContext {
             state: self,

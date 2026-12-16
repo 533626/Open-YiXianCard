@@ -87,7 +87,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) {
         self.refresh_active_mechanisms();
 
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(9);
         self.apply_card_classification_completed_hooks(actor_side, card);
         if card.name.contains("魔剑") {

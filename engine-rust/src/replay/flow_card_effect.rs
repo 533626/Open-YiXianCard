@@ -100,7 +100,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) {
         self.refresh_active_mechanisms();
 
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(3);
         static_phases! { phase in BEFORE_EXECUTE_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20] {
             match phase {
@@ -765,7 +765,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     ) {
         self.refresh_active_mechanisms();
 
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(4);
         static_phases! { phase in AFTER_CARD_PHASES [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] {
             match phase {

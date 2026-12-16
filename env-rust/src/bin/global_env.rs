@@ -4,7 +4,7 @@
 //! `validate <fixture.json>` replays one round captured from the headless
 //! original client and requires the exact admission triple
 //! (winner / actorTurn / hpDelta); live authority itself comes from the
-//! client network layer, see `docs/RUST_GLOBAL_RL.md`.
+//! client network layer.
 
 #[path = "global_env/career.rs"]
 mod career;

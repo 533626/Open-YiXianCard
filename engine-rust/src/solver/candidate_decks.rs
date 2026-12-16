@@ -1,6 +1,5 @@
 use super::*;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn evaluate_candidate_decks(
     options: &CandidateEvaluationOptions<'_>,
     decks: &[CandidateDeck],
@@ -47,39 +46,6 @@ pub(super) fn evaluate_candidate_decks(
             .flat_map(|handle| handle.join().expect("solver worker panicked"))
             .collect()
     })
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(super) fn evaluate_candidate_decks(
-    options: &CandidateEvaluationOptions<'_>,
-    decks: &[CandidateDeck],
-) -> Vec<SolverDeckResult> {
-    decks
-        .iter()
-        .map(|candidate| {
-            let evaluation = evaluate_fixture_deck_across_battle_seeds(
-                options.fixture,
-                options.side,
-                &candidate.deck,
-                if options.mode == SolverMode::Hand {
-                    Some(candidate.leftover_hand_card_ids.clone())
-                } else {
-                    None
-                },
-                options.score_profile,
-                options.battle_seeds,
-            );
-            SolverDeckResult {
-                rank: 0,
-                score: evaluation.score,
-                deck: card_ids(&candidate.deck),
-                leftover_hand_card_ids: candidate.leftover_hand_card_ids.clone(),
-                evaluation,
-                deck_key: candidate.key.clone(),
-                sort_key: candidate.sort_key.clone(),
-            }
-        })
-        .collect()
 }
 
 pub(super) fn bucket_cards(cards: Vec<CardDefinition>, mode: SolverMode) -> Vec<CandidateBucket> {

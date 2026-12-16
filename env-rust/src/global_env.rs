@@ -5,7 +5,6 @@
 //! action structure, deterministic RNG streams and the batch step API.
 //! Rules whose whole-match effects are not yet migrated with original-game
 //! evidence fail closed with `GlobalError::Unmodeled` instead of guessing.
-//! Design and status: `docs/RUST_GLOBAL_RL.md`.
 
 use serde::{Deserialize, Serialize};
 
@@ -90,9 +89,9 @@ impl ProfileId {
 pub struct MatchConfig {
     pub seed: u64,
     pub season_mechanism: i64,
-    /// Explicit roster supplied by the caller. The repo has no authoritative
-    /// full character x career enumeration yet, so the skeleton never
-    /// invents one; see `docs/RUST_GLOBAL_RL.md`.
+    /// Explicit roster supplied by the caller. No authoritative full
+    /// character x career enumeration is assumed, so the skeleton never
+    /// invents one.
     pub roster: Vec<ProfileId>,
     pub max_rounds: u32,
 }

@@ -13,7 +13,7 @@ pub use counterfactual::{
     explain_fixture_counterfactuals, CounterfactualDivergenceReason, CounterfactualElement,
     CounterfactualElementResult, CounterfactualReport, COUNTERFACTUAL_SCHEMA_VERSION,
 };
-#[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+#[cfg(feature = "perf-ceiling")]
 pub use exact_search::prepare_exact_fixture;
 pub use exact_search::{
     evaluate_exact_deck, evaluate_exact_deck_with_capture, evaluate_exact_deck_with_players,

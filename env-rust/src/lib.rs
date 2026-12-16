@@ -3,7 +3,6 @@
 //! This crate owns match phases, card pools, profiles and headless-trace
 //! restoration. Battle itself is delegated to `yixian-engine-rust`, which
 //! remains the only battle implementation; nothing here re-implements it.
-//! Design and status: `docs/RUST_GLOBAL_RL.md`.
 
 pub mod card_pool;
 pub mod cards;

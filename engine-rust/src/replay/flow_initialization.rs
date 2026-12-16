@@ -28,7 +28,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         strict: bool,
         mode: super::ReplayObservationMode,
     ) -> Result<Box<Self>, BattleError> {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(0);
         assert!(OBSERVE || mode == super::ReplayObservationMode::None);
         let mut state = Self::build_pre_opening_state(fixture, strict)?;

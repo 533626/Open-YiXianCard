@@ -1,12 +1,10 @@
 //! Personal card pool and draws, migrated from the campaign pool rules.
 //!
 //! Pool composition (name groups, sect/career/realm filtering, season
-//! exclusion, 8/6/4 copy counts) follows `analysis/campaign/pool.py`, whose
-//! structure is anchored in live evidence. The realm draw weighting in that
-//! module is explicitly a fitted approximation (the client has no weight
-//! table), so draws here weight by remaining copies only and the fitted
-//! weighting is recorded as unverified in `docs/RUST_GLOBAL_RL.md`; it must
-//! not be presented as the original draw mechanism.
+//! exclusion, 8/6/4 copy counts) is anchored in live evidence. Because the
+//! client has no explicit realm draw weight table, draws here weight by
+//! remaining copies only and should not be assumed to match any fitted
+//! approximation of the original draw mechanism.
 
 use std::collections::BTreeMap;
 

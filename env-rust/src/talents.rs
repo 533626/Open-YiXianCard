@@ -1,8 +1,7 @@
 //! Talent (仙命) registry from the evaluator talent archive (479 entries).
 //!
 //! Only generally-decodable immediate effects are executed here; per-talent
-//! chains stay unmodeled until individually evidenced (see
-//! `docs/RUST_GLOBAL_RL.md` unverified list).
+//! chains stay unmodeled until individually evidenced.
 
 use std::collections::HashMap;
 

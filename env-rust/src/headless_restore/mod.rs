@@ -1,12 +1,11 @@
 //! Complete restoration of a headless practice match trace.
 //!
-//! Authority is the pure headless network driver
-//! (`research/original-game/headless_driver/`): its per-round `GameStatus`,
-//! `PendingDaoYun/Talent` and `BattleResult` frames are the authoritative
-//! log. This module rebuilds the self-seat trajectory event by event and
-//! requires every recorded field to match exactly; the first divergence
-//! stops the restoration and is reported, never widened into a range.
-//! Design: `docs/RUST_GLOBAL_RL.md`.
+//! Authority is the recorded headless network trace: its per-round
+//! `GameStatus`, `PendingDaoYun/Talent` and `BattleResult` frames form the
+//! authoritative log. This module rebuilds the self-seat trajectory event by
+//! event and requires every recorded field to match exactly; the first
+//! divergence stops the restoration and is reported, never widened into a
+//! range.
 
 use serde::Serialize;
 use serde_json::Value;

@@ -14,8 +14,7 @@
 //!   the five element names, `雷`, `混元`) mirror the battle-side
 //!   `IsYunJian` / `IsKuangJian` / `IsJianZhen` / spirit-sword /
 //!   BengQuan / `element_from_card` / 雷 checks recorded in
-//!   `engine-rust/src/replay/support.rs` and
-//!   `research/original-game/build_base_card_traits.py`
+//!   `engine-rust/src/replay/support.rs` and `shared/data/base-card-traits.json`
 //!   (`cloudSword` / `bengQuan` / `spiritSword` /
 //!   `element:<element>`), all `card.name.contains(..)`. In
 //!   particular `2024` (`抽1张雷牌`) is the name-`雷` check used

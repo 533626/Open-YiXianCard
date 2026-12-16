@@ -1,6 +1,6 @@
 //! Battle-end life settlement: exact port of the original client's
 //! `BattleExecuter.CalLifeDamage` + `BattleCharacter.ShowDeathDamage`
-//! (`research/original-game/extracted/current/decompiled/`).
+//! (anchored to original client life-settlement behavior).
 //!
 //! Inputs are battle-window facts (final HPs, end-of-battle tempLife and
 //! CiNianQu stacks, pre-battle talents/strategies/tempDatas). Anything the

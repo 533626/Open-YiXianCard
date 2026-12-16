@@ -1,0 +1,33 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and test Rust crates
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Test battle engine (engine-rust)
+        run: cargo test --locked --manifest-path engine-rust/Cargo.toml
+
+      - name: Test whole-match environment (env-rust)
+        run: cargo test --locked --manifest-path env-rust/Cargo.toml
+
+      - name: Smoke test global_env JSON server
+        run: |
+          echo '{"cmd":"ping"}' | cargo run --locked --manifest-path env-rust/Cargo.toml --bin global_env -- serve . | jq -e '.ok and .pong'

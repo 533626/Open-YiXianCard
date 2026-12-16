@@ -92,7 +92,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn apply_turn_start_phases(&mut self, actor_side: PlayerSide) {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(5);
         self.refresh_active_mechanisms();
         if OBSERVE {
@@ -444,7 +444,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn apply_turn_end_phases(&mut self, actor_side: PlayerSide) {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(6);
         self.refresh_active_mechanisms();
         if OBSERVE {

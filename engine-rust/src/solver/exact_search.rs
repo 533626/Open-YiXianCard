@@ -8,11 +8,7 @@ use crate::{EngineError, Result as EngineResult};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
-#[cfg(not(target_arch = "wasm32"))]
 use std::thread;
-#[cfg(target_arch = "wasm32")]
-use std::time::Duration;
-#[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant as SolverInstant;
 
 #[path = "candidate_decks.rs"]
@@ -30,25 +26,10 @@ use stratified::{
     count_deck_sequences, plan_stratified_shards,
 };
 
-#[cfg(target_arch = "wasm32")]
-struct SolverInstant;
-
-#[cfg(target_arch = "wasm32")]
-impl SolverInstant {
-    fn now() -> Self {
-        Self
-    }
-
-    fn elapsed(&self) -> Duration {
-        Duration::ZERO
-    }
-}
-
 const DEFAULT_TOP_N: usize = 20;
 const DEFAULT_MAX_EVALUATIONS: usize = 200_000;
 const STRATIFIED_POPULATION_LIMIT: usize = 1_000_000;
 const STRATIFIED_SHARD_TARGET: usize = 4_096;
-#[cfg(not(target_arch = "wasm32"))]
 const STRATIFIED_SORT_CHUNK_TARGET: usize = 4_096;
 const FNV_OFFSET_BASIS: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
@@ -168,7 +149,6 @@ struct StratifiedShard {
     limit: usize,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 struct StratifiedSortItem {
     hash: u64,
     deck: CandidateDeck,
@@ -182,7 +162,6 @@ struct CandidateEvaluationOptions<'a> {
     battle_seeds: Option<&'a [u32]>,
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn solver_parallelism() -> usize {
     use std::sync::OnceLock;
     static THREADS: OnceLock<usize> = OnceLock::new();
@@ -312,7 +291,7 @@ fn evaluate_exact_deck_view(
     ))
 }
 
-#[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+#[cfg(feature = "perf-ceiling")]
 pub fn prepare_exact_fixture(
     fixture: &BattleFixture,
     side: PlayerSide,
@@ -689,7 +668,6 @@ fn collect_canonical_candidate_decks(
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
 #[cfg(test)]
 #[path = "exact_search_tests.rs"]
 mod tests;

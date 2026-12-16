@@ -10,7 +10,7 @@ pub mod identity;
 pub mod model;
 pub mod oracle;
 pub mod oracle_trace;
-#[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+#[cfg(feature = "perf-ceiling")]
 pub mod performance;
 pub mod replay;
 pub mod solver;

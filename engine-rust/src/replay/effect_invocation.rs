@@ -198,7 +198,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         kind: EffectInvocationKind,
         effective_is_beng_quan: bool,
     ) {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(10);
         let origin_is_beng_quan = if origin_card.id == effective_card.id {
             effective_is_beng_quan
@@ -440,7 +440,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         expected_kind: EffectInvocationKind,
     ) {
-        #[cfg(all(feature = "perf-ceiling", not(target_arch = "wasm32")))]
+        #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(13);
         let completed = self
             .effect_invocation_stack

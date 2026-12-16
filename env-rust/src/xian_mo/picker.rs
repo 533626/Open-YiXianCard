@@ -11,9 +11,8 @@
 //! match never stalls on an unpicked candidate list.
 //!
 //! Evidence per strategy (`XianMoStrategyConfig` +
-//! `localization.json` `XianMoStrategyDesc_*`, Steam build
-//! 26776454, verified against `research/original-game/extracted/
-//! current/`): every description below names its candidate source
+//! `localization.json` `XianMoStrategyDesc_*`, verified against
+//! extracted Steam client data): every description below names its candidate source
 //! explicitly (`从【280】…中选择`, `从随机3张牌中选择`,
 //! `选择自身当前牌池中1张门派牌`, `选择手牌或卡组中一张…常规牌`,
 //! `从上轮对手的卡组中选择1张【KEYWORD_常规牌】`). The client only
