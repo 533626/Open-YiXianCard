@@ -975,12 +975,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         }
         if !is_cost && delta > 0 {
-            if delta >= 10
-                && self.is_xian_mo_effective(actor_side, 31022, 8)
-                && self.consume_card_random(actor_side, 31022) < 1
-            {
-                delta += delta * 50 / 100;
-            }
+            delta = self.xian_mo_31022_gain(actor_side, delta);
             if self.is_xian_mo_effective(actor_side, 31031, 12) {
                 delta += 2;
             }

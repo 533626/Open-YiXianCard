@@ -1,5 +1,17 @@
 use super::*;
 
+#[test]
+fn scheduled_strategy_grants_use_current_card_ids_and_costs() {
+    let t = tables();
+    for (id, card) in [(31021, 4_000_014), (33012, 20159), (33013, 20156), (33014, 20161)] {
+        let mut hand = Vec::new();
+        let mut exp = 10;
+        round::fire_effect_round(t.strategy(id).unwrap(), None, None, &mut hand, &mut [],
+            &mut 0, &mut exp, &mut 0, 3, None, 2).unwrap();
+        assert_eq!((hand, exp), (vec![card], 9));
+    }
+}
+
 fn tables() -> XianMoTables {
     let dir = crate::tables::fixed_config_dir();
     XianMoTables::load(dir).unwrap()
@@ -493,7 +505,7 @@ fn engine_owned_effect_rounds_do_not_mutate_match_economy() {
         (31018, 2_000_003, 11),
         (31019, 2_000_004, 6),
         (31022, 2_000_005, 8),
-        (31023, 2_000_006, 12),
+        (31023, 2_000_006, 10),
         (31024, 2_000_006, 8),
         (31026, 3_000_001, 13),
         (31027, 3_000_002, 13),
@@ -502,12 +514,12 @@ fn engine_owned_effect_rounds_do_not_mutate_match_economy() {
         (31030, 3_000_003, 11),
         (31031, 3_000_004, 12),
         (31033, 3_000_005, 6),
-        (31034, 3_000_005, 13),
+        (31034, 3_000_005, 12),
         (31035, 3_000_006, 10),
         (31037, 4_000_001, 12),
         (31038, 4_000_001, 8),
-        (31039, 4_000_002, 10),
-        (31040, 4_000_002, 10),
+        (31039, 4_000_002, 8),
+        (31040, 4_000_002, 12),
         (31041, 4_000_003, 8),
         (31042, 4_000_003, 12),
         (31044, 4_000_004, 11),

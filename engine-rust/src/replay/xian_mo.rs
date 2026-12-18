@@ -199,7 +199,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         {
             let anima = self.actor(side).core.anima.max(0);
             let hexagram = self.actor(side).astrology.hexagram.max(0);
-            let damage = 1 + (anima + hexagram) * 3;
+            let damage = 5 + (anima + hexagram) * 3;
             self.spend_anima_unchecked(side, anima);
             // Original RemoveBuff(GuaXiang): raw removal, bypasses the
             // JiLuShiQuGuaXiang/MengYuLei loss hooks (CardActionBase.cs:5992).
@@ -463,6 +463,14 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         let Some(dst) = self.xian_mo_last_hand_card_id(side) else {
             return;
         };
+        let three_star = super::support::normalize_base_id(dst) + 20_000;
+        let dst = if super::original_config::original_card_no_upgrade(dst) == Some(false)
+            && super::original_config::original_card_definition(three_star).is_some()
+        {
+            three_star
+        } else {
+            dst
+        };
         self.actor_mut(side).fate.xian_mo_5014_triggered = 1;
         self.apply_xian_mo_hand_transform(side, drawn, dst);
     }
@@ -618,7 +626,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 let card = &self.actor(side).deck.slots[index].card;
                 let rarity = super::original_config::original_config_rarity(card.id);
                 if rarity >= 2
-                    || super::original_config::original_card_is_hidden(card.id) != Some(false)
                     || !super::original_config::can_upgrade_original_battle_deck_card(card.id)
                 {
                     continue;
@@ -1002,6 +1009,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             && self.actor(actor_side).identity.last_round_life <= 50
         {
             self.actor_mut(actor_side).core.physique_limit += 3;
+            self.apply_physique_amount(actor_side, 3);
         }
         if player.xian_mo_strategies.contains(&30003) {
             if player.xian_mo_temp_datas.get("30003").copied().unwrap_or(0) == 0 {
@@ -1052,7 +1060,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         {
             self.actor_mut(actor_side).fate.xian_mo_30017_revive += 1;
         }
-        self.apply_xian_mo_310xx_battle_start(actor_side, target_side, player);
+        self.apply_xian_mo_310xx_battle_start(actor_side, player);
     }
 
     fn apply_verified_xian_mo_battle_start_switches(

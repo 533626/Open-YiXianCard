@@ -180,12 +180,12 @@ fn san_zhi_ye_arms_only_in_wood_and_drains_before_the_next_body() {
     assert_eq!(state.p1.elements.wood_scattered_branches, 0);
     state.activate_element(PlayerSide::P1, Element::Wood);
     state.test_apply_card_effect(PlayerSide::P1, &branches, 0);
-    assert_eq!(state.p1.elements.wood_scattered_branches, 3);
+    assert_eq!(state.p1.elements.wood_scattered_branches, 2);
     state.p1.core.attack_bonus = 2;
     state.p1.core.hp = 20;
     state.apply_before_execute_effect_hooks(PlayerSide::P1, &basic_attack(), 0, false);
     assert_eq!((state.p1.core.hp, state.p2.core.hp), (23, 27));
-    assert_eq!(state.p1.elements.wood_scattered_branches, 2);
+    assert_eq!(state.p1.elements.wood_scattered_branches, 1);
 }
 
 #[test]

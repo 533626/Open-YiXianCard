@@ -457,6 +457,7 @@ fn use_2016_current_realm_pool_bump() {
     assert_eq!(by_card(102), 12);
     assert_eq!(by_card(103), 8);
     assert_eq!(by_card(104), 12);
+    assert_eq!(chance, 6);
     assert_eq!(state.counters.get(&2016), Some(&1));
     let mut state = held_state(2016);
     let mut chance = 3;
@@ -497,7 +498,7 @@ fn use_2036_random_lanqi_normal_upgrade() {
     let mut extra = 0;
     let mut hand: Vec<i64> = vec![430, 1000007];
     let mut exp = 0;
-    let mut grid: Vec<i64> = vec![];
+    let mut grid: Vec<i64> = vec![1_010_007];
     let mut rng = crate::offers::OfferRng::new(1);
     use_with(
         &t,
@@ -517,7 +518,8 @@ fn use_2036_random_lanqi_normal_upgrade() {
         &mut rng,
     )
     .unwrap();
-    assert_eq!(hand, vec![430, 1010007]);
+    assert_eq!(hand, vec![430, 1000007]);
+    assert_eq!(grid, vec![1_020_007]);
     assert_eq!(state.counters.get(&2036), Some(&1));
     let mut state = held_state(2036);
     let mut chance = 3;

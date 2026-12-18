@@ -493,19 +493,6 @@ pub(super) fn is_frenzy_sword_for_actor(actor: &ReplayPlayer, card: &CardDefinit
     is_frenzy_sword(actor, card)
 }
 
-pub(super) fn xian_mo_31001_duplicate_sword_in_hand(
-    hand_card_ids: &[i64],
-    card: &CardDefinition,
-) -> bool {
-    if !card.name.contains('剑') {
-        return false;
-    }
-    let base_id = normalized_base_id(card);
-    hand_card_ids
-        .iter()
-        .any(|&id| normalize_base_id(id) == base_id)
-}
-
 pub(super) fn has_ke_yin_type(actor: &ReplayPlayer, type_id: i64) -> bool {
     actor
         .identity

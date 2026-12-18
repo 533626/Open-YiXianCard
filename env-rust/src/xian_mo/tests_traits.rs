@@ -299,6 +299,9 @@ fn cooldown_draws_prefer_yuanying_and_enforce_cooldown() {
         if trait_sect_only(id) {
             assert_eq!(info.sect, Some(sect), "strategy {id} sect");
         }
+        if id == 15006 {
+            assert_eq!(info.realm, 2);
+        }
         if trait_prefers_yuanying(id) {
             let entry = pool
                 .entries

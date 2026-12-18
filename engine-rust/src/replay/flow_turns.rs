@@ -107,7 +107,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .contains(&33007)
             && self.is_xian_mo_switch_active(actor_side, 33007)
         {
-            self.modify_actor_hp(actor_side, -8, false, false);
+            self.modify_actor_hp(actor_side, -12, false, false);
             self.gain_guard(actor_side, 2);
         }
         if self.actor(actor_side).fate.xian_mo_31024_triggered == 0
@@ -147,6 +147,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 TurnStartPhase::ClearTurnHpGainedLedgers => {
                     self.clear_turn_hp_gained_ledgers(actor_side);
+                    self.actor_mut(actor_side).fate.xian_mo_31023_triggered = 0;
                 }
                 TurnStartPhase::MirageRonghuiTurnStart => {
                     if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI) {

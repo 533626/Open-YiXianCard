@@ -196,6 +196,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             delta += 1;
         }
+        delta = self.xian_mo_31022_gain(actor_side, delta);
         if delta > 0 && self.is_xian_mo_effective(actor_side, 31031, 12) {
             delta += 2;
         }
@@ -1145,7 +1146,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.actor_mut(actor_side).beng.pending_momentum_bonus = 0;
             }
         }
-        if delta > 0 && self.is_xian_mo_effective(actor_side, 31040, 10) {
+        if delta > 0 && self.is_xian_mo_effective(actor_side, 31040, 12) {
             self.modify_actor_hp(actor_side, delta * 2, false, false);
         }
         let before = self.actor(actor_side).beng.momentum;

@@ -325,13 +325,13 @@ fn xian_mo_30014_echo_finalizes_star_moon_fan_extra_action() {
 #[test]
 fn xian_mo_31048_recognizes_basic_attack_with_beng_tian_step() {
     let base = original_card_definition_by_id(0).unwrap();
-    for (has_step, amount) in [(false, 0), (true, 5)] {
+    for (has_step, amount) in [(false, 0), (true, 7)] {
         let mut battle = fixture(deck(base.clone()), deck(basic_attack()));
         battle.players.p1.xian_mo_strategies = vec![31048];
         let mut state = ReplayState::test_from_fixture(&battle);
         state.battle_round = Some(8);
         state.p1.beng.beng_tian_step = i64::from(has_step);
-        state.p1.core.anima = 10;
+        state.p1.core.anima = 14;
         let hp = state.p2.core.hp;
         state.execute_card_transaction(PlayerSide::P1);
         assert_eq!(state.p2.core.hp, hp - base.attack.unwrap_or(3) - amount);
@@ -478,37 +478,69 @@ fn pre_borrowed_hexagram_prices_other_slots_without_overriding_replay() {
 }
 
 #[test]
-fn xian_mo_31022_healing_respects_tape_scope_and_costs() {
-    // BattleCharacter.ModifyHp: a heal of at least ten calls GetNextRandomValue.
+fn xian_mo_31001_matches_base_ids_only_from_the_first_four_slots() {
+    let mut battle = fixture(vec![basic_attack(); 8], deck(basic_attack()));
+    battle.players.p1.xian_mo_strategies = vec![31001];
+    battle.players.p1.cards[3] = original_card_definition_by_id(1_000_002).unwrap();
+    battle.players.p1.cards[4] = original_card_definition_by_id(1_000_003).unwrap();
+    battle.players.p1.hand_cards = vec![1_000_003];
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.battle_round = Some(6);
+    for (id, matches) in [(1_020_002, true), (1_000_003, false)] {
+        let card = original_card_definition_by_id(id).unwrap();
+        assert_eq!(state.xian_mo_31001_is_frenzy_sword(PlayerSide::P1, &card), matches);
+    }
+}
+
+#[test]
+fn xian_mo_31013_and_31044_ignore_temporary_plays() {
+    for (id, card_id) in [(31013, 1000002), (31044, 463)] {
+        let mut state = xian_mo310_state(id, 11);
+        let card = original_card_definition_by_id(card_id).unwrap();
+        for (temporary, expected) in [(true, 0), (false, 1), (false, 2)] {
+            state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &card, 0, temporary);
+            let count = if id == 31013 {
+                state.p2.dream_mirage.snake_shadow
+            } else {
+                state.p1.status.recovery
+            };
+            assert_eq!(count, expected);
+        }
+    }
+}
+
+#[test]
+fn xian_mo_31023_marker_survives_until_owners_turn_start() {
+    let mut state = xian_mo310_state(31023, 10);
+    state.p1.fate.xian_mo_31023_triggered = 1;
+    state.apply_turn_end_phases(PlayerSide::P1);
+    state.apply_turn_start_phases(PlayerSide::P2);
+    assert_eq!(state.p1.fate.xian_mo_31023_triggered, 1);
+    state.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!(state.p1.fate.xian_mo_31023_triggered, 0);
+}
+
+#[test]
+fn xian_mo_31022_rounds_both_gains_up_without_randomness() {
     let side = PlayerSide::P1;
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies = vec![31022];
     let mut s = ReplayState::test_from_fixture(&battle);
     s.battle_round = Some(8);
-    s.fail_on_missing_decision = true;
-    s.robust_decisions = true;
-    s.synthetic_decision_fallback_seed = Some(42);
-    let healing = |s: &mut ReplayState, amount| {
-        s.test_configure_p1(|p| p.core.hp = 1);
-        s.modify_actor_hp(side, amount, false, false);
-        s.p1.core.hp - 1
-    };
+    s.test_configure_p1(|p| {
+        p.core.hp = 1;
+        p.astrology.hexagram = 1;
+    });
     s.decision_tape = vec![1, 0];
-    assert_eq!(healing(&mut s, 9), 9);
-    assert_eq!(healing(&mut s, 12), 12);
-    assert_eq!(healing(&mut s, 12), 18);
-    assert!(s.decision_tape.is_empty());
-    let previous = s.begin_card_execution(PlayerSide::P2, 42);
-    assert_eq!(healing(&mut s, 10), 10);
-    assert_eq!(s.current_card_execution.unwrap().side, PlayerSide::P2);
-    s.finish_card_execution(previous);
-    s.test_configure_p1(|p| p.astrology.hexagram = 1);
-    assert_eq!(healing(&mut s, 10), 15);
-    assert_eq!(s.p1.astrology.hexagram, 0);
-    assert!(s.evaluation_error.is_none());
-    s.synthetic_decision_fallback_seed = None;
-    healing(&mut s, 10);
-    assert!(s.evaluation_error.is_some());
+    let max = s.p1.core.max_hp;
+    s.modify_actor_max_hp(side, 6);
+    assert_eq!(s.p1.core.max_hp, max + 8);
+    s.modify_actor_hp(side, 3, false, false);
+    assert_eq!(s.p1.core.hp, 5);
+    s.modify_actor_hp(side, 12, false, false);
+    assert_eq!(s.p1.core.hp, 20);
+    assert_eq!(s.decision_tape, vec![1, 0]);
+    assert_eq!(s.p1.astrology.hexagram, 1);
 }
 
 fn marked_play(state: &mut ReplayState, card: &CardDefinition, slot: usize, used: bool) {

@@ -13,7 +13,7 @@
 //! rear-move window then unwind as one operation instead of field-by-field
 //! restoration in every card implementation.
 
-use super::support::{is_frenzy_sword_for_actor, normalized_base_id};
+use super::support::normalized_base_id;
 use super::ReplayState;
 use crate::model::{CardDefinition, PlayerSide, SharedStr};
 use std::cell::RefCell;
@@ -555,19 +555,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .last()
             .is_some_and(|frame| {
                 let side = frame.physical.actor_side;
-                let actor = self.actor(side);
-                if is_frenzy_sword_for_actor(actor, &frame.effective_definition) {
-                    return true;
-                }
-                if self.xian_mo_effective_at(side, 31001, 6) {
-                    let hand =
-                        &self.initial_hand_card_ids[usize::from(side == crate::model::PlayerSide::P2)];
-                    return super::support::xian_mo_31001_duplicate_sword_in_hand(
-                        hand,
-                        &frame.effective_definition,
-                    );
-                }
-                false
+                self.xian_mo_31001_is_frenzy_sword(side, &frame.effective_definition)
             })
     }
 

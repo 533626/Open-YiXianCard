@@ -1189,7 +1189,7 @@ pub fn apply_use(
             }
             if super::trait_draws::is_trait_cooldown_id(strategy_id) {
                 return super::trait_draws::apply_trait_cooldown(
-                    state, round, strategy_id, hand, exp, grid, pool, cards, sect, rng,
+                    state, round, strategy_id, hand, exp, grid, pool, cards, sect, level, rng,
                 );
             }
             if super::use_effects::is_new_cooldown_id(strategy_id) {

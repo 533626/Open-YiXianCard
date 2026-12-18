@@ -13,12 +13,22 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         if super::support::is_frenzy_sword_for_actor(self.actor(side), card) {
             return true;
         }
-        if self.xian_mo_effective_at(side, 31001, 6) {
-            let hand = &self.initial_hand_card_ids
-                [usize::from(side == crate::model::PlayerSide::P2)];
-            return super::support::xian_mo_31001_duplicate_sword_in_hand(hand, card);
+        let actor = self.actor(side);
+        let base = super::support::normalized_base_id(card);
+        self.xian_mo_effective_at(side, 31001, 6)
+            && actor.deck.slots.iter().take(4).any(|slot| {
+                slot.card.id != 0
+                    && super::support::normalized_base_id(&slot.card) == base
+                    && super::support::is_sword_card(actor, &slot.card)
+            })
+    }
+
+    pub(super) fn xian_mo_31022_gain(&mut self, side: crate::model::PlayerSide, delta: i64) -> i64 {
+        if delta > 0 && self.is_xian_mo_effective(side, 31022, 8) {
+            delta + ((delta * 20) as f32 / 100.0).ceil() as i64
+        } else {
+            delta
         }
-        false
     }
 
     fn marked_grid_param(
@@ -198,6 +208,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         &mut self,
         actor_side: crate::model::PlayerSide,
         card: &crate::model::CardDefinition,
+        is_temporary: bool,
     ) {
         if card.name.contains("猫")
             && self
@@ -217,8 +228,24 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 amount,
             );
         }
+        if !is_temporary
+            && self.is_xian_mo_effective(actor_side, 31013, 8)
+            && super::original_config::original_card_realm_level(card.id).is_some_and(|level| level <= 2)
+        {
+            self.modify_dream_mirage_value(
+                super::support::opponent_side(actor_side),
+                super::cards_dream_mirage::DreamMirageValue::SnakeShadow,
+                1,
+            );
+        }
         if card.anima.unwrap_or(0) < 0 && self.is_xian_mo_effective(actor_side, 31037, 12) {
             self.modify_momentum(actor_side, 2);
+        }
+        if !is_temporary
+            && self.is_xian_mo_effective(actor_side, 31044, 11)
+            && super::original_config::original_card_has_hp_gain(card.id)
+        {
+            self.actor_mut(actor_side).status.recovery += 1;
         }
         if super::support::normalized_base_id(card) == 381
             && card.rarity.unwrap_or(0) >= 1
@@ -242,7 +269,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.gain_anima(actor_side, 1);
         }
         if super::original_config::original_card_desc_contains_rear_move_word(card.id)
-            && self.is_xian_mo_effective(actor_side, 31023, 12)
+            && self.is_xian_mo_effective(actor_side, 31023, 10)
             && self.actor(actor_side).fate.xian_mo_31023_triggered == 0
         {
             let foe = super::support::opponent_side(actor_side);
@@ -316,7 +343,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 }
             }
         }
-        if self.is_xian_mo_effective(actor_side, 31034, 13) {
+        if self.is_xian_mo_effective(actor_side, 31034, 12) {
             let base_id = super::support::normalized_base_id(card);
             if (7_000_068..=7_000_072).contains(&base_id)
                 && super::support::wu_xing_count_in_deck(self.actor(actor_side)) == 1
@@ -329,7 +356,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
     pub(super) fn apply_xian_mo_310xx_battle_start(
         &mut self,
         actor_side: crate::model::PlayerSide,
-        target_side: crate::model::PlayerSide,
         player: &crate::fixture::FixturePlayerView<'_>,
     ) {
         if self.is_xian_mo_effective(actor_side, 31004, 10) {
@@ -350,20 +376,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                     1
                 };
                 self.gain_anima(actor_side, amount);
-            }
-        }
-        if self.is_xian_mo_effective(actor_side, 31013, 8) {
-            let any_low = self.actor(actor_side).deck.slots.iter().any(|slot| {
-                super::original_config::original_card_realm_level(slot.card.id)
-                    .is_some_and(|level| level <= 2)
-            });
-            // XianMoStrategyFunctions.cs:1473: SheYing += otherParams[0]=1 on opponent.
-            if any_low {
-                self.modify_dream_mirage_value(
-                    target_side,
-                    super::cards_dream_mirage::DreamMirageValue::SnakeShadow,
-                    1,
-                );
             }
         }
         if player.xian_mo_strategies.contains(&31021) {
@@ -422,20 +434,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         }
         if player.xian_mo_strategies.contains(&31043) {
             self.modify_momentum_limit(actor_side, 6);
-        }
-        if self.is_xian_mo_effective(actor_side, 31044, 11) {
-            let count = self
-                .actor(actor_side)
-                .deck
-                .slots
-                .iter()
-                .filter(|slot| {
-                    super::original_config::original_card_desc_contains_life_word(slot.card.id)
-                })
-                .count() as i64;
-            if count >= 6 {
-                self.actor_mut(actor_side).status.recovery += 4;
-            }
         }
     }
 

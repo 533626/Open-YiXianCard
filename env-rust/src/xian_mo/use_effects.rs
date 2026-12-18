@@ -250,6 +250,7 @@ pub(crate) fn apply_new_active(
         }
         2016 => {
             let pool = pool_required(pool, 2016)?;
+            *chance += row.other_params.get(1).copied().unwrap_or(0);
             let bump = row.other_params.first().copied().unwrap_or(4);
             for e in pool.entries.iter_mut() {
                 if e.min_realm == level {
@@ -272,7 +273,9 @@ pub(crate) fn apply_new_active(
                         })
                         .unwrap_or(false)
             };
-            let Some((in_hand, i)) = random_upgrade_slot(hand, grid, pred, rng) else {
+            let preferred = |c| pred(c) && crate::cards::card_star(c) == 2;
+            let Some((in_hand, i)) = random_upgrade_slot(hand, grid, preferred, rng)
+                .or_else(|| random_upgrade_slot(hand, grid, pred, rng)) else {
                 return Err(GlobalError::IllegalAction(
                     "xianmo 2036 needs an upgradeable LianQi normal card in hand/grid".into(),
                 ));

@@ -2110,11 +2110,7 @@
       "variantCount": 3,
       "effectClass": "Card_10000001",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 10000003,
@@ -2314,11 +2310,7 @@
       "variantCount": 3,
       "effectClass": "Card_10000012",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 10000014,
@@ -3138,11 +3130,7 @@
       "variantCount": 3,
       "effectClass": "Card_10000041",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 10000068,
@@ -3182,11 +3170,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000023,
@@ -3206,11 +3190,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000023",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000002,
@@ -3230,11 +3210,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000002",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000061,
@@ -3254,11 +3230,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000061",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000013,
@@ -3278,11 +3250,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000013",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000008,
@@ -3302,11 +3270,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000008",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000011,
@@ -3326,11 +3290,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000011",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000010,
@@ -3350,11 +3310,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000010",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000001,
@@ -3374,11 +3330,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000001",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000006,
@@ -3398,11 +3350,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000004,
@@ -3422,11 +3370,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000003,
@@ -3446,11 +3390,7 @@
       "variantCount": 3,
       "effectClass": "Card_4000003",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 4000024,
@@ -4338,11 +4278,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000010",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000009,
@@ -4402,11 +4338,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000001",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000004,
@@ -4426,11 +4358,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000004",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000003,
@@ -4498,11 +4426,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000007",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000006,
@@ -4522,11 +4446,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000006",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000013,
@@ -4566,11 +4486,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000011",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000060,
@@ -4590,11 +4506,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000060",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000014,
@@ -4714,11 +4626,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000018",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000017,
@@ -4738,11 +4646,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000017",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000019,
@@ -4782,11 +4686,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000037",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000024,
@@ -4986,11 +4886,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000029",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000062,
@@ -5078,11 +4974,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000067",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000066,
@@ -5242,11 +5134,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000020",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000030,
@@ -5266,11 +5154,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000030",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000040,
@@ -5350,11 +5234,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000056",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000117,
@@ -5494,11 +5374,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000073",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000021,
@@ -5518,11 +5394,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000021",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000005,
@@ -5542,11 +5414,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000012,
@@ -5566,11 +5434,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000010,
@@ -5590,11 +5454,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000007,
@@ -5614,11 +5474,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000007",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000006,
@@ -5638,11 +5494,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000006",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000004,
@@ -5662,11 +5514,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000002,
@@ -5706,11 +5554,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000003",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000001,
@@ -5750,11 +5594,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000009",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000013,
@@ -5774,11 +5614,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000030,
@@ -6198,11 +6034,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000028",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000031,
@@ -6322,11 +6154,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000035",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000038,
@@ -6426,11 +6254,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000040",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000043,
@@ -6530,11 +6354,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000066",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000064,
@@ -6554,11 +6374,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000064",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000045,
@@ -6898,11 +6714,7 @@
       "variantCount": 3,
       "effectClass": "Card_3000013",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 3000015,
@@ -7286,11 +7098,7 @@
       "variantCount": 3,
       "effectClass": "Card_2000002",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 2000001,
@@ -7925,11 +7733,7 @@
       "variantCount": 3,
       "effectClass": "Card_9000020",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 9000012,
@@ -8060,11 +7864,7 @@
       "variantCount": 3,
       "effectClass": null,
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 9000025,
@@ -8806,11 +8606,7 @@
       "variantCount": 3,
       "effectClass": "Card_5000013",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 5000014,
@@ -8830,11 +8626,7 @@
       "variantCount": 3,
       "effectClass": "Card_5000014",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 8000003,
@@ -9631,11 +9423,7 @@
       "variantCount": 3,
       "effectClass": "Card_36",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 8,
@@ -10230,11 +10018,7 @@
       "variantCount": 3,
       "effectClass": "Card_22",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 23,
@@ -14558,11 +14342,7 @@
       "variantCount": 3,
       "effectClass": "Card_10000091",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 10000093,
@@ -20600,11 +20380,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000101",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000098,
@@ -20670,11 +20446,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000097",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000100,
@@ -20696,11 +20468,7 @@
       "variantCount": 3,
       "effectClass": "Card_7000100",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 7000109,
@@ -22386,11 +22154,7 @@
       "variantCount": 3,
       "effectClass": "Card_1000091",
       "registered": true,
-      "registrationStatus": "verified",
-      "verificationEvidence": {
-        "kind": "original-replay",
-        "legality": "server-recorded"
-      }
+      "registrationStatus": "verified"
     },
     {
       "baseId": 1000095,

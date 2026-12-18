@@ -161,7 +161,32 @@ pub(super) fn original_card_desc_contains_hexagram_word(card_id: i64) -> bool {
     catalog().hexagram_desc_card_ids.contains(&card_id)
 }
 
-pub(super) fn original_card_desc_contains_life_word(card_id: i64) -> bool {
+// XianMoStrategyFunctions.IsAddHpEffectDescCard. The explicit + pattern
+// takes precedence over negations anywhere in the description.
+fn has_hp_gain_desc(desc: &str) -> bool {
+    for (i, m) in desc.match_indices("生命") {
+        let tail = &desc[i + m.len()..];
+        let tail = tail.strip_prefix("及上限").or_else(|| tail.strip_prefix("上限")).unwrap_or(tail);
+        let tail = tail.trim_start();
+        let tail = tail.strip_prefix("永久").unwrap_or(tail).trim_start();
+        if tail.strip_prefix(']').unwrap_or(tail).trim_start().starts_with('+') {
+            return true;
+        }
+    }
+    if ["无法加", "改为加", "生命值的"].iter().any(|word| desc.contains(word)) {
+        return false;
+    }
+    desc.split(['，', '。', '\n']).any(|part| {
+        ["加回", "加", "回复", "吸取"].iter().any(|word| {
+            part.match_indices(word).any(|(i, m)| {
+                part[i + m.len()..].split_once("生命")
+                    .is_some_and(|(gap, _)| gap.encode_utf16().count() <= 20)
+            })
+        })
+    })
+}
+
+pub(super) fn original_card_has_hp_gain(card_id: i64) -> bool {
     catalog().life_desc_card_ids.contains(&card_id)
 }
 
@@ -437,7 +462,7 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
         if config
             .desc
             .as_deref()
-            .is_some_and(|desc| desc.contains("生命"))
+            .is_some_and(has_hp_gain_desc)
         {
             life_desc_card_ids.insert(config.id);
         }

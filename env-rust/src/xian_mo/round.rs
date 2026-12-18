@@ -706,6 +706,12 @@ pub(crate) fn fire_effect_round(
             Ok(())
         }
         "Normal" => {
+            if row.id == 31021 {
+                // The scheduled draw is independent of the battle-start formation.
+                *exp -= 1;
+                hand.push(4_000_014);
+                return Ok(());
+            }
             if row.id == 28001 {
                 let card = row.other_params.get(1).copied().unwrap_or(0);
                 if card != 0 && !hand.contains(&card) && !grid.contains(&card) {

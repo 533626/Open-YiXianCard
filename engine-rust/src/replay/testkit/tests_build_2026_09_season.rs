@@ -732,8 +732,8 @@ fn xian_mo_first_slot_enchantments_preserve_source_amounts_and_exclusions_metal_
 
 #[test]
 fn xian_mo_13020_ji_qu_xue_converts_attack_damage_then_clears_at_turn_start() {
-    // XianMoStrategyFunctions.cs:2101 sets buff826=60 on first use at the
-    // FuMo grid; BattleCharacter.cs:11582 converts floor(10*60/100)=6 into
+    // XianMoStrategyFunctions.cs:2101 sets buff826=50 on first use at the
+    // FuMo grid; BattleCharacter.cs:11582 converts floor(10*50/100)=5 into
     // MaxHp+Hp on the ATTACKER (ApplyDamage's `this`); :4134 removes it at
     // turn start.
     let card = basic_attack();
@@ -742,16 +742,16 @@ fn xian_mo_13020_ji_qu_xue_converts_attack_damage_then_clears_at_turn_start() {
     battle.players.p1.xian_mo_temp_datas.insert("13020".to_string(), 0);
     let mut state = ReplayState::test_from_fixture(&battle);
     state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &card, 0, false);
-    assert_eq!(state.p1.elements.xian_mo_ji_qu_xue, 60);
+    assert_eq!(state.p1.elements.xian_mo_ji_qu_xue, 50);
     let (hp0, max0) = (state.p1.core.hp, state.p1.core.max_hp);
     state.apply_attack_damage(PlayerSide::P1, 10, 0, 100, false, false, false);
-    assert_eq!(state.p1.core.max_hp, max0 + 6);
-    assert_eq!(state.p1.core.hp, (hp0 + 6).min(max0 + 6));
+    assert_eq!(state.p1.core.max_hp, max0 + 5);
+    assert_eq!(state.p1.core.hp, (hp0 + 5).min(max0 + 5));
     let (hp1, max1) = (state.p1.core.hp, state.p1.core.max_hp);
     state.apply_damage_to(PlayerSide::P1, PlayerSide::P2, 10, false, false, false);
     assert_eq!(state.p1.core.max_hp, max1);
     assert_eq!(state.p1.core.hp, hp1);
-    assert_eq!(state.p1.elements.xian_mo_ji_qu_xue, 60);
+    assert_eq!(state.p1.elements.xian_mo_ji_qu_xue, 50);
     state.apply_turn_start_buff_decrements(PlayerSide::P1);
     assert_eq!(state.p1.elements.xian_mo_ji_qu_xue, 0);
 }
@@ -864,7 +864,7 @@ crate::data_driven_cases! {
 }
 
 #[test]
-fn xian_mo_1009_upgrades_visible_last_three_slots_once_before_actor_openings() {
+fn xian_mo_1009_upgrades_last_three_slots_once_before_actor_openings() {
     let cards = vec![
         basic_attack(),
         original_card_definition_by_id(1_000_002).unwrap(),
@@ -888,7 +888,7 @@ fn xian_mo_1009_upgrades_visible_last_three_slots_once_before_actor_openings() {
     battle.players.p1.xian_mo_temp_datas.clear();
     let state = ReplayState::test_from_fixture(&battle);
     for side in [PlayerSide::P1, PlayerSide::P2] {
-        for (index, expected) in [0, 1_020_002, 430, 1_020_002].into_iter().enumerate() {
+        for (index, expected) in [0, 1_020_002, 20_430, 1_020_002].into_iter().enumerate() {
             assert_eq!(state.test_actor_card(side, index).id, expected);
         }
     }
@@ -1413,7 +1413,7 @@ fn xian_mo_310xx_current_battle_start_rounds() {
         ReplayState::test_from_fixture(&battle)
     };
     assert_eq!(start(31013, 7, 7).p2.dream_mirage.snake_shadow, 0);
-    assert_eq!(start(31013, 8, 7).p2.dream_mirage.snake_shadow, 1);
+    assert_eq!(start(31013, 8, 7).p2.dream_mirage.snake_shadow, 0);
     assert_eq!(start(31021, 1, 20007).p1.formations.six_yao_formation, 1);
     assert_eq!(start(31029, 11, 20).p1.core.anima, 0);
     assert_eq!(start(31029, 12, 20).p1.core.anima, 1);
@@ -1822,13 +1822,13 @@ fn xian_mo_5013_first_normal_attack_becomes_last_hand_card() {
 fn xian_mo_5014_second_use_at_fu_mo_grid_becomes_last_hand_card() {
     // CardActionBase.cs:2093 (27200831): Has(5014) && hadUsed && buff820 == 0;
     // inner fuMoGrid < unlockGrids - 1 && gridNumber == fuMoGrid ->
-    // identity := handCards[dst] (reverse index scan), buff820 = 1.
-    let cloud = original_card_definition_by_id(1_020_002).unwrap();
+    // identity := three-star hand card (reverse index scan), buff820 = 1.
+    let cloud = original_card_definition_by_id(1_000_002).unwrap();
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies = vec![5014];
     battle.players.p1.xian_mo_temp_datas.insert("5014".to_string(), 2);
     battle.players.p1.active_slot_count = 8;
-    battle.players.p1.hand_cards = vec![cloud.id];
+    battle.players.p1.hand_cards = vec![cloud.id, -2];
     let mut state = ReplayState::test_from_fixture(&battle);
     state.test_configure_p1(|player| player.deck.slots[2].used = true);
     let mut drawn = super::DrawnCard {
@@ -1840,8 +1840,8 @@ fn xian_mo_5014_second_use_at_fu_mo_grid_becomes_last_hand_card() {
         fate_398_skipped_fifth_grid: false,
     };
     state.apply_verified_xian_mo_5014_transform(PlayerSide::P1, &mut drawn);
-    assert_eq!(drawn.card.id, cloud.id);
-    assert_eq!(state.test_actor_card(PlayerSide::P1, 2).id, cloud.id);
+    assert_eq!(drawn.card.id, cloud.id + 20_000);
+    assert_eq!(state.test_actor_card(PlayerSide::P1, 2).id, cloud.id + 20_000);
     assert_eq!(state.p1.fate.xian_mo_5014_triggered, 1);
     let mut state = ReplayState::test_from_fixture(&battle);
     let mut drawn_first = super::DrawnCard {
@@ -1977,8 +1977,8 @@ fn xian_mo_7148_chai_zhao_gain_increments_by_one() {
 }
 
 #[test]
-fn xian_mo_33001_slot3_and_33008_once_on_first_sustain_card() {
-    // XianMoStrategyFunctions.cs:2122 (33001): slot 3 refires; :2128 (33008):
+fn xian_mo_33001_third_slot_and_33008_once_on_first_sustain_card() {
+    // XianMoStrategyFunctions.cs:2122 (33001): slot 2 refires; :2128 (33008):
     // once on first Consume/Sustain card, +12 MaxHp/Hp.
     let sustain = original_card_definition_by_id(17).unwrap();
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
@@ -1986,7 +1986,7 @@ fn xian_mo_33001_slot3_and_33008_once_on_first_sustain_card() {
     let mut state = ReplayState::test_from_fixture(&battle);
     state.test_configure_p1(|player| player.core.hp -= 10);
     let (hp0, max0) = (state.p1.core.hp, state.p1.core.max_hp);
-    state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &basic_attack(), 3, false);
+    state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &basic_attack(), 2, false);
     assert_eq!(state.p1.core.hp, hp0 + 5);
     assert_eq!(state.p1.core.defense, 5);
     state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &sustain, 0, false);
@@ -2012,5 +2012,5 @@ fn xian_mo_7147_slot7_spends_anima_and_hexagram_for_scaled_attack() {
     state.apply_verified_xian_mo_after_card(PlayerSide::P1, 7, &card, false);
     assert_eq!(state.p1.core.anima, 0);
     assert_eq!(state.p1.astrology.hexagram, 0);
-    assert!(state.p2.core.hp < foe_hp, "scaled attack landed");
+    assert_eq!(state.p2.core.hp, foe_hp - 14);
 }

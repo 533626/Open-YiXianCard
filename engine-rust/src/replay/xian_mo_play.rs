@@ -57,7 +57,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         {
             self.actor_mut(actor_side).fate.xian_mo_30025_chai_zhao += 1;
         }
-        self.apply_xian_mo_310xx_on_play(actor_side, card);
+        self.apply_xian_mo_310xx_on_play(actor_side, card, is_temporary);
         if self
             .actor(actor_side)
             .identity
@@ -247,7 +247,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             .xian_mo_strategies
             .contains(&33001)
             && !is_temporary
-            && slot == 3
+            && slot == 2
         {
             self.gain_defense(actor_side, 5);
             self.modify_actor_hp(actor_side, 5, false, false);
@@ -589,7 +589,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                     self.modify_actor_hp(actor_side, amount, false, false);
                 }
                 13020 => {
-                    self.actor_mut(actor_side).elements.xian_mo_ji_qu_xue = 60;
+                    self.actor_mut(actor_side).elements.xian_mo_ji_qu_xue = 50;
                 }
                 _ => unreachable!(),
             }

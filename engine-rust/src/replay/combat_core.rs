@@ -211,7 +211,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && super::original_config::original_card_desc_is_negative_state(
                 self.active_effect_card_id(),
             )
-            && self.xian_mo_effective_at(actor_side, 31039, 10)
+            && self.xian_mo_effective_at(actor_side, 31039, 8)
         {
             actor.status.external_injury.max(0) * 3
         } else {
@@ -233,7 +233,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && (self.active_effect_is_beng_quan() || actor.beng.beng_tian_step > 0)
             && self.xian_mo_effective_at(actor_side, 31048, 8)
         {
-            (actor.core.anima.max(0) / 2).min(5)
+            actor.core.anima / 2
         } else {
             0
         };
@@ -503,6 +503,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .identity
             .xian_mo_strategies
             .contains(&33011)
+            && self.actor(target_side).turn.own_turn_count < 4
         {
             factor_percent -= 10;
         }

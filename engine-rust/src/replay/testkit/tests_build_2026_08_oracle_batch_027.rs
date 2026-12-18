@@ -114,7 +114,7 @@ fn state(p1_ids: &[i64], p1_active: usize) -> ReplayState {
 
 
 #[test]
-fn new_cards_403_407_422_7000108_configs_match_build_24610558() {
+fn new_cards_403_407_422_7000108_configs_match_build_27467814() {
     let base = original_card(403);
     assert_eq!(base.other_params, vec![4, 4]);
     assert_eq!(base.card_type.as_ref().map(|t| t.value), Some(3));
@@ -128,10 +128,10 @@ fn new_cards_403_407_422_7000108_configs_match_build_24610558() {
     assert_eq!(original_card(20_407).hexagram, Some(6));
 
     let base = original_card(422);
-    assert_eq!(base.other_params, vec![2]);
+    assert_eq!(base.other_params, vec![3]);
     assert_eq!(base.card_type.as_ref().map(|t| t.value), Some(3));
-    assert_eq!(original_card(10_422).other_params, vec![3]);
-    assert_eq!(original_card(20_422).other_params, vec![4]);
+    assert_eq!(original_card(10_422).other_params, vec![4]);
+    assert_eq!(original_card(20_422).other_params, vec![5]);
 
     let base = original_card(7_000_108);
     assert_eq!(base.other_params, vec![1]);
@@ -210,7 +210,7 @@ fn star_power_pays_anima_shortage_for_card_72() {
         treatment.p1.core.hp, treatment.p1.core.max_hp, treatment.p1.astrology.star_power,
         treatment.p1.core.attack_bonus, treatment.p1.core.anima, treatment.p1.status.internal_injury,
         treatment.p1.sword.sharpness, treatment.p1.sword.sword_intent, treatment.p2.core.hp, treatment.p2.core.defense);
-    assert_eq!(treatment.p1.astrology.star_power, 1);
+    assert_eq!(treatment.p1.astrology.star_power, 2);
     assert_eq!(treatment.p1.core.attack_bonus, 1);
     assert_eq!(treatment.p1.astrology.zi_mang_xing_bao, 1);
     assert_eq!(treatment.p1.core.anima, 0);
@@ -269,15 +269,15 @@ fn hexagram_consumption_drains_star_power_first() {
     // 星力分支改为 else-if 互斥（当前反编译证据），星力命中后不再扣卦象。
     // oracle 锚点：hf-32308000 pa_fe5e36fb cp9（五雷轰顶
     // 5 次随机持 773+星力 8 → 星力 8→2、卦象保持 1）。此处按当前 build
-    // 改写：treatment [422, 4040073]：422 → 星力 2（24705509 起）、773+1；
-    // 4040073 化神档 GetNextRandomValue（decisionTape [0]）→ 星力 2→1
+    // 改写：treatment [422, 4040073]：422 → 星力 +3、773+1；
+    // 4040073 化神档 GetNextRandomValue（decisionTape [0]）→ 星力 4→3
     // （加攻+1）、卦象 2→2 不动。control 无 773 → 星力不动、卦象 2→1、无加攻。
     let mut treatment = ReplayState::test_from_fixture(&fixture(&[422, 4_040_073], 2, vec![0]));
     treatment.p1.astrology.hexagram = 2;
     treatment.p1.astrology.star_power = 1;
     treatment.test_execute_one_card(PlayerSide::P1);
     treatment.test_execute_one_card(PlayerSide::P1);
-    assert_eq!(treatment.p1.astrology.star_power, 2);
+    assert_eq!(treatment.p1.astrology.star_power, 3);
     assert_eq!(treatment.p1.core.attack_bonus, 1);
     assert_eq!(treatment.p1.astrology.hexagram, 2);
     assert_eq!(treatment.p2.core.hp, 30 - 21);
@@ -301,7 +301,7 @@ fn hexagram_loss_does_not_overlap_star_power_spend() {
     treatment.p1.astrology.star_power = 2;
     treatment.test_execute_one_card(PlayerSide::P1);
     treatment.test_execute_one_card(PlayerSide::P1);
-    assert_eq!(treatment.p1.astrology.star_power, 3);
+    assert_eq!(treatment.p1.astrology.star_power, 4);
     assert_eq!(treatment.p1.core.attack_bonus, 1);
     assert_eq!(treatment.p1.astrology.hexagram, 2);
 

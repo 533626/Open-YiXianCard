@@ -401,13 +401,14 @@ impl MatchState {
                         .map(|(i, _)| i)
                 };
                 if let Some(pill_base) = pill_base {
-                    let src_ok = table.get(card).map(|i| !i.hidden).unwrap_or(false);
-                    let pi = src_ok.then(|| {
+                    let eligible = |id| crate::xian_mo::is_normal_keyword_card(table, id)
+                        && !crate::cards::is_lingzhi_growing(table, id);
+                    let pi = eligible(card).then(|| {
                         find(&|c| {
                             crate::cards::base_id(c) != crate::cards::base_id(card)
                                 && table.realm(c) == realm
                                 && crate::cards::card_star(c) - 1 == rarity
-                                && !table.get(c).map(|x| x.hidden).unwrap_or(true)
+                                && eligible(c)
                         })
                     });
                     if let Some(Some(pi)) = pi {

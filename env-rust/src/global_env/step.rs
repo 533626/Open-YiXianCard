@@ -278,6 +278,10 @@ impl MatchState {
                 }
                 s.talents.push(picked);
                 s.level += 1;
+                if held_for_miss.contains(&27005) {
+                    // XianMoStrategyDesc_27005, freeParams[0] in build 27467814.
+                    s.sword_forging_attack += 3;
+                }
                 s.talent_candidates.clear();
                 if let Some(tables) = &xianmo_for_miss {
                     for &id in &held_for_miss {

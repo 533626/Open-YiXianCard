@@ -48,7 +48,7 @@
 //!   model used by 2002/15014); rows saying just `牌` draw from
 //!   the whole pool.
 //! - YuanYing+ preference (`优先取元婴期以上`, every
-//!   `ActiveCoolDown` row except 15007) means pool groups whose
+//!   `ActiveCoolDown` row except 15006 and 15007) means pool groups whose
 //!   minimum realm is `>= 4` first — the `min_realm >= 4`
 //!   preferred-entry model of the evidenced 15001 / 15014 /
 //!   25007 draws (`use_effects.rs` / `actions.rs`). Within the
@@ -180,15 +180,13 @@ pub fn trait_sect_only(id: i64) -> bool {
     )
 }
 
-/// `优先取元婴期以上` scope: every cooldown draw except 15007
-/// (whose description carries no such clause).
+/// 15006 prefers the current realm and 15007 has no realm preference.
 pub fn trait_prefers_yuanying(id: i64) -> bool {
     matches!(
         id,
         15002 | 15003
             | 15004
             | 15005
-            | 15006
             | 15008
             | 15009
             | 15010
@@ -469,6 +467,7 @@ pub(crate) fn apply_trait_cooldown(
     pool: Option<&mut crate::card_pool::CardPool>,
     cards: Option<&crate::cards::CardTable>,
     sect: i64,
+    level: i64,
     rng: &mut crate::offers::OfferRng,
 ) -> GlobalResult<()> {
     if strategy_id == 7072 {
@@ -512,6 +511,15 @@ pub(crate) fn apply_trait_cooldown(
     } else {
         None
     };
+    if strategy_id == 15006 {
+        if let Some(card) = draw_matching_at_realm(
+            pool, table, |info| trait_matches(strategy_id, info), None, level, rng,
+        ) {
+            hand.push(card);
+            state.counters.insert(strategy_id, round as i64);
+            return Ok(());
+        }
+    }
     let sect_filter = if trait_sect_only(strategy_id) {
         Some(sect)
     } else {

@@ -149,6 +149,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if element_from_card(card).is_none()
             && self.actor(actor_side).identity.talents.contains(&200)
+            && !(card.name.contains("魔剑")
+                && self.actor(actor_side).identity.xian_mo_strategies.iter()
+                    .any(|id| (32001..=32020).contains(id)))
         {
             self.activate_element(actor_side, Element::Wood);
         }

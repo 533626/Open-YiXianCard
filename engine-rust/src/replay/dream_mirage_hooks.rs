@@ -924,7 +924,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn clear_turn_hp_gained_ledgers(&mut self, actor_side: PlayerSide) {
-        self.actor_mut(actor_side).fate.xian_mo_31023_triggered = 0;
         let before = self.actor(actor_side).dream_mirage.turn_hp_gained;
         self.dream_mirage_clear_value(actor_side, DreamMirageValue::TurnHpGained);
         self.record_counter_transition(

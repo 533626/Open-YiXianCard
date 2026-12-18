@@ -323,6 +323,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && requested > 0
             && self.is_xian_mo_effective(opponent_side(actor_side), 31017, 8)
         {
+            self.gain_anima(opponent_side(actor_side), 1);
             self.modify_star_power(opponent_side(actor_side), 1);
         }
         if status == 100 && self.actor(actor_side).status.flame_heart_urging > 0 {
