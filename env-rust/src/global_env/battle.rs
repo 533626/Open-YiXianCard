@@ -1018,9 +1018,7 @@ impl MatchState {
                     {
                         continue;
                     }
-                    if let Some(c) = pool.draw_any(sect, career, level) {
-                        s.hand.push(c);
-                    }
+                    s.hand.push(pool.ordinary(sect, career, level));
                 }
             }
         }
@@ -1178,9 +1176,7 @@ impl MatchState {
                             let career = s.career_id;
                             let level = s.level;
                             for _ in 0..draws {
-                                if let Some(c) = pool.draw_any(sect, career, level) {
-                                    s.hand.push(c);
-                                }
+                                s.hand.push(pool.ordinary(sect, career, level));
                             }
                         }
                         if s.xian_mo.held().contains(&23047) {

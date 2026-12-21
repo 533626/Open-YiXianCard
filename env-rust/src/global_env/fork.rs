@@ -222,7 +222,7 @@ impl MatchState {
                 .is_some_and(|t| t.held_has_talent_id(&clean.talents, 42))
                 .then_some(1);
             let opp_sect = character_id / 1_000_000;
-            let opp_career = clean.pool_career();
+            let opp_career = clean.career_id;
 
             let mut rebuilt_pool = match self.pool_templates.get(opp).and_then(Option::as_ref) {
                 Some(tpl) => {
@@ -237,7 +237,10 @@ impl MatchState {
                         clean.xian_mo.wanxiang_rotated = true;
                     }
                     pool.fitted_weights = was_fitted;
-                    pool.exclude_realm = exclude_realm;
+                    pool.unlock(opp_sect, opp_career, clean.level);
+                    if let Some(realm) = exclude_realm {
+                        pool.remove_realm(realm);
+                    }
                     for &cid in &clean.grid {
                         if cid != 0 {
                             pool.delete_by_card_id(cid, 1);

@@ -16,9 +16,8 @@
 //!   the most-frequent grid element, `4016` 气势, `4017` 负面状态
 //!   sect): `exp -= 1` and one trait draw, with predicates reused
 //!   from `trait_draws::trait_matches` (2017/2020/2039/2026/2033/
-//!   15012) and sect scope from `fate_sect_only`. Draws read
-//!   `pool.entries` directly (uniform among entries via the round
-//!   RNG), mirroring the trait-draw model; `4007` additionally
+//!   15012) and sect scope from `fate_sect_only`. Draws sample matching
+//!   copies using the round RNG; `4007` additionally
 //!   requires `min_realm == new level`.
 //!
 //! Evidence: `XianMoStrategyConfig` otherParams + `localization.json`
@@ -224,19 +223,11 @@ pub fn apply_23039_breakthrough(
     let table = cards.expect("23039 table validated");
     *exp -= count;
     for _ in 0..count.max(0) {
-        let candidates: Vec<usize> = pool
-            .entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.remaining > 0 && e.min_realm == new_level && table.get(e.card_id).is_some())
-            .map(|(i, _)| i)
-            .collect();
-        if candidates.is_empty() {
-            continue;
+        if let Some(card) = pool.draw_matching(Some(rng), |e| {
+            e.min_realm == new_level && table.get(e.card_id).is_some()
+        }) {
+            hand.push(card);
         }
-        let pick = candidates[rng.below(candidates.len())];
-        pool.entries[pick].remaining -= 1;
-        hand.push(pool.entries[pick].card_id);
     }
     Ok(())
 }

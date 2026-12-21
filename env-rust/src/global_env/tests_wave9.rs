@@ -118,9 +118,9 @@ fn wave9_bottle_and_innate_hooks() {
         m.phase = GamePhase::RoundSettle;
         m.round = 3;
         m.pools[0] = Some(crate::card_pool::CardPool::from_entries(vec![], 99));
-        let hand_len = m.seats[0].hand.len();
         m.settle_round().unwrap();
-        assert_eq!(m.seats[0].hand.len(), hand_len);
+        // The ordinary sect draws each fail. 7107 still suppresses the two extras.
+        assert_eq!(m.seats[0].hand, [46, -1, -1]);
     }
     {
         let mut m = attached(9012);
@@ -150,22 +150,18 @@ fn wave9_bottle_and_innate_hooks() {
     {
         let mut m = attached(9014);
         hold(&mut m, 0, 7137);
-        m.seats[0].bottle_cards = [0, 0, 1000007];
+        m.seats[0].bottle_cards = [0, 0, 4000001];
         if let Some(Some(pool)) = m.pools.get_mut(0) {
-            for e in pool.entries.iter_mut() {
-                if e.card_id == 1000007 {
-                    e.remaining = 5;
-                }
-            }
+            pool.delete_by_card_id(4000001, 2);
         }
         m.round = 9;
         round_start(&mut m);
-        assert_eq!(m.seats[0].bottle_cards[2], 1000007);
+        assert_eq!(m.seats[0].bottle_cards[2], 4000001);
         m.round = 10;
         round_start(&mut m);
         assert_eq!(m.seats[0].bottle_cards[2], 0);
         if let Some(Some(pool)) = m.pools.first() {
-            let e = pool.entries.iter().find(|e| e.card_id == 1000007).unwrap();
+            let e = pool.entries.iter().find(|e| e.card_id == 4000001).unwrap();
             assert_eq!(e.remaining, 0);
         } else {
             panic!("pool missing");

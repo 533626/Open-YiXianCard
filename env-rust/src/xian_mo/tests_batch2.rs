@@ -826,6 +826,10 @@ fn normal_landings_2015_2009_2010_16002() {
         assert_eq!(initial.get(&102), Some(&8));
         assert_eq!(initial.get(&103), None);
         assert_eq!(pool.draw_natural_career(4, 4), None);
+        // Future copies cannot be thinned before Incarnation.
+        pool.delete_by_card_id(102, 8);
+        assert_eq!(pool.entries[1].remaining, 8);
+        pool.unlock(2, Some(4), 5);
         pool.delete_by_card_id(102, 8);
         pool.delete_by_card_id(104, 8);
         assert_eq!(pool.draw(None, Some(4), 5), None);

@@ -215,9 +215,7 @@ impl MatchState {
             let career = self.seats[seat].career_id;
             let level = self.seats[seat].level;
             for _ in 0..draws {
-                if let Some(c) = pool.draw_any(sect, career, level) {
-                    self.seats[seat].hand.push(c);
-                }
+                self.seats[seat].hand.push(pool.ordinary(sect, career, level));
             }
         }
     }
@@ -272,11 +270,9 @@ impl MatchState {
                             let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
                             match pool {
                                 Some(pool) => {
-                                    let avail: Vec<i64> = pool
-                                        .entries
-                                        .iter()
+                                    let avail: Vec<i64> = pool.live_entries()
                                         .filter(|e| {
-                                            e.remaining > 0 && e.min_realm == level
+                                            e.min_realm == level
                                                 && ((e.sect == Some(sect) && e.career.is_none())
                                                     || (career.is_some() && e.career == career))
                                         })
@@ -304,9 +300,7 @@ impl MatchState {
                             let career = self.seats[seat].career_id;
                             let level = self.seats[seat].level;
                             for _ in 0..draws {
-                                if let Some(c) = pool.draw_any(sect, career, level) {
-                                    self.seats[seat].hand.push(c);
-                                }
+                                self.seats[seat].hand.push(pool.ordinary(sect, career, level));
                             }
                         }
                     }

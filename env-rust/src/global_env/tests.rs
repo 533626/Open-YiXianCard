@@ -630,7 +630,9 @@ fn fanqu_appends_the_opening_nunchaku_after_the_five_sect_draws() {
     let mut m = MatchState::new(cfg).unwrap();
     m.attach(&mut tables).unwrap();
     let seat = &m.seats[0];
-    assert_eq!(seat.hand, vec![10000008, 10000008, 10000012, 10000005, 10000001, 219]);
+    assert_eq!(seat.hand.len(), 6);
+    assert!(seat.hand[..5].iter().all(|&id| tables.cards.get(id).unwrap().sect == Some(4)));
+    assert_eq!(seat.hand[5], 219);
     assert!(seat.xian_mo.seen_base_cards.contains(&219));
 }
 

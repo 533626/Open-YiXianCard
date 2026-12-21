@@ -84,6 +84,10 @@ impl MatchState {
                 "seat {seat} is eliminated"
             )));
         }
+        if let Some(Some(pool)) = self.pools.get_mut(seat) {
+            let s = &self.seats[seat];
+            pool.unlock(s.profile.character_id / 1_000_000, s.career_id, s.level);
+        }
         match action {
             GlobalAction::SelectCareer { career_id } => {
                 if career_id <= 0 {
@@ -100,11 +104,10 @@ impl MatchState {
                 }
                 s.career_id = Some(career_id);
                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                    let sect = s.profile.character_id / 1_000_000;
+                    pool.unlock(sect, s.career_id, s.level);
                     pool.add_other_career_huashen(Some(career_id), 0);
-                    let level = self.seats[seat].level;
-                    if let Some(drawn) = pool.draw(None, Some(career_id), level) {
-                        self.seats[seat].hand.push(drawn);
-                    }
+                    s.hand.push(pool.job_slot(sect, career_id, s.level));
                 }
             }
             GlobalAction::SelectDaoyun { choice_index } => {
@@ -136,10 +139,9 @@ impl MatchState {
                         let sect = self.seats[seat].profile.character_id / 1_000_000;
                         let career = self.seats[seat].career_id;
                         let level = self.seats[seat].level;
-                        if let Some(drawn) = pool.draw_any(sect, career, level) {
-                            self.seats[seat].hand.push(drawn);
-                            granted = Some(drawn);
-                        }
+                        let drawn = pool.ordinary(sect, career, level);
+                        self.seats[seat].hand.push(drawn);
+                        granted = Some(drawn);
                     }
                 } else if let Some(table) = &self.cards {
                     if table.realm(picked) > self.seats[seat].level {
@@ -278,6 +280,9 @@ impl MatchState {
                 }
                 s.talents.push(picked);
                 s.level += 1;
+                if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                    pool.unlock(s.profile.character_id / 1_000_000, s.career_id, s.level);
+                }
                 if held_for_miss.contains(&27005) {
                     // XianMoStrategyDesc_27005, freeParams[0] in build 27467814.
                     s.sword_forging_attack += 3;
@@ -382,7 +387,7 @@ impl MatchState {
                     }
                     if table.held_has_talent_id(&[picked], 42) {
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            pool.exclude_realm = Some(1);
+                            pool.remove_realm(1);
                         }
                     }
                     let element = match picked {
@@ -529,18 +534,14 @@ impl MatchState {
                             crate::talents::DrawEffectOnSelect::Any(count) => {
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     for _ in 0..count {
-                                        if let Some(c) = pool.draw_any(sect, career, level) {
-                                            self.seats[seat].hand.push(c);
-                                        }
+                                        self.seats[seat].hand.push(pool.ordinary(sect, career, level));
                                     }
                                 }
                             }
                             crate::talents::DrawEffectOnSelect::Sect(count) => {
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     for _ in 0..count {
-                                        if let Some(c) = pool.draw(Some(sect), None, level) {
-                                            self.seats[seat].hand.push(c);
-                                        }
+                                        self.seats[seat].hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
                                     }
                                 }
                             }
@@ -615,9 +616,7 @@ impl MatchState {
                                 let career = self.seats[seat].career_id;
                                 let level = self.seats[seat].level;
                                 for _ in 0..n {
-                                    if let Some(c) = pool.draw_any(sect, career, level) {
-                                        self.seats[seat].hand.push(c);
-                                    }
+                                    self.seats[seat].hand.push(pool.ordinary(sect, career, level));
                                 }
                             }
                             if self.seats[seat].xian_mo.held().contains(&23051) {
@@ -751,10 +750,8 @@ impl MatchState {
                                 let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
                                 match pool {
                                     Some(pool) => {
-                                        let avail: Vec<i64> = pool
-                                            .entries
-                                            .iter()
-                                            .filter(|e| e.remaining > 0 && e.min_realm == draw_realm)
+                                        let avail: Vec<i64> = pool.live_entries()
+                                            .filter(|e| e.min_realm == draw_realm)
                                             .map(|e| e.card_id)
                                             .collect();
                                         rng.sample_without_replacement(&avail, n)
@@ -902,9 +899,7 @@ impl MatchState {
                                 let sect = self.seats[seat].profile.character_id / 1_000_000;
                                 let career = self.seats[seat].career_id;
                                 for _ in 0..n_draws {
-                                    if let Some(c) = pool.draw_any(sect, career, level) {
-                                        out.push(c);
-                                    }
+                                    out.push(pool.ordinary(sect, career, level));
                                 }
                             }
                         }
@@ -1201,9 +1196,7 @@ impl MatchState {
                         let level = s.level;
                         let mut candidates = vec![27];
                         for _ in 0..3 {
-                            if let Some(c) = pool.draw_any(sect, career, level) {
-                                candidates.push(c);
-                            }
+                            candidates.push(pool.ordinary(sect, career, level));
                         }
                         s.daoyun_candidates = candidates;
                     }
@@ -1418,9 +1411,7 @@ impl MatchState {
                         let career = self.seats[seat].career_id;
                         let level = self.seats[seat].level;
                         for _ in 0..draw_from_study {
-                            if let Some(c) = pool.draw_any(sect, career, level) {
-                                self.seats[seat].hand.push(c);
-                            }
+                            self.seats[seat].hand.push(pool.ordinary(sect, career, level));
                         }
                     }
                 }

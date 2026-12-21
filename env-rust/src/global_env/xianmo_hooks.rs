@@ -97,7 +97,7 @@ impl MatchState {
                         self.seats[seat].curiosity_triggers += 1;
                         self.seats[seat].chance += 1;
                         let sect_id = self.seats[seat].profile.character_id / 1_000_000;
-                        let career_id = self.seats[seat].pool_career();
+                        let career_id = self.seats[seat].career_id;
                         let lvl = self.seats[seat].level;
                         if let Some(Some(p)) = self.pools.get_mut(seat) {
                             if let Some(surprise) = p.draw_any(sect_id, career_id, lvl) {
@@ -135,7 +135,7 @@ impl MatchState {
             pool.delete_by_card_id(card, pool_debit);
         }
         let sect = self.seats[seat].profile.character_id / 1_000_000;
-        let career = self.seats[seat].pool_career();
+        let career = self.seats[seat].career_id;
         let level = self.seats[seat].level;
         let generated: Option<i64> = if self.seats[seat].xian_mo.armed_7081 {
             let elem = table
@@ -307,11 +307,9 @@ impl MatchState {
                     .draw_filtered(None, None, level, |cid| table.realm(cid) == level)
                     .or_else(|| pool.draw_any(sect, career, level))
             };
-            if let Some(drawn) = drawn {
-                self.seats[seat].hand.push(drawn);
-            }
-        } else if let Some(drawn) = pool.draw_any(sect, career, level) {
-            self.seats[seat].hand.push(drawn);
+            self.seats[seat].hand.push(drawn.unwrap_or(-1));
+        } else {
+            self.seats[seat].hand.push(pool.ordinary(sect, career, level));
         }
         if table.card_type(card) != crate::cards::CARD_TYPE_CHANGE || gain > 0 {
             *self.seats[seat].perms.entry("10000".into()).or_default() += 1;
@@ -491,9 +489,7 @@ impl MatchState {
                 let career = self.seats[seat].career_id;
                 let level = self.seats[seat].level;
                 for _ in 0..draws {
-                    if let Some(c) = pool.draw_any(sect, career, level) {
-                        self.seats[seat].hand.push(c);
-                    }
+                    self.seats[seat].hand.push(pool.ordinary(sect, career, level));
                 }
             }
         }
@@ -850,13 +846,8 @@ impl MatchState {
                 "career re-select needs an attached card pool".into(),
             ));
         }
-        let prev_realm = self.seats[seat].level - 1;
         if let Some(Some(pool)) = self.pools.get_mut(seat) {
-            for e in pool.entries.iter_mut() {
-                if e.career == Some(old) || (e.career.is_some() && e.min_realm < prev_realm) {
-                    e.remaining = 0;
-                }
-            }
+            pool.abandon_job(old, self.seats[seat].level);
         }
         self.seats[seat].career_id = None;
         self.seats[seat].xian_mo.counters.insert(strategy_id, used + 1);

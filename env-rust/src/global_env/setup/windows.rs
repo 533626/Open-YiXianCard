@@ -71,6 +71,7 @@ impl MatchState {
                 .map(|t| crate::talents::first_round_extra_draws(t, &self.seats[seat].talents))
                 .unwrap_or(0);
             if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                pool.unlock(sect, None, 1);
                 let is_physique = |cid| tables.cards.get(cid).is_some_and(|card| card.physique > 0.0);
                 for draw in 0..5 + extra {
                     let guaranteed = if draw == 4 && opening == Some(170)
@@ -80,9 +81,8 @@ impl MatchState {
                     } else {
                         None
                     };
-                    if let Some(c) = guaranteed.or_else(|| pool.draw(Some(sect), None, 1)) {
-                        self.seats[seat].hand.push(c);
-                    }
+                    let draw = guaranteed.or_else(|| pool.draw(Some(sect), None, 1));
+                    self.seats[seat].hand.push(draw.unwrap_or(-1));
                 }
             }
             match opening {

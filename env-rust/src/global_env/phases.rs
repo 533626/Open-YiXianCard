@@ -65,6 +65,9 @@ impl MatchState {
             "10019", "10020",
         ];
         for (seat_idx, seat) in self.seats.iter_mut().enumerate() {
+            if let Some(Some(pool)) = self.pools.get_mut(seat_idx) {
+                pool.unlock(seat.profile.character_id / 1_000_000, seat.career_id, seat.level);
+            }
             for key in HERB_KEYS {
                 seat.perms.remove(key);
             }
@@ -141,9 +144,7 @@ impl MatchState {
                     let career = self.seats[seat].career_id;
                     let level = self.seats[seat].level;
                     for _ in 0..self.seats[seat].extra_draw_per_round {
-                        if let Some(c) = pool.draw_any(sect, career, level) {
-                            self.seats[seat].hand.push(c);
-                        }
+                        self.seats[seat].hand.push(pool.ordinary(sect, career, level));
                     }
                 }
             }
@@ -229,31 +230,26 @@ impl MatchState {
                 } else {
                     (sect_n, career_n)
                 };
-                let draw_start = self.seats[seat].hand.len();
-                for _ in 0..sect_n {
-                    if let Some(c) = pool.draw(Some(sect), None, level) {
-                        self.seats[seat].hand.push(c);
+                // An exhausted job slot can consume the next sect card.
+                let hand = &mut self.seats[seat].hand;
+                let first = sect_n.min(2);
+                for _ in 0..first {
+                    hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                }
+                if let Some(career_id) = career {
+                    for _ in 0..career_n {
+                        hand.push(pool.job_slot(sect, career_id, level));
                     }
                 }
-                let base_end = self.seats[seat].hand.len().min(draw_start + 2);
-                for _ in 0..fx.sect_draws {
-                    if let Some(c) = pool.draw(Some(sect), None, level) {
-                        self.seats[seat].hand.push(c);
-                    }
+                for _ in first..sect_n + fx.sect_draws.max(0) as usize {
+                    hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
                 }
                 if let Some(ct) = &self.cards {
                     for _ in 0..fx.phys_draws {
                         if let Some(c) = pool.draw_filtered(Some(sect), None, level, |cid| {
                             ct.get(cid).is_some_and(|c| c.physique > 0.0)
                         }) {
-                            self.seats[seat].hand.push(c);
-                        }
-                    }
-                }
-                if let Some(career_id) = career {
-                    for _ in 0..career_n {
-                        if let Some(c) = pool.draw_natural_career(career_id, level) {
-                            self.seats[seat].hand.insert(base_end, c);
+                            hand.push(c);
                         }
                     }
                 }

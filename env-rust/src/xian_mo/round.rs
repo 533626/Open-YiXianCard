@@ -506,11 +506,12 @@ pub fn fire_round_start(
                 return Err(GlobalError::IllegalAction("28002 cannot overwrite a pending card pick".into()));
             }
             // XianMoStrategyDesc_28002: select a card related to action-again
-            // or agility from the current personal pool. Server menu ordering
-            // is not witnessed; enumerate the known positive-stock domain.
-            let candidates: Vec<_> = pool.remaining_for_seat(sect, career).into_iter()
-                .filter_map(|(id, n)| (n > 0 && cards.get(id).is_some_and(|c| c.desc.contains("再次行动") || c.desc.contains("身法"))).then_some(id))
+            // or agility from the current personal pool. Keep the menu in ID order.
+            let mut candidates: Vec<_> = pool.live_entries()
+                .map(|e| e.card_id)
+                .filter(|&id| cards.get(id).is_some_and(|c| c.desc.contains("再次行动") || c.desc.contains("身法")))
                 .collect();
+            candidates.sort_unstable();
             *extra_max_hp += row.other_params.first().copied().unwrap_or(0);
             state.counters.insert(*id, 1);
             if !candidates.is_empty() {
@@ -728,9 +729,7 @@ pub(crate) fn fire_effect_round(
                 };
                 let draws = row.other_params.first().copied().unwrap_or(0).max(0);
                 for _ in 0..draws {
-                    if let Some(c) = pool.draw_any(sect, career, level) {
-                        hand.push(c);
-                    }
+                    hand.push(pool.ordinary(sect, career, level));
                 }
                 *chance += row.other_params.get(1).copied().unwrap_or(0);
                 return Ok(());

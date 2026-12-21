@@ -1002,9 +1002,7 @@ pub fn apply_use(
                     }
                     let draws = row.other_params.get(1).copied().unwrap_or(1).max(0);
                     for _ in 0..draws {
-                        if let Some(c) = pool.draw_any(sect, career, level) {
-                            hand.push(c);
-                        }
+                        hand.push(pool.ordinary(sect, career, level));
                     }
                     state.counters.insert(strategy_id, used + 1);
                 }
@@ -1089,9 +1087,7 @@ pub fn apply_use(
                     *exp -= row.other_params.first().copied().unwrap_or(3);
                     let draws = row.other_params.get(1).copied().unwrap_or(3).max(0);
                     for _ in 0..draws {
-                        if let Some(c) = pool.draw_any(sect, career, level) {
-                            hand.push(c);
-                        }
+                        hand.push(pool.ordinary(sect, career, level));
                     }
                     state.counters.insert(strategy_id, used + 1);
                 }
@@ -1216,19 +1212,10 @@ pub fn apply_use(
                         ));
                     };
                     *exp -= 1;
-                    let preferred: Vec<usize> = pool
-                        .entries
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, e)| {
-                            e.career == Some(career_id) && e.remaining > 0 && e.min_realm >= 4
-                        })
-                        .map(|(i, _)| i)
-                        .collect();
-                    if !preferred.is_empty() {
-                        let k = preferred[rng.below(preferred.len())];
-                        pool.entries[k].remaining -= 1;
-                        hand.push(pool.entries[k].card_id);
+                    if let Some(card) = pool.draw_matching(Some(rng), |e| {
+                        e.career == Some(career_id) && e.sect.is_none() && e.min_realm >= 4
+                    }) {
+                        hand.push(card);
                     } else if let Some(c) = pool.draw(None, Some(career_id), 5) {
                         hand.push(c);
                     }

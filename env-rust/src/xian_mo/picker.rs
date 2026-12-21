@@ -25,10 +25,9 @@
 //!   named ids as-is (no pool removal: `280/281/322/282..285` are
 //!   hidden, `373..377` character-exclusive, and the MiYin seals
 //!   `7000068..7000072` are hidden — none live in the pool).
-//! - "Random N cards" picks sample `N` distinct pool entries
-//!   (`pool.entries` with copies left), the same name-group model
-//!   every other modeled draw uses. Trait-pair picks (`23056` and
-//!   siblings) additionally filter the entry's representative card
+//! - Draws sample distinct names from the active piles. Generated
+//!   offers can include other sects and jobs in the season catalog.
+//!   Trait-pair picks (`23056` and siblings) filter the representative card
 //!   by the name/description predicate and by
 //!   `realm >= prev_realm` (the `不低于自身上个境界` clause).
 //!   Career "all cards at or below the current realm" picks
@@ -39,7 +38,7 @@
 //! - `remove_from_pool` is `true` exactly for the strategies whose
 //!   description draws from the seat's own pool
 //!   (`2007`/`15023`/`15022`/`16019`/`25001`/`25002`/`26004`/
-//!   `23047`): the granted copy decrements its pool entry.
+//!   `23047`/`28002`): the granted copy decrements its pool entry.
 //!   Candidates are sampled with copies left, so the removal at
 //!   resolve time always finds a copy.
 //!
@@ -133,10 +132,8 @@ fn sample_pool_ids(
     n: usize,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
-    let avail: Vec<i64> = pool
-        .entries
-        .iter()
-        .filter(|e| e.remaining > 0 && pred(e))
+    let avail: Vec<i64> = pool.live_entries()
+        .filter(|e| pred(e))
         .map(|e| e.card_id)
         .collect();
     rng.sample_without_replacement(&avail, n)
@@ -149,19 +146,15 @@ fn sample_pool_pref(
     n: usize,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
-    let all: Vec<i64> = pool
-        .entries
-        .iter()
-        .filter(|e| e.remaining > 0 && pred(e))
+    let all: Vec<i64> = pool.live_entries()
+        .filter(|e| pred(e))
         .map(|e| e.card_id)
         .collect();
     if all.is_empty() {
         return Vec::new();
     }
-    let preferred: Vec<i64> = pool
-        .entries
-        .iter()
-        .filter(|e| e.remaining > 0 && prefer(e) && pred(e))
+    let preferred: Vec<i64> = pool.live_entries()
+        .filter(|e| prefer(e) && pred(e))
         .map(|e| e.card_id)
         .collect();
     if preferred.is_empty() {
@@ -191,10 +184,10 @@ fn trait_picker_candidates(
         23084 => info.desc.contains("灵气") || info.desc.contains("生命"),
         _ => false,
     };
-    token_candidates(pool, table, &token, prev_realm, 3, rng)
+    gift_candidates(pool, table, &token, prev_realm, 3, rng)
 }
 
-fn token_candidates(
+fn gift_candidates(
     pool: &crate::card_pool::CardPool,
     table: &crate::cards::CardTable,
     pred: &dyn Fn(&crate::cards::CardInfo) -> bool,
@@ -292,17 +285,15 @@ pub fn apply_card_pick(
             pending.candidates.len()
         ))
     })?;
-    if pending.remove_from_pool && pool.is_none() {
-        return Err(GlobalError::Unmodeled(
-            "xianmo card pick pool removal needs an attached card pool".into(),
-        ));
-    }
     let granted = match pending.grant_star_override {
         Some(star) => crate::cards::base_id(chosen) + (star - 1) * 10_000,
         None => chosen,
     };
     if pending.remove_from_pool {
-        pool.expect("pool presence validated").delete_by_card_id(chosen, 1);
+        let base = crate::cards::base_id(chosen);
+        pool_required(pool, pending.strategy_id)?
+            .draw_filtered(None, None, 5, |id| id == base)
+            .ok_or_else(|| GlobalError::IllegalAction("chosen card is no longer available".into()))?;
     }
     hand.push(granted);
     state.note_card(granted);
@@ -441,7 +432,7 @@ pub fn apply_picker_use(
             let table = cards_required(cards, strategy_id)?;
             let pool = pool_required(pool, strategy_id)?;
             let n = row.other_params.first().copied().unwrap_or(4).max(1) as usize;
-            candidates = token_candidates(
+            candidates = gift_candidates(
                 pool,
                 table,
                 &|i: &crate::cards::CardInfo| {
@@ -508,7 +499,7 @@ pub fn apply_picker_use(
         }
         16019 => {
             let pool = pool_required(pool, strategy_id)?;
-            candidates = sample_pool_ids(pool, |e| e.career.is_some(), usize::MAX, rng);
+            candidates = sample_pool_ids(pool, |e| e.career.is_some() && e.sect.is_none(), usize::MAX, rng);
             remove_from_pool = true;
         }
         18005 => {
@@ -677,29 +668,7 @@ pub fn apply_picker_use(
                 _ => 4,
             };
             let n = row.other_params.first().copied().unwrap_or(7).max(1) as usize;
-            let from_pool: Vec<i64> = pool
-                .entries
-                .iter()
-                .filter(|e| {
-                    e.remaining > 0
-                        && e.sect == Some(grant_sect)
-                        && e.min_realm >= prev_realm
-                })
-                .map(|e| e.card_id)
-                .collect();
-            if !from_pool.is_empty() {
-                candidates = rng.sample_without_replacement(&from_pool, n);
-            } else {
-                let all: Vec<i64> = table_ids_sorted(table)
-                    .into_iter()
-                    .filter(|&c| {
-                        crate::cards::card_star(c) == 1
-                            && table.realm(c) >= prev_realm
-                            && table.get(c).map(|i| i.sect == Some(grant_sect)).unwrap_or(false)
-                    })
-                    .collect();
-                candidates = rng.sample_without_replacement(&all, n);
-            }
+            candidates = gift_candidates(pool, table, &|c| c.sect == Some(grant_sect), prev_realm, n, rng);
         }
         _ => unreachable!(),
     }
