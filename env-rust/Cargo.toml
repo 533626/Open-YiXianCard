@@ -3,7 +3,7 @@ name = "yixian-env-rust"
 version = "0.1.0"
 edition = "2021"
 description = "Whole-match RL environment for Open-YiXianCard (battle delegated to yixian-engine-rust)"
-license = "MIT"
+license-file = "../LICENSE"
 publish = false
 
 [features]

@@ -3,7 +3,7 @@ name = "yixian-engine-rust"
 version = "0.1.0"
 edition = "2021"
 description = "Rust battle engine port for Open-YiXianCard"
-license = "MIT"
+license-file = "../LICENSE"
 publish = false
 
 [features]
