@@ -12,6 +12,9 @@ impl MatchState {
             self.record_2014_battle_entry();
             self.record_23086_battle_entry()?;
         }
+        if next == GamePhase::RoundSettle {
+            self.restore_puppet_seats();
+        }
         if next == GamePhase::Arrange && self.phase == GamePhase::RoundSettle {
             if self.round + 1 > self.config.max_rounds {
                 self.phase = GamePhase::MatchEnd;
@@ -57,6 +60,8 @@ impl MatchState {
                 phase: self.phase,
             });
         }
+        // Callers may apply an overlay and then skip the battle.
+        self.restore_puppet_seats();
         let done_round = self.round;
         let next_round = done_round + 1;
         let income = crate::levels::chance_income(next_round);

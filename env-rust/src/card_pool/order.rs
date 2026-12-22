@@ -121,6 +121,12 @@ impl CardPool {
         }
     }
 
+    pub(crate) fn needs_unlock(&self, sect: i64, career: Option<i64>, level: i64) -> bool {
+        self.order.sect != sect
+            || level > self.order.level
+            || (career.is_some() && career != self.order.career)
+    }
+
     /// Bind a seat, add its first job, or advance to a new phase. Repeated calls
     /// for the same state consume no randomness and cannot restore spent cards.
     ///
@@ -131,6 +137,9 @@ impl CardPool {
             self.order.sect == 0 || self.order.sect == sect,
             "cannot rebind a seat's sect"
         );
+        if !self.needs_unlock(sect, career, level) {
+            return;
+        }
         if let Some(prev) = self.order.career {
             if career.is_some() && career != Some(prev) {
                 self.abandon_job(prev, level);
@@ -140,9 +149,6 @@ impl CardPool {
         let level = level.max(old);
         let new_job = career.is_some() && career != self.order.career;
         let new_sect = self.order.sect == 0 && sect > 0;
-        if level <= old && !new_job && !new_sect {
-            return;
-        }
         self.order.sect = sect;
         self.order.level = level;
         self.order.career = career.or(self.order.career);
@@ -293,6 +299,17 @@ impl CardPool {
         }
         self.debit(i, 1);
         Some(self.entries[i].card_id)
+    }
+
+    /// A known family has one catalog entry. Take a random matching copy
+    /// without the front-of-pile bias used for exchange thinning.
+    pub(crate) fn draw_by_card_id(&mut self, card_id: i64, level: i64) -> Option<i64> {
+        let base = crate::cards::base_id(card_id);
+        let (i, count) = self
+            .matching_stock(|e| e.card_id == base && e.min_realm <= level)
+            .next()?;
+        let rank = self.below(count);
+        self.take_copy(i, rank)
     }
 
     /// Pick by physical copy. Seasonal effects supply their own RNG stream.

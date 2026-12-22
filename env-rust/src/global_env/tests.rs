@@ -30,9 +30,19 @@ fn search_uses_paired_draws_separate_from_round_settlement() {
 #[test]
 fn puppet_overlay_replaces_board_and_keeps_life() {
     let mut m = MatchState::new(config(1)).unwrap();
-    m.seats[1].life = 40;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    m.attach(&mut tables).unwrap();
+    // Force a loss that would trigger a draw from the puppet's talent 19.
+    let opponent = m.peek_next_opponents()[1].unwrap();
+    m.seats[opponent].extra_max_hp = 200;
+    m.seats[1].blood_loss_counter = 17;
+    m.seats[1].talents.clear(); // Only the two natural draws at settlement.
+    m.seats[1].life = 2;
     m.seats[1].perms.insert("10023".into(), 7);
     m.seats[1].physique_noheal = 7;
+    let real = m.seats[1].clone();
+    let mut pool = m.pools[1].clone().unwrap();
     let mut snaps = vec![None; SEAT_COUNT];
     snaps[1] = Some(PuppetSnap {
         level: 2,
@@ -40,7 +50,7 @@ fn puppet_overlay_replaces_board_and_keeps_life() {
         extra_max_hp: 4,
         character_id: 1_000_002,
         career_id: 0,
-        talents: vec![19],
+        talents: vec![19, 7],
         grid: vec![4_010_013, 0],
         hand: vec![4_000_006],
         perms: Default::default(),
@@ -52,7 +62,10 @@ fn puppet_overlay_replaces_board_and_keeps_life() {
     m.puppet_overlay = snaps;
     m.apply_puppet_overlay();
     assert!(m.puppet_overlay.is_empty());
-    assert_eq!(m.seats[1].life, 40);
+    let saved = serde_json::to_value(&m).unwrap();
+    assert!(saved.get("pools").is_none());
+    assert!(saved.get("puppetBackups").is_none());
+    assert_eq!(m.seats[1].life, real.life);
     assert_eq!(m.seats[1].level, 2);
     assert_eq!(m.seats[1].exp, -1);
     assert!(m.seats[1].perms.is_empty());
@@ -61,6 +74,25 @@ fn puppet_overlay_replaces_board_and_keeps_life() {
     assert!(m.seats[1].grid.contains(&4_010_013));
     assert_eq!(m.seats[0].level, 1);
     assert_eq!(m.seats[0].life, 100);
+
+    m.phase = GamePhase::Battle;
+    let (_, capture) = m.run_round_battles_with_capture_options(false, true).unwrap();
+    let board = capture.public_boards.iter().find(|b| b.seat == 1).unwrap();
+    assert_eq!(board.level, 2);
+    assert_eq!(board.used[0], 4_010_013);
+    assert_eq!(m.seats[1].life, 1);
+    assert!(m.seats[1].life_lock_used);
+    assert_eq!(m.seats[1].survival_used, [7]);
+    assert_eq!(m.seats[1].profile, real.profile);
+    assert_eq!(m.seats[1].level, real.level);
+    assert_eq!(m.seats[1].grid, real.grid);
+    assert_eq!(m.seats[1].hand, real.hand);
+
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    let mut expected = real.hand;
+    expected.extend((0..2).map(|_| pool.draw(Some(2), None, 1).unwrap()));
+    assert_eq!(m.seats[1].hand, expected);
 }
 
 #[test]

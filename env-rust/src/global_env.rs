@@ -577,6 +577,9 @@ pub struct MatchState {
     /// and before battles, then cleared. Empty means self-play.
     #[serde(skip)]
     pub puppet_overlay: Vec<Option<PuppetSnap>>,
+    /// Real seats and their pools set aside while recorded boards fight.
+    #[serde(skip)]
+    puppet_backups: Vec<(usize, SeatState, Option<crate::card_pool::CardPool>)>,
     /// A recorded post-economy board replaces only this seat in this round.
     #[serde(skip)]
     recorded_board_round: [Option<u32>; SEAT_COUNT],
@@ -668,6 +671,7 @@ impl MatchState {
             offers: None,
             last_battle_errors: Vec::new(),
             puppet_overlay: Vec::new(),
+            puppet_backups: Vec::new(),
             recorded_board_round: [None; SEAT_COUNT],
             xianmo: None,
             pending_round_invalid: 0,
@@ -782,6 +786,29 @@ impl MatchState {
                 })
                 .collect(),
         })
+    }
+
+    pub fn step(&mut self, seat: usize, action: GlobalAction) -> GlobalResult<StepResult> {
+        self.require_phase(&action)?;
+        if self.seat(seat)?.eliminated {
+            return Err(GlobalError::IllegalAction(format!(
+                "seat {seat} is eliminated"
+            )));
+        }
+        // Normally attach, career selection and breakthroughs keep the pool in sync.
+        // Only a manually supplied state needs a provisional unlock.
+        if let Some(Some(pool)) = self.pools.get_mut(seat) {
+            let s = &self.seats[seat];
+            let sect = s.profile.character_id / 1_000_000;
+            if pool.needs_unlock(sect, s.career_id, s.level) {
+                let saved = pool.clone();
+                pool.unlock(sect, s.career_id, s.level);
+                return self
+                    .apply_action(seat, action)
+                    .inspect_err(|_| self.pools[seat] = Some(saved));
+            }
+        }
+        self.apply_action(seat, action)
     }
 
     fn require_phase(&self, action: &GlobalAction) -> GlobalResult<()> {

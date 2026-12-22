@@ -364,10 +364,8 @@ pub(crate) fn apply_trait_active(
     if strategy_id == 7013 {
         let table = cards_required(cards, 7013)?;
         let pool = pool_required(pool, 7013)?;
-        let has_any = FOUR_WAY_TOKENS.iter().any(|token| {
-            pool.live_entries().any(|e| {
-                table.get(e.card_id).is_some_and(|i| i.name.contains(token))
-            })
+        let has_any = pool.live_entries().any(|e| {
+            table.get(e.card_id).is_some_and(|info| trait_matches(7013, info))
         });
         if !has_any {
             return Err(GlobalError::IllegalAction(
@@ -376,18 +374,13 @@ pub(crate) fn apply_trait_active(
             ));
         }
         *exp -= 4;
+        // Sword Arts Practice makes four restricted draws. Each empty
+        // category gives Deviation Syndrome without spending a copy.
         for token in FOUR_WAY_TOKENS {
-            if let Some(c) = draw_matching(
-                pool,
-                table,
-                |i: &CardInfo| i.name.contains(token),
-                None,
-                false,
-                None,
-                rng,
-            ) {
-                hand.push(c);
-            }
+            let card = pool.draw_matching(Some(rng), |e| {
+                table.get(e.card_id).is_some_and(|i| i.name.contains(token))
+            });
+            hand.push(card.unwrap_or(-1));
         }
         state.counters.insert(strategy_id, used + 1);
         return Ok(());

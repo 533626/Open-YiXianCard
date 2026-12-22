@@ -77,17 +77,11 @@ impl MatchState {
         }
     }
 
-    pub fn step(&mut self, seat: usize, action: GlobalAction) -> GlobalResult<StepResult> {
-        self.require_phase(&action)?;
-        if self.seat(seat)?.eliminated {
-            return Err(GlobalError::IllegalAction(format!(
-                "seat {seat} is eliminated"
-            )));
-        }
-        if let Some(Some(pool)) = self.pools.get_mut(seat) {
-            let s = &self.seats[seat];
-            pool.unlock(s.profile.character_id / 1_000_000, s.career_id, s.level);
-        }
+    pub(super) fn apply_action(
+        &mut self,
+        seat: usize,
+        action: GlobalAction,
+    ) -> GlobalResult<StepResult> {
         match action {
             GlobalAction::SelectCareer { career_id } => {
                 if career_id <= 0 {

@@ -39,8 +39,8 @@
 //!   description draws from the seat's own pool
 //!   (`2007`/`15023`/`15022`/`16019`/`25001`/`25002`/`26004`/
 //!   `23047`/`28002`): the granted copy decrements its pool entry.
-//!   Candidates are sampled with copies left, so the removal at
-//!   resolve time always finds a copy.
+//!   Offers don't reserve stock. If a deal or exchange spends the
+//!   last copy before selection, that draw gives Deviation Syndrome.
 //!
 //! `grant_star_override` is `Some(1)` for the owned-copy picks
 //! (`24006`/`15019`): candidates are stored as the owned cards'
@@ -285,15 +285,15 @@ pub fn apply_card_pick(
             pending.candidates.len()
         ))
     })?;
-    let granted = match pending.grant_star_override {
+    let mut granted = match pending.grant_star_override {
         Some(star) => crate::cards::base_id(chosen) + (star - 1) * 10_000,
         None => chosen,
     };
     if pending.remove_from_pool {
-        let base = crate::cards::base_id(chosen);
-        pool_required(pool, pending.strategy_id)?
-            .draw_filtered(None, None, 5, |id| id == base)
-            .ok_or_else(|| GlobalError::IllegalAction("chosen card is no longer available".into()))?;
+        let pool = pool_required(pool, pending.strategy_id)?;
+        if pool.draw_by_card_id(chosen, 5).is_none() {
+            granted = -1;
+        }
     }
     hand.push(granted);
     state.note_card(granted);
