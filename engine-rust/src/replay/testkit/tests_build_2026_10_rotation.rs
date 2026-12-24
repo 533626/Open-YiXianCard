@@ -1288,3 +1288,95 @@ fn multiple_regenerative_body_talents_apply_physique_sequentially_reflecting_und
     state.apply_selected_card_talent_loop_hooks(PlayerSide::P1, &card_def, 0, false);
     assert_eq!(state.p2.core.hp, p2_hp_before - 3);
 }
+
+
+#[test]
+fn xian_mo_30010_replaces_upgraded_basic_attack_in_slot_7() {
+    let mut cards = deck(basic_attack());
+    cards[7] = original(10_000);
+    let mut battle = fixture(cards, deck(basic_attack()));
+    battle.source = Some(crate::fixture::FixtureSource {
+        round: Some(8),
+        ..Default::default()
+    });
+    battle.players.p1.xian_mo_strategies = vec![30_010];
+    let state = ReplayState::test_from_fixture(&battle);
+    assert_eq!(state.p1.deck.slots[7].card.id, 11);
+}
+
+#[test]
+fn xian_mo_13018_runs_before_30005_attack_bonus_on_first_use() {
+    let wood_seal = original(7_000_003);
+    let mut battle = fixture(deck(wood_seal), deck(basic_attack()));
+    battle.source = Some(crate::fixture::FixtureSource {
+        round: Some(10),
+        ..Default::default()
+    });
+    battle.players.p1.xian_mo_strategies = vec![13_018, 30_005];
+    battle
+        .players
+        .p1
+        .xian_mo_temp_datas
+        .insert("13018".into(), 0);
+    battle
+        .players
+        .p1
+        .xian_mo_temp_datas
+        .insert("30005".into(), 0);
+    battle
+        .players
+        .p1
+        .xian_mo_temp_arr_datas
+        .insert("30005".into(), vec![3]);
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.p1.core.attack_bonus = 0;
+    state.p1.core.anima = 3;
+    state.test_execute_one_card(PlayerSide::P1);
+    // 13018 runs first with 0 attack bonus (no conversion to wood thorn),
+    // then 30005 grants +2 attack bonus.
+    assert_eq!(state.p1.core.attack_bonus, 2);
+}
+
+#[test]
+fn wood_spring_heals_before_attack_damage_so_converted_sharpness_applies_same_hit() {
+    let battle = fixture(deck(basic_attack()), deck(basic_attack()));
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.p1.turn.wood_spring_turns = 1;
+    state.p1.core.hp = 30;
+    state.p1.core.max_hp = 30;
+    state.p1.sword.sharpness = 0;
+    state.modify_mirage_ronghui_value(
+        PlayerSide::P1,
+        crate::replay::cards_mirage_ronghui::MirageRonghuiValue::MirageHealingConversionTurns,
+        1,
+    );
+    state.p2.core.hp = 50;
+    state.p2.core.max_hp = 50;
+    state.p2.core.defense = 0;
+    state.apply_attack(PlayerSide::P1, 5, 0);
+    // Wood spring grants +2 max HP and converts +2 HP into +2 sharpness before
+    // ApplyDamage, so this hit deals 5 + 2 = 7 and consumes the sharpness.
+    assert_eq!(state.p1.core.max_hp, 32);
+    assert_eq!(state.p1.sword.sharpness, 0);
+    assert_eq!(state.p2.core.hp, 43);
+}
+
+#[test]
+fn double_dragon_consumes_repetition_for_31001_frenzy_sword() {
+    let sword = original(1_000_004);
+    let mut cards = deck(basic_attack());
+    cards[0] = sword.clone();
+    let mut battle = fixture(cards, deck(basic_attack()));
+    battle.source = Some(crate::fixture::FixtureSource {
+        round: Some(6),
+        ..Default::default()
+    });
+    battle.players.p1.xian_mo_strategies = vec![31_001];
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.p1.sword.frenzy_sword_double_effect = 1;
+    assert_eq!(
+        state.consume_secret_sword_double_dragon_repetition(PlayerSide::P1, &sword),
+        1
+    );
+    assert_eq!(state.p1.sword.frenzy_sword_double_effect, 0);
+}

@@ -120,7 +120,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             } else {
                 0
             };
-        let actor_sharpness = actor.sword.sharpness;
         let attack_reduction = if actor.status.mystic_soul > 0 {
             0
         } else {
@@ -598,6 +597,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_hp(actor_side, -chaotic_mind, false, false);
         }
         self.apply_wood_thorn_before_attack_segment(actor_side);
+        // BattleCharacter.cs:12729-12738 (build 27644787): MuLingChunFengFuHuiHeShu
+        // heals (+2 max HP, +2 HP) before ApplyDamage, so sharpness converted by
+        // 幻•金灵印 can be consumed by this segment.
+        self.apply_wood_spring_healing(actor_side);
         // 原版攻击管道（BattleCharacter.Attack:11757-11775 → ApplyDamage:10787）。
         // 万魔噬心曲自伤 → 木刺/吸血等段前钩子 → ApplyDamage 内 wound 判定
         // （含锋锐加成）才读取目标护体。木刺可能先吃掉护体：护体 1 被木刺
@@ -628,8 +631,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         } else {
             would_wound_without_force
         };
+        // BattleCharacter.cs:11535-11538 (build 27644787): read live FengRui
+        // inside ApplyDamage rather than a pre-hook snapshot.
         let sharpness = if would_wound && !no_sharpness {
-            actor_sharpness
+            self.actor(actor_side).sword.sharpness
         } else {
             0
         };
@@ -840,6 +845,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
+    fn apply_wood_spring_healing(&mut self, actor_side: PlayerSide) {
+        if self.actor(actor_side).turn.wood_spring_turns > 0 {
+            self.modify_actor_max_hp(actor_side, 2);
+            self.modify_actor_hp(actor_side, 2, false, false);
+        }
+    }
+
     fn apply_post_attack_buff_hooks(
         &mut self,
         actor_side: PlayerSide,
@@ -847,10 +859,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         hp_lost: i64,
         dream_reflection_incoming: Option<i64>,
     ) {
-        if self.actor(actor_side).turn.wood_spring_turns > 0 {
-            self.modify_actor_max_hp(actor_side, 2);
-            self.modify_actor_hp(actor_side, 2, false, false);
-        }
         if self
             .actor(actor_side)
             .turn

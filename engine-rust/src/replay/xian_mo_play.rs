@@ -39,7 +39,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         {
             return;
         }
-        self.apply_xian_mo_30005_on_play(actor_side, card, slot, is_temporary);
         if self
             .actor(actor_side)
             .identity
@@ -207,6 +206,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.apply_verified_xian_mo_first_slot_enchantments(actor_side, card, slot);
             self.apply_xian_mo_13021_13023_first_use(actor_side, slot);
         }
+        // XianMoStrategyFunctions.cs:2000-2014 runs 13018 before :2066-2085 runs 30005.
+        self.apply_xian_mo_30005_on_play(actor_side, card, slot, is_temporary);
         // The 31033 snapshot sees defense granted by 13005 and 13011.
         self.apply_xian_mo_310xx_after_enchantments(actor_side, card, slot, is_temporary);
         if card.id == 19

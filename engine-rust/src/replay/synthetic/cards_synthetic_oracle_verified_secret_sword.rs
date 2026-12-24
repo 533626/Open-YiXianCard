@@ -1,6 +1,6 @@
 use super::flow_card_effect::param0;
 use super::support::{
-    is_cloud_sword, is_frenzy_sword_for_actor, is_sword_formation_card, other_param_or,
+    is_cloud_sword, is_sword_formation_card, other_param_or,
 };
 use super::ReplayState;
 use crate::model::{CardDefinition, PlayerSide};
@@ -134,8 +134,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         card: &CardDefinition,
     ) -> i64 {
+        // CardActionBase.cs:2017 (build 27644787): checks IsKuangJian(context),
+        // which includes XianMo strategy 31001.
         if self.actor(actor_side).sword.frenzy_sword_double_effect <= 0
-            || !is_frenzy_sword_for_actor(self.actor(actor_side), card)
+            || !self.xian_mo_31001_is_frenzy_sword(actor_side, card)
         {
             return 0;
         }

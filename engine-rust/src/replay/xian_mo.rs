@@ -1042,7 +1042,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                         .deck
                         .slots
                         .get(7)
-                        .is_some_and(|slot| slot.card.id == 0);
+                        .is_some_and(|slot| super::support::normalized_base_id(&slot.card) == 0);
                     if slot7_is_basic {
                         if let Some(card) = super::original_config::original_card_definition(11) {
                             self.actor_mut(actor_side).deck.slots[7].card = card.into();

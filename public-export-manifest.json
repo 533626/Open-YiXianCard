@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "type": "open-yixiancard-public-export",
-  "sourceCommit": "816f7df577be3fe51019fc6c722a511dfc8f5cfd",
-  "sourceTree": "4cd33cbc3bc0ccbf307e2db390368e26aa13641c",
+  "sourceCommit": "358cd8fcf4895da9f2bed8583eeab4d7b1e3147c",
+  "sourceTree": "73a9717d866a9dedf7d62b4245f77d5e0c57ecbb",
   "files": [
     {
       "path": ".gitattributes",
@@ -358,8 +358,8 @@
     {
       "path": "engine-rust/src/replay/combat_core.rs",
       "mode": "100644",
-      "bytes": 40466,
-      "sha256": "519e5f6df6bf4b1e7fe4b298de5e62af106375ee95da5ec4a1ce03bd485c0fde",
+      "bytes": 40933,
+      "sha256": "0de124b1a9734c8bb3625340c3ac636590d2b6e08f1c7feffd37cc46c114f78d",
       "redactions": {
         "record-digest": 15
       }
@@ -720,8 +720,8 @@
     {
       "path": "engine-rust/src/replay/synthetic/cards_synthetic_oracle_verified_secret_sword.rs",
       "mode": "100644",
-      "bytes": 5221,
-      "sha256": "b32e32013c28fd145353dafb5f96319bef9f053811b5b49b2bb0f5cb8cebbd3e",
+      "bytes": 5321,
+      "sha256": "7bec4c3cab185a2977dabae5b3c4a8cf76e4d1d73b5fa3c0c48506ef1dd76e6c",
       "redactions": {
         "record-digest": 1
       }
@@ -867,8 +867,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_10_rotation.rs",
       "mode": "100644",
-      "bytes": 50333,
-      "sha256": "52b66b2e300a4d7f234400b86d09ebcc85a8fed7549f23daf55700e961124433",
+      "bytes": 53519,
+      "sha256": "4ac17051eba21e077bf149f7fb47f1d2fea066f73e3d22d817832bd9982d8707",
       "redactions": {
         "mirror-session": 2,
         "record-digest": 26,
@@ -1183,8 +1183,8 @@
     {
       "path": "engine-rust/src/replay/xian_mo.rs",
       "mode": "100644",
-      "bytes": 50373,
-      "sha256": "39d24d9bd7e6ab62c92d6696060ff02b0520ace9afd46a98ca4477faf712b4a7",
+      "bytes": 50407,
+      "sha256": "f726802cb5810aee4db634938bc52a9a1384bb0051a7f342420ef0ddab4ac250",
       "redactions": {
         "mirror-session": 3,
         "record-digest": 5,
@@ -1200,8 +1200,8 @@
     {
       "path": "engine-rust/src/replay/xian_mo_play.rs",
       "mode": "100644",
-      "bytes": 23804,
-      "sha256": "403fbd4485eee2f085746ea3f879052c95aeb118d8dff03fd5fffe42523ee18a",
+      "bytes": 23893,
+      "sha256": "56d7a979c4c4ba44bf82b8d506bfea19c39cc5e676095c0c7b9963946e5b9ba2",
       "redactions": {
         "record-digest": 2
       }
@@ -1693,5 +1693,5 @@
       "sha256": "b3ce27557545984d71fe0e2b0b1781133c89a363cfd6b0de08df4d076125a39d"
     }
   ],
-  "treeDigest": "920afaa7429df2d277dd53723e87b2f2c61e92c595814d6fb52432af97798bfd"
+  "treeDigest": "a210ab92671f2b2fe1243c3aa9970365437849b096512366a50c7505e71fcd1b"
 }
