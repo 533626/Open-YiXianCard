@@ -106,7 +106,7 @@ fn puppet_overlay_applies_season_ten_perms_and_xianmo_strategies() {
 #[test]
 fn recorded_landing_effects_only_describe_the_supplied_combat_board() {
     let mut m = MatchState::new(config(2)).unwrap();
-    for id in [34001, 39001, 39002, 40001] {
+    for id in [34001, 39001, 40001] {
         m.seats[2].xian_mo.transformed_34001 = true;
         m.seats[2].xian_mo.temp_arr_datas.insert(30005, vec![4]);
         m.puppet_overlay = vec![None; SEAT_COUNT];

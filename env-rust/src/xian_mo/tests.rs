@@ -596,12 +596,13 @@ fn check_unspent(id: i64, round: u32, expected: &[(u32, i64)]) {
 #[test]
 fn unmodeled_training_offers_are_rejected_with_the_full_season_tables() {
     let t = tables();
-    for id in [34001, 39002] {
-        let row = t.strategy(id).unwrap();
-        assert!(row.is_available);
-        assert!(matches!(super::actions::check_selectable(&t, row),
-                         Err(GlobalError::Unmodeled(_))));
-    }
+    let row = t.strategy(34001).unwrap();
+    assert!(row.is_available);
+    assert!(matches!(super::actions::check_selectable(&t, row),
+                     Err(GlobalError::Unmodeled(_))));
+    let row_39002 = t.strategy(39002).unwrap();
+    assert!(row_39002.is_available);
+    assert!(super::actions::check_selectable(&t, row_39002).is_ok());
 }
 
 #[test]

@@ -359,6 +359,11 @@ pub fn apply_select(
         let gain = row.other_params.get(1).copied().unwrap_or(3);
         *chance += gain;
     }
+    if picked == 39002 {
+        // XianMoStrategyDesc_39002: exported row omits addReplaceChance.
+        // Verified on live R1 replay seats: 3 -> 8 (standard chars) and 4 -> 9 (4000003).
+        *chance += 5;
+    }
     if picked == 27005 {
         hand.push(19);
     }
@@ -464,7 +469,7 @@ pub(crate) fn check_selectable(tables: &XianMoTables, row: &XianMoStrategy) -> G
             | 23087 | 30002 | 30006 | 30008 | 30009 | 30011 | 30012 | 30013 | 30016 | 30019
             | 30020 | 30021 | 30022 | 30024 | 30027 | 31049 | 37002 | 38001 | 36001 | 36002
             // XianMoStrategyDesc_36004 gates the reset on active use in round 14.
-            | 36003 | 36004 | 37001
+            | 36003 | 36004 | 37001 | 39002
     ) {
         return Ok(());
     }

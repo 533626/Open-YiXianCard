@@ -40,8 +40,8 @@ pub const UNMODELED_BATTLE_STRATEGIES: &[i64] = &[];
 
 /// Bare selection cannot establish a paid 34001 inventory transformation
 /// or 39001 pool rotation. Require the corresponding landing, or a
-/// recorded combat board. 39002 still lacks a simulated landing.
-pub const UNMODELED_MATCH_EFFECT_STRATEGIES: &[i64] = &[34001, 39001, 39002];
+/// recorded combat board. 39002 (`addReplaceChance = 5`) is modeled on select.
+pub const UNMODELED_MATCH_EFFECT_STRATEGIES: &[i64] = &[34001, 39001];
 
 /// Implemented battle strategies WITHOUT the `isBattleEffect` flag (P2
 /// reconciliation; the other 137 implemented strategies carry the flag).
@@ -1097,7 +1097,7 @@ pub(crate) fn combat_strategies(
     for &id in &held {
         // Recorded boards already account for the landing. Synthetic
         // inventories need to have executed it themselves.
-        let landing_paid = (recorded_board && matches!(id, 34001 | 39001 | 39002))
+        let landing_paid = (recorded_board && matches!(id, 34001 | 39001))
             || (id == 34001 && state.transformed_34001)
             || (id == 39001 && state.wanxiang_rotated);
         // NPC 40 has no passive effect. A used picker could be awaiting a

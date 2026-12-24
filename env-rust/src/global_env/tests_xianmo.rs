@@ -1648,7 +1648,6 @@ fn wanxiang_only_rotates_the_opening_sect_pool_after_a_paid_choice() {
         id: 1, pendings: vec![39002, 39001, 24], selected: 0,
     }];
     let hand = m.seats[0].hand.clone();
-    assert!(m.step_select_xian_mo(0, 0).is_err());
     let pool = m.pools[0].take();
     assert!(m.step_select_xian_mo(0, 1).is_err());
     assert_eq!(m.seats[0].chance, 3);
@@ -1688,6 +1687,30 @@ fn wanxiang_only_rotates_the_opening_sect_pool_after_a_paid_choice() {
     assert_eq!(public[&10_000_090], 8);
     assert!(!public.contains_key(&10_000_102));
     assert!(crate::xian_mo::fixture_strategies(&m.seats[0].xian_mo).is_ok());
+}
+
+#[test]
+fn shunqiziran_39002_grants_five_replace_chances_without_rotating_pool() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut c = config(39002);
+    c.season_mechanism = 10;
+    c.roster[0] = ProfileId::new(4_000_004, 5).unwrap();
+    let mut m = MatchState::new(c).unwrap();
+    m.attach(&mut tables).unwrap();
+    let before = m.pools[0].as_ref().unwrap().remaining_for_seat(4, None);
+    let hand = m.seats[0].hand.clone();
+    m.seats[0].chance = 3;
+    m.seats[0].xian_mo.strategies = vec![crate::xian_mo::XianMoSelection {
+        id: 1, pendings: vec![39002, 39001, 24], selected: 0,
+    }];
+    m.step_select_xian_mo(0, 0).unwrap();
+    assert_eq!(m.seats[0].chance, 8);
+    assert_eq!(m.seats[0].hand, hand);
+    assert!(!m.seats[0].xian_mo.wanxiang_rotated);
+    assert!(!m.seats[0].xian_mo.temp_arr_datas.contains_key(&39001));
+    assert_eq!(m.pools[0].as_ref().unwrap().remaining_for_seat(4, None), before);
+    assert_eq!(crate::xian_mo::fixture_strategies(&m.seats[0].xian_mo).unwrap().0, vec![39002]);
 }
 
 #[test]
