@@ -390,7 +390,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             return;
         }
         self.apply_physique_amount(actor_side, 2);
-        let amount = self.actor(actor_side).core.physique / 6;
+        let amount = self.actor(actor_side).core.physique / 7;
         self.gain_defense(actor_side, amount);
     }
 
@@ -520,7 +520,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                     self.gain_defense(actor_side, amount);
                 }
                 13008 => {
-                    self.gain_temporary_guard(actor_side, 2);
+                    self.gain_defense(actor_side, 3);
+                    self.gain_temporary_guard(actor_side, 1);
                 }
                 13007 => {
                     self.actor_mut(target).fate.next_card_downgrade += 1;

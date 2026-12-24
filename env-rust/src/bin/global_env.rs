@@ -144,11 +144,8 @@ fn seat_view(m: &MatchState, index: usize) -> SeatView<'_> {
         .collect(),
         pool_remaining,
         chance_cap: m.effective_chance_cap_for_seat(index),
-        hand_cap: yixian_env::xian_mo::effective_hand_cap(m.xianmo.as_deref(), &seat.xian_mo),
-        exp_to_next_breakthrough: yixian_env::xian_mo::xianmo_exp_to_next_breakthrough_with_physique(
-            m.xianmo.as_deref(), &seat.xian_mo, seat.level, seat.exp, &m.levels, m.round,
-            seat.effective_physique(),
-        ),
+        hand_cap: m.effective_hand_cap_for_seat(index),
+        exp_to_next_breakthrough: m.breakthrough_shortfall(seat, m.round).unwrap_or(0),
     }
 }
 
@@ -207,9 +204,7 @@ fn policy_match_view(m: &MatchState) -> MatchView<PolicySeatView<'_>> {
             exp: s.exp, life: s.life, chance: s.chance, eliminated: s.eliminated,
             hand: &s.hand, grid: &s.grid,
             xian_mo: PolicyXianMoView { strategies: &s.xian_mo.strategies },
-            exp_to_next_breakthrough: yixian_env::xian_mo::xianmo_exp_to_next_breakthrough_with_physique(
-                m.xianmo.as_deref(), &s.xian_mo, s.level, s.exp, &m.levels, m.round, s.effective_physique(),
-            ),
+            exp_to_next_breakthrough: m.breakthrough_shortfall(s, m.round).unwrap_or(0),
         }
     })
 }

@@ -361,8 +361,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
     }
 
     fn xian_mo_last_hand_card_id(&self, side: crate::model::PlayerSide) -> Option<i64> {
-        let hand = &self.initial_hand_card_ids
-            [usize::from(side == crate::model::PlayerSide::P2)];
+        let hand = self.opening_hand(side);
         hand.iter().rev().copied().find(|&id| {
             let kind = super::original_config::original_card_definition(id)
                 .and_then(|card| card.card_type)
@@ -602,7 +601,10 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         drawn.card = upgraded.into();
     }
 
-    pub(super) fn apply_verified_xian_mo_before_battle_start(&mut self) {
+    pub(super) fn apply_verified_xian_mo_before_battle_start(
+        &mut self,
+        fixture: &crate::fixture::BattleFixtureView<'_>,
+    ) {
         use crate::model::PlayerSide::{P1, P2};
         let owns = [P1, P2]
             .into_iter()
@@ -621,9 +623,23 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             return;
         }
         for side in [P1, P2] {
+            let raw_cards = match side {
+                P1 => fixture.players.p1.cards,
+                P2 => fixture.players.p2.cards,
+            };
             let count = self.actor(side).deck.active_slot_count;
             for index in count.saturating_sub(3)..count {
                 let card = &self.actor(side).deck.slots[index].card;
+                // BattleExecuter.cs:2002 runs 1009 in BeforeBattleStarted before
+                // OnBattleStarted replaces basic attack (0) with Card_11 (七星定魂)
+                // via talent 52 / fate 120 / resonance 28 (BattleCharacter.cs:1686).
+                if super::support::normalized_base_id(card) == 11
+                    && raw_cards
+                        .get(index)
+                        .is_some_and(|raw| super::support::normalized_base_id(raw) == 0)
+                {
+                    continue;
+                }
                 let rarity = super::original_config::original_config_rarity(card.id);
                 if rarity >= 2
                     || !super::original_config::can_upgrade_original_battle_deck_card(card.id)
@@ -837,8 +853,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         }
         if player.xian_mo_strategies.contains(&7078) {
             self.modify_star_power(actor_side, 1);
-            if self.actor(actor_side).identity.last_round_exp
-                >= self.actor(target_side).identity.last_round_exp + 5
+            if self.opening_exp(actor_side)
+                >= self.opening_exp(target_side) + 5
             {
                 self.modify_star_power(actor_side, 1);
             }
@@ -980,8 +996,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.actor_mut(actor_side).fate.ice_snow_lotus += 2;
         }
         if player.xian_mo_strategies.contains(&7140) {
-            let exp_diff = (self.actor(actor_side).identity.last_round_exp
-                - self.actor(target_side).identity.last_round_exp)
+            let exp_diff = (self.opening_exp(actor_side)
+                - self.opening_exp(target_side))
                 .clamp(0, 8);
             if exp_diff > 0 {
                 self.modify_actor_max_hp(actor_side, exp_diff);
@@ -1039,21 +1055,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 }
             }
         }
-        if player.xian_mo_strategies.contains(&30014)
-            && self.is_xian_mo_switch_active(actor_side, 30014)
-        {
-            match self.battle_round {
-                Some(round) if round >= 8 => {
-                    self.actor_mut(actor_side).formations.xian_mo_30014_echo += 1;
-                }
-                Some(_) => {}
-                None => {
-                    self.missing_card_effect(0, 0, "xianMo strategy 30014 missing original round");
-                }
-            }
-        }
-        if player.xian_mo_strategies.contains(&30015) {
-            self.gain_guard(actor_side, 1);
+        if self.is_xian_mo_effective(actor_side, 30015, 8) {
+            self.gain_water_momentum(actor_side, 2);
         }
         if player.xian_mo_strategies.contains(&30017)
             && matches!(self.battle_round, Some(round) if round >= 8)

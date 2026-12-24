@@ -59,8 +59,8 @@ pub fn need_exp_for(level: i64, levels: &[LevelInfo]) -> Option<i64> {
         .and_then(|l| l.need_exp)
 }
 
-/// Breakthrough availability by the exp path only (the physique path needs
-/// permanent-buff state that is not migrated yet and stays unchecked).
+/// Exp-only query for callers without a seat. Live menus and the policy
+/// wire share MatchState::breakthrough_shortfall for both paths.
 pub fn breakthrough_available(level: i64, exp: i64, levels: &[LevelInfo]) -> bool {
     if level >= LEVEL_HUA_SHEN {
         return false;

@@ -6,7 +6,44 @@
 
 use super::*;
 
+enum Replacement {
+    Free,
+    Chance,
+    Physique(i64),
+    Life(i64),
+}
+
 impl MatchState {
+    // ReplaceArea.ReplaceCard: a free use comes before chance. 化躯为风
+    // can spend physique only when neither is available.
+    fn replacement(&self, seat: usize) -> Option<Replacement> {
+        let s = &self.seats[seat];
+        let held = |kind| self.talents.as_ref()?.find_by_talent_id(&s.talents, kind);
+        if s.first_replace_free && held(18).is_some() {
+            return Some(Replacement::Free);
+        }
+        // ReplaceArea.cs:287-293 (build 27644787): an active 30019 switch
+        // spends life before chance while life stays above the cost.
+        let cost = self.xianmo.as_ref().map_or(2, |t| crate::xian_mo::op_param(t, 30019, 0, 2));
+        let switch_30019 = s.xian_mo.held().contains(&30019)
+            && s.xian_mo.temp_datas.get(&30019).copied().unwrap_or(0) == 0;
+        if switch_30019 && s.life > cost {
+            return Some(Replacement::Life(cost));
+        }
+        if s.chance > 0 {
+            return Some(Replacement::Chance);
+        }
+        if self.config.season_mechanism == 0 {
+            let &cost = held(270)?.other_params.get(1)?;
+            return (cost > 0 && s.effective_physique() >= cost).then_some(Replacement::Physique(cost));
+        }
+        None
+    }
+
+    pub(super) fn can_replace(&self, seat: usize) -> bool {
+        self.replacement(seat).is_some()
+    }
+
     pub(super) fn step_replace(
         &mut self,
         seat: usize,
@@ -22,69 +59,37 @@ impl MatchState {
                 "replace needs an attached card pool".into(),
             ));
         }
-        let (card, gain, pool_debit, life_pay30019, cost30019) = {
-            let s = &self.seats[seat];
-            let Some(&card) = s.hand.get(hand_index) else {
-                return Err(GlobalError::IllegalAction(
-                    "replace hand index out of range".into(),
-                ));
-            };
-            let is_free_replace = self
-                .talents
-                .as_ref()
-                .map(|t| t.held_has_talent_id(&s.talents, 18))
-                .unwrap_or(false)
-                && s.first_replace_free;
-            let cost30019 = self
-                .xianmo
-                .as_ref()
-                .map(|t| crate::xian_mo::op_param(t, 30019, 0, 3))
-                .unwrap_or(3);
-            let life_pay30019 = !is_free_replace
-                && s.chance <= 0
-                && s.xian_mo.held().contains(&30019)
-                && s.life > cost30019;
-            if (!is_free_replace && s.chance <= 0 && !life_pay30019)
-                || !crate::cards::is_replaceable(card)
-            {
-                return Err(GlobalError::IllegalAction(format!(
-                    "card {card} is not replaceable"
-                )));
-            }
-            (
-                card,
-                crate::cards::replace_chance_gain(table, card),
-                crate::cards::replace_pool_debit(table, card, self.config.season_mechanism),
-                life_pay30019,
-                cost30019,
-            )
+        let Some(&card) = self.seats[seat].hand.get(hand_index) else {
+            return Err(GlobalError::IllegalAction("replace hand index out of range".into()));
         };
-        let chance_before = self.seats[seat].chance;
-        self.seats[seat].hand.remove(hand_index);
-        let was_free = self
-            .talents
-            .as_ref()
-            .map(|t| t.held_has_talent_id(&self.seats[seat].talents, 18))
-            .unwrap_or(false)
-            && self.seats[seat].first_replace_free;
-        if was_free {
-            self.seats[seat].first_replace_free = false;
-            self.seats[seat].chance += gain;
-            self.seats[seat].xian_mo.talent18_used_round = self.round;
-        } else if life_pay30019 {
-            self.seats[seat].life -= cost30019;
-            self.seats[seat].chance += gain;
-        } else {
-            self.seats[seat].chance += gain - 1;
+        let payment = self.replacement(seat).filter(|_| crate::cards::is_replaceable(card))
+            .ok_or_else(|| GlobalError::IllegalAction(format!("card {card} is not replaceable")))?;
+        let pool_debit = crate::cards::replace_pool_debit(table, card, self.config.season_mechanism);
+        let gain = crate::cards::replace_chance_gain(table, card);
+        let s = &mut self.seats[seat];
+        let chance_before = s.chance;
+        let was_free = matches!(payment, Replacement::Free);
+        let prefer_same_realm = s.first_replace_free
+            && self.talents.as_ref().is_some_and(|t| t.held_has_talent_id(&s.talents, 141));
+        match payment {
+            Replacement::Free => s.xian_mo.talent18_used_round = self.round,
+            Replacement::Chance => s.chance -= 1,
+            Replacement::Physique(cost) => {
+                if !s.spend_physique(cost) {
+                    return Err(GlobalError::IllegalAction("insufficient physique".into()));
+                }
+            }
+            Replacement::Life(cost) => s.life -= cost,
         }
-        if crate::cards::base_id(card) == 22
-            && self
-                .talents
-                .as_ref()
-                .map(|t| t.held_has_talent_id(&self.seats[seat].talents, 104))
-                .unwrap_or(false)
-        {
-            self.seats[seat].chance += 7;
+        if was_free || prefer_same_realm {
+            s.first_replace_free = false;
+        }
+        s.hand.remove(hand_index);
+        s.chance += gain;
+        if crate::cards::base_id(card) == 22 {
+            if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 104)) {
+                s.chance += info.other_params.get(1).copied().unwrap_or_default();
+            }
         }
         if self.seats[seat].chance <= 0 {
             if let Some(table_t) = &self.talents {
@@ -108,15 +113,6 @@ impl MatchState {
                 }
             }
         }
-        let prefer_same_realm = self
-            .talents
-            .as_ref()
-            .map(|t| t.held_has_talent_id(&self.seats[seat].talents, 141))
-            .unwrap_or(false)
-            && self.seats[seat].first_replace_free;
-        if prefer_same_realm {
-            self.seats[seat].first_replace_free = false;
-        }
         let prefer_realm_7108 = self.seats[seat].xian_mo.held().contains(&7108)
             && !was_free
             && chance_before == 1;
@@ -132,7 +128,8 @@ impl MatchState {
         }
         let pool = self.pools[seat].as_mut().unwrap();
         if pool_debit > 0 {
-            pool.delete_by_card_id(card, pool_debit);
+            let key = crate::cards::pool_key(table, card, self.config.season_mechanism);
+            pool.delete_by_card_id(key, pool_debit);
         }
         let sect = self.seats[seat].profile.character_id / 1_000_000;
         let career = self.seats[seat].pool_career();
@@ -303,8 +300,9 @@ impl MatchState {
                 }
                 .or_else(|| pool.draw_any(sect, career, level))
             } else {
-                pool
-                    .draw_filtered(None, None, level, |cid| table.realm(cid) == level)
+                let personal = (self.config.season_mechanism == NO_SEASON_MECHANISM)
+                    .then_some((sect, career));
+                pool.draw_talent(personal, |cid| table.realm(cid) == level)
                     .or_else(|| pool.draw_any(sect, career, level))
             };
             if let Some(drawn) = drawn {
@@ -590,6 +588,20 @@ impl MatchState {
         choice_index: usize,
     ) -> GlobalResult<()> {
         let peeked = self.seats[seat].xian_mo.pending_card_pick.clone();
+        if self.config.season_mechanism == NO_SEASON_MECHANISM {
+            if let Some(p) = peeked.as_ref().filter(|p| p.strategy_id == 190) {
+                let &chosen = p.candidates.get(choice_index).ok_or_else(|| {
+                    GlobalError::IllegalAction("sword choice out of range".into())
+                })?;
+                let s = &mut self.seats[seat];
+                s.xian_mo.wujian_learned.push(chosen);
+                if self.cards.as_ref().is_some_and(|ct| ct.realm(chosen) <= s.level) {
+                    s.hand.push(chosen);
+                }
+                s.xian_mo.pending_card_pick = None;
+                return Ok(());
+            }
+        }
         if self.config.season_mechanism != XIAN_MO_SEASON_MECHANISM
             && !peeked.as_ref().is_some_and(|p| p.strategy_id == 136)
         {

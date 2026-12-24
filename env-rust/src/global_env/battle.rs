@@ -2,6 +2,28 @@ use super::*;
 
 mod life;
 
+/// The two last-stand flags belong to one battle. Of 365 original
+/// no-season fixtures, only the second actor on all 25 speed ties receives
+/// 17 (analysis/campaign/gen2/README.md, 赛后输入核查).
+pub fn set_no_season_initiative(
+    players: &mut yixian_engine::fixture::FixturePlayers,
+    first: yixian_engine::PlayerSide,
+    tied: bool,
+) {
+    for p in [&mut players.p1, &mut players.p2] {
+        p.permanent_buff_temp_datas.remove("17");
+        p.permanent_buff_temp_datas.remove("18");
+    }
+    if tied {
+        let second = if first == yixian_engine::PlayerSide::P1 {
+            &mut players.p2
+        } else {
+            &mut players.p1
+        };
+        second.permanent_buff_temp_datas.insert("17".into(), 1);
+    }
+}
+
 pub(super) struct ReadyStock {
     pub hand: Vec<i64>,
     pub grid: Vec<i64>,
@@ -67,8 +89,8 @@ impl MatchState {
         rival.extra_max_hp = b.extra_max_hp;
         rival.grid.clone_from(&b.used);
         rival.talents.extend(b.talents.iter().take(5));
-        if b.perms.contains_key("10023") {
-            for key in ["10023", "10024"] {
+        if b.perms.contains_key(PHYSIQUE) {
+            for key in [PHYSIQUE, PHYSIQUE_LIMIT] {
                 if let Some(&value) = b.perms.get(key) {
                     rival.perms.insert(key.into(), value);
                 }
@@ -129,7 +151,7 @@ impl MatchState {
         grid_override: Option<&[i64]>,
         p2_override: Option<&SeatState>,
     ) -> GlobalResult<BattleFixture> {
-        Ok(BattleFixture {
+        let mut fixture = BattleFixture {
             schema_version: 1,
             source: Some(yixian_engine::fixture::FixtureSource {
                 round: Some(self.round as i64),
@@ -177,7 +199,18 @@ impl MatchState {
                     (grid_override.is_some() || p2_override.is_some()).then_some(&[][..]),
                 )?,
             },
-        })
+        };
+        // Only the referee can resolve a live tie. Planning has public
+        // bounds and must supply its own conditional initiative scenarios.
+        if self.config.season_mechanism == NO_SEASON_MECHANISM
+            && real_initiative_enabled() && grid_override.is_none() && p2_override.is_none()
+        {
+            let a = &self.seats[p1];
+            let b = &self.seats[p2];
+            let tied = self.initiative(a, &a.grid) == self.initiative(b, &b.grid);
+            set_no_season_initiative(&mut fixture.players, first, tied);
+        }
+        Ok(fixture)
     }
 
     /// Build one fixture player for a battle fixture (shared by the
@@ -251,13 +284,15 @@ impl MatchState {
         };
         let (xian_mo_strategies, xian_mo_temp_datas) =
             crate::xian_mo::combat_strategies(&s.xian_mo, recorded)?;
+        let no_season = self.config.season_mechanism == NO_SEASON_MECHANISM;
+        let mark = if no_season { s.innate_element.as_deref() } else { None };
         let mut player = yixian_engine::FixturePlayer {
             level: s.level,
             base_max_hp,
             extra_max_hp: Some(s.extra_max_hp),
             battle_start_hp: None,
             character_id: Some(s.profile.character_id),
-            talents: s.talents.clone(),
+            talents: crate::talents::battle_talents(&s.talents, mark),
             talent_resonance_id: s.talent_resonance_id,
             fate_strategies: Vec::new(),
             fate_strategy_temp_datas: Default::default(),
@@ -309,6 +344,13 @@ impl MatchState {
             },
             talent_card_params: {
                 let mut tcp = std::collections::BTreeMap::new();
+                // BattleCharacter.GetLingWuCards reads 189.commonParams when
+                // 192 is active. Only a real fight or the owner gets the list.
+                if no_season && hand_override.is_none() && s.talents.contains(&192)
+                    && !s.xian_mo.wujian_learned.is_empty()
+                {
+                    tcp.insert("189".into(), s.xian_mo.wujian_learned.clone());
+                }
                 let non_zero: Vec<i64> =
                     s.bottle_cards.iter().copied().filter(|&c| c != 0).collect();
                 if !non_zero.is_empty() {
@@ -328,7 +370,7 @@ impl MatchState {
         if s.physique_noheal > 0 {
             let entry = player
                 .permanent_buff_temp_datas
-                .entry("10023".to_string())
+                .entry(PHYSIQUE.to_string())
                 .or_insert(0);
             if *entry < s.physique_noheal {
                 *entry = s.physique_noheal;
@@ -337,7 +379,7 @@ impl MatchState {
         if s.xian_mo.physique_cap_bonus > 0 {
             *player
                 .permanent_buff_temp_datas
-                .entry("10024".to_string())
+                .entry(PHYSIQUE_LIMIT.to_string())
                 .or_insert(0) += s.xian_mo.physique_cap_bonus;
         }
         if s.xian_mo.armed_3013 {
@@ -448,6 +490,10 @@ impl MatchState {
             if let Some(temp) = snap.talent_temp_datas {
                 s.physique_cap_wins = temp.get("183").copied().unwrap_or(0);
                 s.blood_damage_counter = temp.get("114").copied().unwrap_or(0);
+                if self.config.season_mechanism == NO_SEASON_MECHANISM {
+                    s.blood_loss_counter = temp.get("19").copied().unwrap_or(0);
+                    s.loss_chance_counter = temp.get("151").copied().unwrap_or(0);
+                }
             }
             s.hand = hand;
             if snap.character_id > 0 {
@@ -457,7 +503,7 @@ impl MatchState {
                 s.profile.career_id = snap.career_id;
             }
             // The recorded board supersedes physique earned in the simulated fight.
-            s.physique_noheal = snap.perms.get("10023").copied().unwrap_or(0);
+            s.physique_noheal = snap.perms.get(PHYSIQUE).copied().unwrap_or(0);
             s.xian_mo.physique_cap_bonus = 0;
             s.perms = snap.perms.into_iter().collect();
             if !snap.xian_mo_strategies.is_empty() {
@@ -846,7 +892,7 @@ impl MatchState {
             if let [gain, limit, ..] = info.other_params.as_slice() {
                 if s.physique_cap_wins < *limit || s.xian_mo.held().contains(&23062) {
                     s.physique_cap_wins += 1;
-                    *s.perms.entry("10024".into()).or_default() += gain;
+                    *s.perms.entry(PHYSIQUE_LIMIT.into()).or_default() += gain;
                 }
             }
         }
@@ -896,10 +942,28 @@ impl MatchState {
         if self.round >= from_round {
             self.seats[seat].sword_forging_attack += 1;
         }
+        // XianMoStrategyDesc_31010 (build 27644787): from round 6, if card 19 is
+        // still unnamed (none of talents 10096/20096/30096), permanently +otherParams[0]
+        // attack at battle end.
+        if self.round >= 6 && self.seats[seat].xian_mo.held().contains(&31010) {
+            let named = self.seats[seat]
+                .talents
+                .iter()
+                .any(|t| matches!(t, 10_096 | 20_096 | 30_096));
+            if !named {
+                let gain = self
+                    .xianmo
+                    .as_ref()
+                    .and_then(|tb| tb.strategy(31010))
+                    .and_then(|r| r.other_params.first().copied())
+                    .unwrap_or(1);
+                self.seats[seat].sword_forging_attack += gain;
+            }
+        }
     }
 
     /// 2013 step-level use: raise physique to `cap - op[0]` (never
-    /// decreases). `cap = perms["10024"] + physique_cap_bonus`.
+    /// decreases). `cap = effective_physique_cap()`.
     pub(super) fn step_2013_physique_use(&mut self, seat: usize) -> GlobalResult<()> {
         let Some(tables) = self.xianmo.clone() else {
             return Err(GlobalError::Unmodeled(
@@ -936,12 +1000,12 @@ impl MatchState {
         }
         let op0 = row.other_params.first().copied().unwrap_or(5);
         let s = &mut self.seats[seat];
-        let cap = s.perms.get("10024").copied().unwrap_or(0) + s.xian_mo.physique_cap_bonus;
+        let cap = s.effective_physique_cap();
         let target = (cap - op0).max(0);
         if s.physique_noheal < target {
             s.physique_noheal = target;
         }
-        let cur = s.perms.entry("10023".to_string()).or_insert(0);
+        let cur = s.perms.entry(PHYSIQUE.to_string()).or_insert(0);
         if *cur < target {
             *cur = target;
         }
@@ -1004,18 +1068,14 @@ impl MatchState {
         s.exp -= planned.exp_pay;
         let mut draws = planned.draws;
         if draws > 0 {
+            let limit = self.effective_hand_cap_for_seat(seat);
             if let Some(Some(pool)) = self.pools.get_mut(seat) {
                 let s = &mut self.seats[seat];
                 let sect = s.profile.character_id / 1_000_000;
                 let (career, level) = (s.career_id, s.level);
                 while draws > 0 {
                     draws -= 1;
-                    if s.hand.len()
-                        >= crate::xian_mo::effective_hand_cap(
-                            self.xianmo.as_deref(),
-                            &s.xian_mo,
-                        )
-                    {
+                    if s.hand.len() >= limit {
                         continue;
                     }
                     if let Some(c) = pool.draw_any(sect, career, level) {
@@ -1047,13 +1107,9 @@ impl MatchState {
         self.seats[seat].apply_physique_gain(side.physique_cap_gain, 0);
         if side.end_physique > 0 {
             let s = &mut self.seats[seat];
-            let carried = if s.has_physique_cap() {
-                side.end_physique.min(s.effective_physique_cap().max(0))
-            } else {
-                side.end_physique
-            };
+            let carried = s.carried_physique(side.end_physique);
             s.physique_noheal = carried;
-            s.perms.insert("10023".to_string(), carried);
+            s.perms.insert(PHYSIQUE.into(), carried);
         }
         let stacks = side.end_debuff_stacks.max(0);
         if self.seats[seat].xian_mo.held().contains(&7121) {
@@ -1321,6 +1377,10 @@ impl MatchState {
         speed
     }
 
+    fn initiative(&self, seat: &SeatState, grid: &[i64]) -> i64 {
+        seat.exp + self.seat_speed_for(seat, grid, self.round)
+    }
+
     pub fn resolve_first_side_with(
         &self,
         s1: &SeatState,
@@ -1329,8 +1389,8 @@ impl MatchState {
         g2: &[i64],
         tie_p1: bool,
     ) -> yixian_engine::PlayerSide {
-        let sc1 = s1.exp + self.seat_speed_for(s1, g1, self.round);
-        let sc2 = s2.exp + self.seat_speed_for(s2, g2, self.round);
+        let sc1 = self.initiative(s1, g1);
+        let sc2 = self.initiative(s2, g2);
         if sc1 > sc2 {
             yixian_engine::PlayerSide::P1
         } else if sc2 > sc1 {

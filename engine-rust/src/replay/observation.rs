@@ -161,6 +161,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if !(OBSERVE && self.observation.mode.emits_events()) {
             return;
         }
+        if let ReplayObservationMode::Checkpoint(side, checkpoint) = self.observation.mode {
+            if !matches!(kind, ReplayEventKind::BattleStart | ReplayEventKind::BattleEnd)
+                && !(kind == checkpoint && actor == side)
+            {
+                return;
+            }
+        }
         let event = ReplayEvent {
             turn: self.actor_turn,
             kind,

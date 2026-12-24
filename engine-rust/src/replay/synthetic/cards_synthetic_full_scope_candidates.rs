@@ -39,8 +39,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if self.actor(actor_side).core.hp < self.actor(target_side).core.hp {
                     self.modify_actor_hp(actor_side, other_param(card, 1), false, false);
                 }
-                if self.actor(actor_side).identity.last_round_exp
-                    < self.actor(target_side).identity.last_round_exp
+                if self.opening_exp(actor_side)
+                    < self.opening_exp(target_side)
                 {
                     self.gain_agility(actor_side, other_param(card, 2));
                 }

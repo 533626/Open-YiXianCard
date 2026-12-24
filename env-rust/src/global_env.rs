@@ -71,6 +71,10 @@ pub struct ProfileId {
 }
 
 impl ProfileId {
+    fn natural_physique_limit(self, round: u32) -> Option<i64> {
+        Some(OPENING_CAP + CAP_PER_ROUND * i64::from(round.saturating_sub(1)))
+    }
+
     pub fn new(character_id: i64, career_id: i64) -> Result<Self, GlobalError> {
         if character_id <= 0 || career_id < 0 {
             return Err(GlobalError::InvalidConfig(format!(
@@ -360,7 +364,7 @@ pub struct SeatState {
     pub physique_cap_wins: i64,
     /// 凡躯(204) 炼化跳过的修为累计，选得炁(208) 时一次性返还。
     pub fanqu_skipped_exp: i64,
-    /// Space-field cards already delivered this battle, excluded from the natural draw limit.
+    /// Cards already delivered during combat and excluded from the natural draw limit.
     #[serde(default)]
     pub battle_field_grants: usize,
     /// Ordinary field payouts already charged, excluding repeated battle effects.
@@ -389,6 +393,9 @@ pub struct SeatState {
     pub blood_damage_counter: i64,
     /// 血脉潜能 (19): 命元损失累积计数
     pub blood_loss_counter: i64,
+    /// 磨砺不止 (151). Never share remainders between different thresholds.
+    #[serde(default)]
+    pub loss_chance_counter: i64,
     /// 五行润养 (133): 命元累积计数
     pub nourish_accumulated_life: i64,
     /// 祁忘忧五行玉瓶 (199): 存放3张牌槽位
@@ -414,22 +421,64 @@ pub struct SeatState {
     pub last_opponent_grid: Vec<i64>,
 }
 
+pub const PHYSIQUE: &str = "10023";
+pub const PHYSIQUE_LIMIT: &str = "10024";
+const OPENING_CAP: i64 = 6;
+const CAP_PER_ROUND: i64 = 5;
+const LESS_EXP: &str = "10041";
+const LESS_PHYSIQUE: &str = "10042";
+const HAND_CAP_BONUS: &str = "10044";
+const LIN_ZHEN_DUN_WU: &str = "10052";
+
+/// An absent limit is distinct from a limit of zero, including in search fixtures.
+pub fn battle_physique(end: i64, limit: Option<i64>) -> i64 {
+    limit.map_or(end, |cap| end.min(cap.max(0)))
+}
+
 impl SeatState {
     pub fn effective_physique(&self) -> i64 {
-        self.physique_noheal.max(self.perms.get("10023").copied().unwrap_or(0))
+        self.physique_noheal.max(self.perms.get(PHYSIQUE).copied().unwrap_or(0))
+    }
+
+    fn carried_physique(&self, end: i64) -> i64 {
+        battle_physique(end, self.has_physique_cap().then(|| self.effective_physique_cap()))
+    }
+
+    /// PlayerSelfInfoItem checks the two positive reductions independently,
+    /// with LinZhenDunWu on both paths. This does not grant actual resources.
+    fn breakthrough_inputs(&self, season: i64) -> (i64, i64) {
+        let physique = self.effective_physique();
+        if season != NO_SEASON_MECHANISM {
+            return (self.exp, physique);
+        }
+        let reduction = |key: &str| self.perms.get(key).copied().unwrap_or(0).max(0);
+        let shared = reduction(LIN_ZHEN_DUN_WU);
+        (self.exp + shared + reduction(LESS_EXP), physique + shared + reduction(LESS_PHYSIQUE))
+    }
+
+    fn spend_physique(&mut self, cost: i64) -> bool {
+        let before = self.effective_physique();
+        if !(0..=before).contains(&cost) {
+            return false;
+        }
+        self.physique_noheal = before - cost;
+        if let Some(current) = self.perms.get_mut(PHYSIQUE) {
+            *current = self.physique_noheal;
+        }
+        true
     }
 
     pub fn effective_physique_cap(&self) -> i64 {
-        self.perms.get("10024").copied().unwrap_or(0) + self.xian_mo.physique_cap_bonus
+        self.perms.get(PHYSIQUE_LIMIT).copied().unwrap_or(0) + self.xian_mo.physique_cap_bonus
     }
 
     fn has_physique_cap(&self) -> bool {
-        self.perms.contains_key("10024") || self.xian_mo.physique_cap_bonus > 0
+        self.perms.contains_key(PHYSIQUE_LIMIT) || self.xian_mo.physique_cap_bonus > 0
     }
 
     fn apply_physique_gain(&mut self, cap: i64, physique: i64) {
         if cap != 0 {
-            let current = self.perms.entry("10024".into()).or_default();
+            let current = self.perms.entry(PHYSIQUE_LIMIT.into()).or_default();
             *current = (*current + cap).max(0);
         }
         self.add_clamped_physique(physique);
@@ -447,10 +496,16 @@ impl SeatState {
         };
         let physique = cur + gain;
         self.physique_noheal = physique;
-        if physique > 0 || self.perms.contains_key("10023") {
-            self.perms.insert("10023".to_string(), physique);
+        if physique > 0 || self.perms.contains_key(PHYSIQUE) {
+            self.perms.insert(PHYSIQUE.to_string(), physique);
         }
         gain
+    }
+
+    /// Ordinary talent draws use the active personal pool, even when a
+    /// realm or trait filter replaces the normal draw ceiling.
+    fn talent_pool(&self, season: i64) -> Option<(i64, Option<i64>)> {
+        (season == NO_SEASON_MECHANISM).then_some((self.profile.character_id / 1_000_000, self.career_id))
     }
 
     /// A zero roster career defers the choice to the policy's selection window.
@@ -496,6 +551,7 @@ impl SeatState {
             wood_body_extra_hp: 0,
             blood_damage_counter: 0,
             blood_loss_counter: 0,
+            loss_chance_counter: 0,
             nourish_accumulated_life: 0,
             bottle_cards: [0; 3],
             first_replace_free: false,
@@ -647,6 +703,14 @@ impl PartialEq for MatchState {
 impl Eq for MatchState {}
 
 impl MatchState {
+    /// No target means the menu is closed, including at max level.
+    pub fn breakthrough_shortfall(&self, s: &SeatState, round: u32) -> Option<i64> {
+        let (exp, physique) = s.breakthrough_inputs(self.config.season_mechanism);
+        crate::xian_mo::breakthrough_shortfall(
+            self.xianmo.as_deref(), &s.xian_mo, s.level, exp, &self.levels, round, physique,
+        )
+    }
+
     pub fn new(config: MatchConfig) -> GlobalResult<Self> {
         config.validate()?;
         let seats = config.roster.iter().map(|p| SeatState::new(*p)).collect();
@@ -970,11 +1034,7 @@ impl MatchState {
                 .and_then(|r| r.other_params.get(1).copied())
                 .unwrap_or(5);
             let gain = round as i64 * per;
-            self.seats[seat].physique_noheal += gain;
-            *self.seats[seat]
-                .perms
-                .entry("10023".to_string())
-                .or_insert(0) += gain;
+            self.seats[seat].add_clamped_physique(gain);
         }
         if matches!(picked_id, 30006 | 38001) {
             let mut rng =
@@ -1259,6 +1319,7 @@ impl MatchState {
             if round >= 12
                 && self.seats[seat].xian_mo.held().contains(&30018)
             {
+                self.seats[seat].exp -= 1;
                 if let Some(ct) = &self.cards {
                     if let Some(Some(pool)) = self.pools.get_mut(seat) {
                         let lvl = self.seats[seat].level;
@@ -1438,6 +1499,7 @@ impl MatchState {
 
 mod step;
 mod battle;
+pub use battle::set_no_season_initiative;
 mod deploy;
 mod batch;
 mod fork;

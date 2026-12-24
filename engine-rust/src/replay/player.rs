@@ -513,6 +513,7 @@ impl ReplayPlayer {
                 next_card_temporary_upgrade: 0,
                 mo_jian_zui_hun: 0,
                 mo_jian_used_count: 0,
+                ji_jian_dang_triggered: 0,
                 yun_jian_bai_niao: 0,
                 xiaoyao_xin_fa: 0,
                 xian_mo_11003_wuxing_upgrades: 0,

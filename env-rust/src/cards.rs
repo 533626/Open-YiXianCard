@@ -8,6 +8,20 @@ use serde::Deserialize;
 use crate::global_env::{GlobalError, GlobalResult};
 
 pub const HEART_BLOOD_SWORD_ID: i64 = 19;
+pub const TRANSFER: i64 = 7;
+
+/// DeckCardCountItem.GetCountKey normalizes both the grade and the face.
+pub fn pool_key(table: &CardTable, card: i64, season: i64) -> i64 {
+    let base = base_id(card);
+    if season == crate::global_env::NO_SEASON_MECHANISM {
+        if let Some(c) = table.get(base).filter(|c| c.subcategory == TRANSFER) {
+            if let Some(other) = c.linkage_id.filter(|&c| c > 0 && table.contains(c)) {
+                return base.min(base_id(other));
+            }
+        }
+    }
+    base
+}
 pub const CARD_TYPE_CONSUME: i64 = 1;
 pub const CARD_TYPE_REFINE: i64 = 2;
 pub const CARD_TYPE_SUSTAIN: i64 = 3;

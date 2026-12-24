@@ -312,7 +312,7 @@ fn open_pool_pickers_list_current_pool() {
         use_with(&t, &mut state, 5, 25001, &mut life, &mut hand, &mut exp, &mut grid,
                  Some(&mut pool), Some(&cards), None, 2, &mut rng).unwrap();
         let pick = state.pending_card_pick.clone().unwrap();
-        assert_eq!(pick.candidates.len(), pool.entries.iter().filter(|e| e.remaining > 0).count());
+        assert_eq!(pick.candidates.len(), pool.entries.iter().filter(|e| e.remaining > 0 && e.min_realm <= 2 && e.sect == Some(2) && e.career.is_none()).count());
     }
     {
         let mut state = held_state(26004);
@@ -380,11 +380,12 @@ fn other_career_and_refine_pickers() {
         let mut grid = vec![];
         let mut rng = crate::offers::OfferRng::new(1);
         use_with(&t, &mut state, 5, 16019, &mut life, &mut hand, &mut exp, &mut grid,
-                 Some(&mut pool), Some(&cards), None, 3, &mut rng).unwrap();
+                 Some(&mut pool), Some(&cards), Some(1), 3, &mut rng).unwrap();
         let pick = state.pending_card_pick.clone().unwrap();
         assert!(!pick.candidates.is_empty());
         for c in &pick.candidates {
-            assert!(cards.get(*c).and_then(|i| i.career).is_some(), "16019 career");
+            assert_eq!(cards.get(*c).and_then(|i| i.career), Some(1), "16019 career");
+            assert!(cards.realm(*c) <= 3, "16019 realm <= level");
         }
     }
     {

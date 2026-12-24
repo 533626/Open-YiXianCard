@@ -90,10 +90,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         || self.synthetic_decision_fallback_seed.is_some());
                 let count = if derive {
                     card.attack_count.unwrap_or(0).max(0)
-                        + self
-                            .actor(actor_side)
-                            .identity
-                            .hand_card_count
+                        + self.opening_hand_count(actor_side)
                             .min(other_param(card, 0).max(0))
                 } else {
                     self.consume_optional_decision()
@@ -439,8 +436,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         1_000_052,
                         Vec::new(),
                         |state, _| {
-                            let hand = &state.initial_hand_card_ids
-                                [usize::from(actor_side == PlayerSide::P2)];
+                            let hand = state.opening_hand(actor_side);
                             let count = hand
                                 .iter()
                                 .filter(|&&id| {

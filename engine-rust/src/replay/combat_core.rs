@@ -102,7 +102,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let attack_bonus = actor.core.attack_bonus;
         let ignore_defense =
             actor.turn.ignore_defense_attacks > 0 || actor.turn.current_turn_ignore_defense > 0;
-        let xian_mo_31005_active = ignore_defense && self.xian_mo_effective_at(actor_side, 31005, 9);
+        let xian_mo_31005_active = ignore_defense && self.xian_mo_effective_at(actor_side, 31005, 8);
         // 原版 WuShiHuTi只旁路护体格挡
         // （:9961 检查攻击者标），目标护体保留、击伤/锋锐门（:11075）照常
         // 看到护体，实现以 segment 计次标透传
@@ -199,21 +199,30 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 xian_mo_attack_bonus += 1;
             }
         }
-        let xian_mo_31006_bonus = if is_card_segment
-            && self.active_effect_base_id() == 15
-            && self.xian_mo_effective_at(actor_side, 31006, 9)
+        // BattleCharacter.cs:12178 (27617067) / :12193 (27644787): 31006 checks
+        // cardItem != null && GetBaseCardId(cardConfig.id) == 15 without an
+        // AfterCardAciton / is_card_segment gate, so ChaTi follow-up attacks
+        // inside Card_15's context also receive max(anima, sword_intent).
+        let xian_mo_31006_bonus = if self.active_effect_base_id() == 15
+            && self.xian_mo_effective_at(actor_side, 31006, 8)
         {
             actor.core.anima.max(0).max(actor.sword.sword_intent.max(0))
         } else {
             0
         };
-        let xian_mo_31039_bonus = if (is_card_segment || segment_source == Some("talent:173"))
-            && super::original_config::original_card_desc_is_negative_state(
-                self.active_effect_card_id(),
-            )
-            && self.xian_mo_effective_at(actor_side, 31039, 8)
+        // BattleCharacter.cs:12201 (build 27644787): 31039 checks
+        // cardItem != null && IsNegativeStateDescCard(cardConfig.desc) without
+        // an AfterCardAciton / is_card_segment gate, matching 31006 above.
+        let xian_mo_31039_bonus = if super::original_config::original_card_desc_is_negative_state(
+            self.active_effect_card_id(),
+        ) && self.xian_mo_effective_at(actor_side, 31039, 8)
         {
-            actor.status.external_injury.max(0) * 3
+            let mult = if self.xian_mo_effective_at(actor_side, 31039, 14) {
+                3
+            } else {
+                2
+            };
+            actor.status.external_injury.max(0) * mult
         } else {
             0
         };
@@ -553,7 +562,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             0
         };
         if xian_mo_31005_active && final_without_sharpness > 0 {
-            final_without_sharpness = final_without_sharpness * 120 / 100;
+            final_without_sharpness = (final_without_sharpness * 120 + 99) / 100;
         }
         if final_without_sharpness > 0
             && self.actor(actor_side).astrology.all_goes_well > 0

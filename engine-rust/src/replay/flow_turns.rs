@@ -99,32 +99,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.attribution_block = Some(super::TraceAttributionBlock::TurnStart);
         }
         self.actor_mut(actor_side).turn.own_turn_count += 1;
-        if self.actor(actor_side).turn.own_turn_count == 3
-            && self
-                .actor(actor_side)
-                .identity
-                .xian_mo_strategies
-                .contains(&33007)
-            && self.is_xian_mo_switch_active(actor_side, 33007)
-        {
-            self.modify_actor_hp(actor_side, -12, false, false);
-            self.gain_guard(actor_side, 2);
-        }
-        if self.actor(actor_side).fate.xian_mo_31024_triggered == 0
-            && self.is_xian_mo_effective(actor_side, 31024, 8)
-        {
-            let (hp, max_hp, anima) = {
-                let core = &self.actor(actor_side).core;
-                (core.hp, core.max_hp, core.anima.max(0))
-            };
-            if hp * 2 < max_hp {
-                self.actor_mut(actor_side).fate.xian_mo_31024_triggered = 1;
-                let heal = anima * 4;
-                if heal > 0 {
-                    self.modify_actor_hp(actor_side, heal, false, false);
-                }
-            }
-        }
         self.record_diagnostic(actor_side, |d| {
             d.own_turn = true;
             d.defense_decay = 0;
@@ -230,6 +204,22 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     {
                         self.actor_mut(actor_side).fate.vermilion_bird_tear = 0;
                         self.gain_guard(actor_side, 1);
+                    }
+                    // BattleCharacter.cs:3946-3956 (build 27644787): 33007 and 31005
+                    // run immediately after 7064 (and after TempHuTi clearing at :3928).
+                    if self.actor(actor_side).turn.own_turn_count == 3
+                        && self
+                            .actor(actor_side)
+                            .identity
+                            .xian_mo_strategies
+                            .contains(&33007)
+                        && self.is_xian_mo_switch_active(actor_side, 33007)
+                    {
+                        self.modify_actor_hp(actor_side, -12, false, false);
+                        self.gain_temporary_guard(actor_side, 2);
+                    }
+                    if self.is_xian_mo_effective(actor_side, 31005, 8) {
+                        self.actor_mut(actor_side).turn.ignore_defense_attacks += 1;
                     }
                 }
                 TurnStartPhase::DefenseDecay => {
@@ -439,6 +429,42 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
         } }
+        // BattleCharacter.cs:4818-4832 (build 27644787): 31029 (turn 1 anima >= 5)
+        // and 31024 (below 50% HP heals (anima + hexagram) * 4) run late in OnTurnStarted.
+        if self.actor(actor_side).turn.own_turn_count == 1
+            && self.is_xian_mo_effective(actor_side, 31029, 11)
+            && self.actor(actor_side).core.anima >= 5
+        {
+            for element in [
+                super::Element::Metal,
+                super::Element::Wood,
+                super::Element::Water,
+                super::Element::Fire,
+                super::Element::Earth,
+            ] {
+                self.add_direct_element_activation(actor_side, element);
+            }
+        }
+        if self.actor(actor_side).fate.xian_mo_31024_triggered == 0
+            && self.is_xian_mo_effective(actor_side, 31024, 8)
+        {
+            let (hp, max_hp, anima, hexagram) = {
+                let actor = self.actor(actor_side);
+                (
+                    actor.core.hp,
+                    actor.core.max_hp,
+                    actor.core.anima.max(0),
+                    actor.astrology.hexagram.max(0),
+                )
+            };
+            if hp * 2 < max_hp {
+                self.actor_mut(actor_side).fate.xian_mo_31024_triggered = 1;
+                let heal = (anima + hexagram) * 4;
+                if heal > 0 {
+                    self.modify_actor_hp(actor_side, heal, false, false);
+                }
+            }
+        }
         if OBSERVE {
             self.attribution_block = None;
         }
@@ -458,7 +484,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     if self.is_xian_mo_effective(actor_side, 31041, 8) {
                         let debuff_count = self.negative_status_stack_count(actor_side);
                         if debuff_count > 0 {
-                            let draws = debuff_count.min(1);
+                            let draws = debuff_count.min(2);
                             let mut removed = 0i64;
                             let mut anima_gain = 0i64;
                             for _ in 0..draws {
@@ -708,19 +734,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     });
                 }
                 TurnEndPhase::XianMoTurnEnd => {
-                    if self.actor(actor_side).fate.xian_mo_31020_triggered == 0
-                        && self
-                            .actor(actor_side)
-                            .identity
-                            .xian_mo_strategies
-                            .contains(&31020)
-                        && self.actor(actor_side).astrology.hexagram == 7
-                    {
-                        self.actor_mut(actor_side).fate.xian_mo_31020_triggered = 1;
-                        self.modify_actor_hp(actor_side, -5, false, false);
-                        let foe = super::support::opponent_side(actor_side);
-                        self.actor_mut(foe).status.cannot_act += 1;
-                    }
                     let (has_33002, has_33005, has_33009, switch_on, anima_now) = {
                         let strategies = &self.actor(actor_side).identity.xian_mo_strategies;
                         (

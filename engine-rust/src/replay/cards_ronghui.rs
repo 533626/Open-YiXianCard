@@ -287,6 +287,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             201 => {
+                self.apply_configured_anima(actor_side, card);
                 self.gain_attack_bonus(actor_side, param0(card));
                 self.actor_mut(actor_side).elements.wood_healing_formation += 1;
                 Some(false)

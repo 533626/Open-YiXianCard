@@ -39,13 +39,14 @@ impl MatchState {
         let (Some(Some(pool)), Some(cards)) = (self.pools.get_mut(seat), &self.cards) else {
             return;
         };
+        let personal = s.talent_pool(self.config.season_mechanism);
         let family = ["狂剑", "云剑", "剑"][choice];
         let eligible = |cid: i64, name: &str| {
             cards.get(cid).is_some_and(|c| c.realm >= 4 && c.name.contains(name))
         };
         for _ in 0..if choice == 2 { 2 } else { 1 } {
-            let card = pool.draw_filtered(None, None, 5, |cid| eligible(cid, family))
-                .or_else(|| pool.draw_filtered(None, None, 5, |cid| eligible(cid, "剑")));
+            let card = pool.draw_talent(personal, |cid| eligible(cid, family))
+                .or_else(|| pool.draw_talent(personal, |cid| eligible(cid, "剑")));
             if let Some(card) = card {
                 s.hand.push(card);
             }
@@ -228,7 +229,12 @@ impl MatchState {
                 let talent_table = self.talents.as_ref().ok_or_else(|| {
                     GlobalError::Unmodeled("talent select needs an attached talent table".into())
                 })?;
-                let draw_effect = crate::talents::select_draw_effect(talent_table, picked);
+                let personal = s.talent_pool(self.config.season_mechanism);
+                let draw_effect = if personal.is_some() {
+                    crate::talents::no_season_draw(talent_table, picked)
+                } else {
+                    crate::talents::select_draw_effect(talent_table, picked)
+                };
                 let mut opportunity_grants = Vec::new();
                 if let Some(crate::talents::DrawEffectOnSelect::Opportunity(count, realm)) = draw_effect {
                     let cards = self.cards.as_ref().ok_or_else(|| {
@@ -273,7 +279,7 @@ impl MatchState {
                 // Check the pre-payment threshold even when exp also qualifies.
                 if s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
                     self.xianmo.as_deref(), &s.xian_mo, s.level, &self.levels,
-                ).is_some_and(|need| s.effective_physique() >= need) {
+                ).is_some_and(|need| s.breakthrough_inputs(self.config.season_mechanism).1 >= need) {
                     s.extra_max_hp += 1;
                 }
                 s.talents.push(picked);
@@ -385,26 +391,7 @@ impl MatchState {
                             pool.exclude_realm = Some(1);
                         }
                     }
-                    let element = match picked {
-                        10109 => Some("metal"),
-                        20109 => Some("water"),
-                        30109 => Some("wood"),
-                        40109 => Some("fire"),
-                        50109 => Some("earth"),
-                        109 => Some(
-                            ["metal", "wood", "water", "fire", "earth"][(stream_seed(
-                                self.config.seed,
-                                seat,
-                                self.round,
-                                "innate",
-                            ) % 5)
-                                as usize],
-                        ),
-                        _ => None,
-                    };
-                    if let Some(element) = element {
-                        self.seats[seat].innate_element = Some(element.to_string());
-                    }
+                    Self::init_innate(&mut self.seats[seat], picked, self.config.seed, seat, self.round);
                     if let Some(info) = table.find_by_talent_id(&[picked], 119) {
                         let cost = info.other_params.first().copied().unwrap_or(0);
                         let count = info.other_params.get(1).copied().unwrap_or(0);
@@ -413,7 +400,7 @@ impl MatchState {
                             let names = ct.names_by_id();
                             if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                 for _ in 0..count {
-                                    if let Some(drawn) = pool.draw_filtered(None, None, 5, |cid| {
+                                    if let Some(drawn) = pool.draw_talent(personal, |cid| {
                                         crate::cards::card_star(cid) == 2
                                             && names
                                                 .get(&cid)
@@ -428,19 +415,12 @@ impl MatchState {
                     }
                 }
                 if let Some(table) = &self.talents {
-                    if table.held_has_talent_id(&[picked], 111) {
-                        if let Some(element) = self.seats[seat].innate_element.clone() {
-                            let grant = match element.as_str() {
-                                "wood" => 7_000_036,
-                                "fire" => 7_000_031,
-                                "earth" => 7_000_023,
-                                "metal" => 7_000_016,
-                                "water" => 7_000_029,
-                                _ => 0,
-                            };
-                            if grant != 0 {
-                                self.seats[seat].hand.push(grant);
-                            }
+                    if let Some(info) = table.find_by_talent_id(&[picked], 111) {
+                        let s = &mut self.seats[seat];
+                        if let Some(grant) = s.innate_element.as_deref().and_then(|element|
+                            crate::talents::innate_grant(info, element, personal.is_some()))
+                        {
+                            s.hand.push(grant);
                         }
                     }
                     if table.held_has_talent_id(&[picked], 144) {
@@ -453,10 +433,9 @@ impl MatchState {
                         };
                         if let Some(ct) = &self.cards {
                             if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                let level = self.seats[seat].level;
                                 for _ in 0..count {
                                     if let Some(drawn) =
-                                        pool.draw_filtered(None, None, level.max(5), |cid| {
+                                        pool.draw_talent(personal, |cid| {
                                             ct.get(cid).is_some_and(|c| c.physique > 0.0 && c.realm >= min_realm)
                                         })
                                     {
@@ -474,42 +453,22 @@ impl MatchState {
                         }
                     }
                     if table.held_has_talent_id(&[picked], 189) {
-                        if let Some(ct) = &self.cards {
-                            let names = ct.names_by_id();
-                            let sword_cards: Vec<i64> = names
-                                .into_iter()
-                                .filter(|(id, name)| {
-                                    name.contains('剑') && crate::cards::card_star(*id) == 1
-                                })
-                                .map(|(id, _)| id)
-                                .collect();
-                            for target_realm in 3..=5 {
-                                let eligible: Vec<i64> = sword_cards
-                                    .iter()
-                                    .copied()
-                                    .filter(|&c| ct.realm(c) == target_realm)
-                                    .collect();
-                                if !eligible.is_empty() {
-                                    let seed = stream_seed(
-                                        self.config.seed,
-                                        seat,
-                                        target_realm as u32,
-                                        "wujian",
-                                    );
-                                    let card = eligible[(seed as usize) % eligible.len()];
-                                    self.seats[seat].wujian_cards[(target_realm - 3) as usize] =
-                                        card;
-                                    self.seats[seat].xian_mo.wujian_learned.push(card);
-                                }
-                            }
+                        if let Some(cards) = &self.cards {
+                            let pool = personal.and(self.pools[seat].as_ref());
+                            Self::init_swords(&mut self.seats[seat], cards, self.config.seed, seat, pool);
                         }
                     }
-                    if table.held_has_talent_id(&[picked], 190) {
+                    if let Some(count) = crate::talents::sword_offer_count(table, picked)
+                        .filter(|_| personal.is_some())
+                    {
+                        // TalentDesc_190's +1 is already in immediate_gains.
+                        self.offer_sword(seat, count);
+                    } else if table.held_has_talent_id(&[picked], 190) {
                         self.seats[seat].exp += 1;
                         if let Some(ct) = &self.cards {
                             let names = ct.names_by_id();
                             if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                if let Some(drawn) = pool.draw_filtered(None, None, 5, |cid| {
+                                if let Some(drawn) = pool.draw_talent(personal, |cid| {
                                     ct.realm(cid) >= 3
                                         && names
                                             .get(&cid)
@@ -556,7 +515,7 @@ impl MatchState {
                             crate::talents::DrawEffectOnSelect::ExactRealm { count, realm } => {
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     for _ in 0..count {
-                                        if let Some(c) = pool.draw_filtered(None, None, 5, |cid| {
+                                        if let Some(c) = pool.draw_talent(personal, |cid| {
                                             self.cards
                                                 .as_ref()
                                                 .map(|ct| ct.realm(cid) == realm)
@@ -569,6 +528,27 @@ impl MatchState {
                             }
                             crate::talents::DrawEffectOnSelect::Opportunity(_, _) => {
                                 self.seats[seat].hand.extend(opportunity_grants);
+                            }
+                            crate::talents::DrawEffectOnSelect::HealingSect(count)
+                            | crate::talents::DrawEffectOnSelect::Activation(count) => {
+                                let heal = matches!(draw_fx, crate::talents::DrawEffectOnSelect::HealingSect(_));
+                                if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                                    for _ in 0..count {
+                                        let card = pool.draw_talent(personal, |cid| {
+                                            if heal {
+                                                yixian_engine::replay::original_card_has_hp_gain(cid)
+                                                    && self.cards.as_ref().and_then(|ct| ct.get(cid))
+                                                        .is_some_and(|card| card.sect == Some(sect))
+                                            } else {
+                                                self.cards.as_ref().and_then(|ct| ct.get(cid))
+                                                    .is_some_and(|card| card.desc.contains("[激活]"))
+                                            }
+                                        });
+                                        if let Some(c) = card {
+                                            self.seats[seat].hand.push(c);
+                                        }
+                                    }
+                                }
                             }
                             crate::talents::DrawEffectOnSelect::Named {
                                 count,
@@ -583,18 +563,10 @@ impl MatchState {
                                     let names = ct.names_by_id();
                                     if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                         for _ in 0..count {
-                                            if let Some(c) = pool.draw_filtered(
-                                                None,
-                                                None,
-                                                level.max(5),
-                                                |cid| {
-                                                    names
-                                                        .get(&cid)
-                                                        .map(|n| n.contains(&fragment))
-                                                        .unwrap_or(false)
-                                                        && ct.realm(cid) >= min_realm
-                                                },
-                                            ) {
+                                            if let Some(c) = pool.draw_talent(personal, |cid| {
+                                                names.get(&cid).is_some_and(|n| n.contains(&fragment))
+                                                    && ct.realm(cid) >= min_realm
+                                            }) {
                                                 self.seats[seat].hand.push(c);
                                             }
                                         }
@@ -621,15 +593,15 @@ impl MatchState {
                                 }
                             }
                             if self.seats[seat].xian_mo.held().contains(&23051) {
-                                self.seats[seat].exp -= 1;
+                                self.seats[seat].exp -= 2;
                                 let hand = self.seats[seat].hand.clone();
                                 let grid = self.seats[seat].grid.clone();
                                 self.seats[seat].xian_mo.note_seen(&hand, &grid);
-                                let seen = self.seats[seat].xian_mo.seen_base_cards.clone();
                                 let prev_realm = self.seats[seat].level - 1;
-                                if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                    let drawn = pool
-                                        .draw_filtered(None, None, 5, |cid| {
+                                for _ in 0..2 {
+                                    let seen = self.seats[seat].xian_mo.seen_base_cards.clone();
+                                    let drawn = if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                                        pool.draw_filtered(None, None, 5, |cid| {
                                             self.cards
                                                 .as_ref()
                                                 .map(|ct| ct.realm(cid) >= prev_realm)
@@ -637,15 +609,19 @@ impl MatchState {
                                                 && !seen.contains(&crate::cards::base_id(cid))
                                         })
                                         .or_else(|| {
-                                            pool.draw_filtered(None, None, 5, |cid| {
+                                            pool.draw_talent(personal, |cid| {
                                                 self.cards
                                                     .as_ref()
                                                     .map(|ct| ct.realm(cid) >= prev_realm)
                                                     .unwrap_or(false)
                                             })
-                                        });
+                                        })
+                                    } else {
+                                        None
+                                    };
                                     if let Some(c) = drawn {
                                         self.seats[seat].hand.push(c);
+                                        self.seats[seat].xian_mo.note_card(c);
                                     }
                                 }
                             }
@@ -691,24 +667,12 @@ impl MatchState {
                             }
                         }
                     }
-                    if table.held_has_talent_id(&self.seats[seat].talents.clone(), 104) {
-                        if let Some(ct) = &self.cards {
-                            let s = &mut self.seats[seat];
-                            for row in [&mut s.hand, &mut s.grid] {
-                                for c in row.iter_mut() {
-                                    if crate::cards::base_id(*c) == 22 && ct.contains(*c + 10_000) {
-                                        *c += 10_000;
-                                    }
-                                }
-                            }
-                        }
-                    }
                     if self.seats[seat].innate_element.is_some() {
                         let element = self.seats[seat].innate_element.clone().unwrap();
                         let prev_realm = self.seats[seat].level - 1;
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
                             let traits = &self.card_traits;
-                            if let Some(drawn) = pool.draw_filtered(None, None, 5, |cid| {
+                            if let Some(drawn) = pool.draw_talent(personal, |cid| {
                                 traits
                                     .get(&cid)
                                     .map(|ts| ts.iter().any(|t| t == &format!("element:{element}")))
@@ -775,7 +739,7 @@ impl MatchState {
                         }
                         if !opened {
                             if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                if let Some(c) = pool.draw_filtered(None, None, 5, |cid| {
+                                if let Some(c) = pool.draw_talent(personal, |cid| {
                                     self.cards
                                         .as_ref()
                                         .map(|ct| ct.realm(cid) == draw_realm)
@@ -791,6 +755,14 @@ impl MatchState {
                     }
                     let lvl = self.seats[seat].level;
                     if (3..=5).contains(&lvl) {
+                        if personal.is_some() {
+                            let s = &mut self.seats[seat];
+                            if let Some(&extra) = s.xian_mo.wujian_learned.get(s.wujian_cards.len()) {
+                                if self.cards.as_ref().is_some_and(|ct| ct.realm(extra) == lvl) {
+                                    s.hand.push(extra);
+                                }
+                            }
+                        }
                         let card = self.seats[seat].wujian_cards[(lvl - 3) as usize];
                         if card != 0 {
                             let grant = if self.seats[seat].xian_mo.held().contains(&23077) {
@@ -802,18 +774,9 @@ impl MatchState {
                             self.seats[seat].wujian_cards[(lvl - 3) as usize] = 0;
                         }
                     }
-                    if self.seats[seat].level >= 5
-                        && table.held_has_talent_id(&self.seats[seat].talents, 204)
-                    {
-                        let s = &mut self.seats[seat];
-                        for row in [&mut s.hand, &mut s.grid] {
-                            for c in row.iter_mut() {
-                                if *c == 219 {
-                                    *c = 220;
-                                }
-                            }
-                        }
-                    }
+                    crate::talents::transform_on_breakthrough(
+                        table, self.cards.as_deref(), &mut self.seats[seat],
+                    );
                     let (de, dc, dh, dp, dcap) =
                         crate::talents::immediate_gains_with_physique_cap(table, picked);
                     let s = &mut self.seats[seat];
@@ -821,10 +784,7 @@ impl MatchState {
                     s.chance += dc;
                     s.extra_max_hp += dh;
                     s.apply_physique_gain(dcap, dp);
-                    if picked == 208 {
-                        if let Some(fanqu) = s.talents.iter_mut().find(|id| **id == 204) {
-                            *fanqu = 209;
-                        }
+                    if crate::talents::apply_conversion(table, &mut s.talents, picked) {
                         s.exp += s.fanqu_skipped_exp;
                         s.fanqu_skipped_exp = 0;
                     }
@@ -1037,15 +997,10 @@ impl MatchState {
                         GlobalError::Unmodeled("missing memory fusion physique cost".into())
                     })?
                 };
-                let physique = s.effective_physique();
-                if physique < cost {
+                if !s.spend_physique(cost) {
                     return Err(GlobalError::IllegalAction(
                         "memory fuse unavailable (talent or physique)".into(),
                     ));
-                }
-                s.physique_noheal = physique - cost;
-                if let Some(permanent) = s.perms.get_mut("10023") {
-                    *permanent = s.physique_noheal;
                 }
                 s.hand[second] = crate::cards::base_id(low) + 20_000;
                 s.hand.remove(first);
@@ -1325,10 +1280,10 @@ impl MatchState {
                             s.extra_max_hp += gain;
                         }
                     }
-                    if crate::cards::base_id(card) == 22
-                        && table_t.held_has_talent_id(&s.talents, 104)
-                    {
-                        s.life += 16;
+                    if crate::cards::base_id(card) == 22 {
+                        if let Some(info) = table_t.find_by_talent_id(&s.talents, 104) {
+                            s.life += info.other_params.first().copied().unwrap_or_default();
+                        }
                     }
                 }
                 if s.xian_mo.held().iter().any(|id| (9001..=9011).contains(id)) {
@@ -1527,7 +1482,7 @@ impl MatchState {
                 // CardPanel.MoveToHand flips ZhuanHuan to its linked form
                 // at the same star tier. Displacement is a separate gesture.
                 let returned = match self.cards.as_ref().and_then(|table| table.get(card)) {
-                    Some(info) if info.subcategory == 7 => info.linkage_id.ok_or_else(|| {
+                    Some(info) if info.subcategory == crate::cards::TRANSFER => info.linkage_id.ok_or_else(|| {
                         GlobalError::Unmodeled(format!("missing transfer partner for {card}"))
                     })?,
                     _ => card,

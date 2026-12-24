@@ -273,6 +273,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             after,
             after - before,
         );
+        self.apply_xian_mo_31020_hexagram_hook(actor_side);
         self.apply_six_yao_buff_gain_damage(actor_side, amount);
         if self.actor(actor_side).identity.talents.contains(&36) {
             self.gain_anima(actor_side, 2);
@@ -338,8 +339,25 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             after,
             after - before,
         );
+        self.apply_xian_mo_31020_hexagram_hook(actor_side);
         self.apply_original_hexagram_loss_hooks(actor_side, actual_loss);
         -actual_loss
+    }
+
+    fn apply_xian_mo_31020_hexagram_hook(&mut self, actor_side: PlayerSide) {
+        if self.actor(actor_side).fate.xian_mo_31020_triggered == 0
+            && self
+                .actor(actor_side)
+                .identity
+                .xian_mo_strategies
+                .contains(&31020)
+            && self.actor(actor_side).astrology.hexagram == 7
+        {
+            self.actor_mut(actor_side).fate.xian_mo_31020_triggered = 1;
+            self.modify_actor_hp(actor_side, -5, false, false);
+            let foe = opponent_side(actor_side);
+            self.actor_mut(foe).status.cannot_act += 1;
+        }
     }
 
     fn apply_original_hexagram_loss_hooks(&mut self, actor_side: PlayerSide, actual_loss: i64) {
@@ -398,7 +416,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && self.actor(actor_side).core.anima > 0
         {
             self.reduce_anima_unchecked(actor_side, 1);
-            let gain = if self.is_xian_mo_effective(actor_side, 31014, 13) { 2 } else { 1 };
+            let gain = if self.is_xian_mo_effective(actor_side, 31014, 11) { 2 } else { 1 };
             self.modify_hexagram(actor_side, gain);
             self.modify_hexagram(actor_side, -1);
             self.actor_mut(actor_side)

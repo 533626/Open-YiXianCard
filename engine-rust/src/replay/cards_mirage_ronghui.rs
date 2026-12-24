@@ -169,7 +169,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn mirage_ronghui_last_round_exp(&self, actor_side: PlayerSide) -> i64 {
-        self.actor(actor_side).identity.last_round_exp
+        self.opening_exp(actor_side)
     }
 
     pub(super) fn apply_mirage_ronghui_damage(

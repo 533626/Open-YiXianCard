@@ -215,21 +215,30 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         );
                     }
                     if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO)
-                        && self.apply_xian_mo_30014_echo_setup(actor_side, &prepared_ref.drawn.card)
+                        && self.apply_xian_mo_30014_echo_setup(
+                            actor_side,
+                            &prepared_ref.drawn.card,
+                            prepared_ref.drawn.source_slot,
+                            // CardActionBase.cs:2689 (build 27644787) runs after
+                            // ExecuteEffect (:1571) -> OnAfterExecuted (:3435) sets
+                            // cardItem.hadUsed = true (:6705), so 30014 reads the
+                            // live post-primary slot.used flag (matches d6befafb).
+                            self.actor(actor_side).deck.slots[prepared_ref.drawn.source_slot].used,
+                        )
                     {
                         let repetition_ctx = repetition_context(prepared_ref);
-                        let repeat_action_again = self.execute_selected_card_effect_repetition(
-                            actor_side,
-                            &repetition_ctx,
-                            &prepared_ref.drawn.card,
-                            effects_executed,
-                            EffectInvocationKind::Repeated,
-                        );
-                        // These cards write their final dynamic actionAgain after each execution.
-                        if matches!(super::support::normalized_base_id(&prepared_ref.drawn.card), 23 | 134) {
-                            primary_card_action_again = repeat_action_again;
+                        if let Some(repeat_definition) = self
+                            .fu_mo_grid_5009_repeat_definition(&prepared_ref.drawn.card)
+                        {
+                            let repeat_card = super::RuntimeCard::from(repeat_definition);
+                            self.execute_selected_card_effect_repetition(
+                                actor_side,
+                                &repetition_ctx,
+                                &repeat_card,
+                                effects_executed,
+                                EffectInvocationKind::Repeated,
+                            );
                         }
-                        self.actor_mut(actor_side).status.cannot_act += 1;
                     }
                     if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO)
                         && self.fu_mo_grid_repeats_card(
@@ -689,9 +698,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .contains(&7144)
         {
             self.gain_anima(actor_side, 1);
-        }
-        if continue_acting && self.is_xian_mo_effective(actor_side, 31005, 9) {
-            self.actor_mut(actor_side).turn.ignore_defense_attacks += 1;
         }
         // BattleExecuter.cs:2477: the 31015 mark is written only on the
         // action-again leg (!flag3 cards break before reaching it).

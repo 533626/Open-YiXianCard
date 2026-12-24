@@ -112,14 +112,14 @@ fn jicard_pool_tick_and_star_preserving_swap() {
         let mut extra = 0;
         let hand_before = hand.clone();
         assert!(matches!(
-            apply_use(&t, &mut state, 12, 17037, &mut chance, &mut life, &mut extra, &mut hand, &mut 0, &mut [], None, None, None, 1, 2, &mut crate::offers::OfferRng::new(1)),
+            apply_use(&t, &mut state, 11, 17037, &mut chance, &mut life, &mut extra, &mut hand, &mut 0, &mut [], None, None, None, 1, 2, &mut crate::offers::OfferRng::new(1)),
             Err(crate::global_env::GlobalError::IllegalAction(_))
         ));
         assert_eq!(hand, hand_before);
-        apply_use(&t, &mut state, 13, 17037, &mut chance, &mut life, &mut extra, &mut hand, &mut 0, &mut [], None, None, None, 1, 2, &mut crate::offers::OfferRng::new(1))
+        apply_use(&t, &mut state, 12, 17037, &mut chance, &mut life, &mut extra, &mut hand, &mut 0, &mut [], None, None, None, 1, 2, &mut crate::offers::OfferRng::new(1))
             .unwrap();
         assert_eq!(hand, vec![4000099, 4010099, 4000040, 999]);
-        apply_use(&t, &mut state, 13, 17037, &mut chance, &mut life, &mut extra, &mut hand, &mut 0, &mut [], None, None, None, 1, 2, &mut crate::offers::OfferRng::new(1))
+        apply_use(&t, &mut state, 12, 17037, &mut chance, &mut life, &mut extra, &mut hand, &mut 0, &mut [], None, None, None, 1, 2, &mut crate::offers::OfferRng::new(1))
             .unwrap();
         assert_eq!(hand, vec![4000040, 4010040, 4000099, 999]);
     }

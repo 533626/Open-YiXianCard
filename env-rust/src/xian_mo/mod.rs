@@ -89,7 +89,6 @@ pub fn is_skip_strategy(id: i64) -> bool {
 struct NpcRow {
     id: i64,
     #[serde(default)]
-    #[allow(dead_code)]
     weight: i64,
     #[serde(rename = "minRound", default)]
     min_round: u32,
@@ -101,6 +100,10 @@ struct NpcRow {
     npc_id: i64,
     #[serde(rename = "specialSkip", default)]
     special_skip: i64,
+    #[serde(rename = "isSinglePendingNpc", default)]
+    is_single_pending_npc: bool,
+    #[serde(rename = "refreshCount", default)]
+    refresh_count: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -109,7 +112,6 @@ struct StrategyRow {
     #[serde(default)]
     npc: i64,
     #[serde(default)]
-    #[allow(dead_code)]
     weight: i64,
     #[serde(default)]
     sect: Option<EnumValue>,
@@ -161,11 +163,14 @@ struct Records<T> {
 #[derive(Debug, Clone)]
 pub struct XianMoNpc {
     pub id: i64,
+    pub weight: i64,
     pub min_round: u32,
     pub max_round: u32,
     pub special_skip: i64,
     pub skip_chance: i64,
     pub npc_id: i64,
+    pub is_single_pending_npc: bool,
+    pub refresh_count: i64,
 }
 
 /// Strategy configuration subset used by the whole-match model.
@@ -173,6 +178,7 @@ pub struct XianMoNpc {
 pub struct XianMoStrategy {
     pub id: i64,
     pub npc: i64,
+    pub weight: i64,
     pub category: String,
     pub is_battle_effect: bool,
     pub is_available: bool,
@@ -196,6 +202,32 @@ impl XianMoStrategy {
             && (self.include_characters.is_empty()
                 || self.include_characters.contains(&character_id))
             && !self.exclude_characters.contains(&character_id)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn visit_eligible_in_context(
+        &self,
+        npc: i64,
+        character_id: i64,
+        round: u32,
+        level: i64,
+        table_characters: &[i64],
+        careers: &[i64],
+        held_strategies: &[i64],
+        held_talents: &[i64],
+    ) -> bool {
+        if !self.visit_eligible(npc, character_id) {
+            return false;
+        }
+        self.exprs.iter().all(|expr| match expr.kind.as_ref().map(|k| k.name.as_str()) {
+            Some("RoundLessOrEqual") => expr.param.parse::<i64>().is_ok_and(|l| i64::from(round) <= l),
+            Some("LevelLessOrEqual") => expr.param.parse::<i64>().is_ok_and(|l| level <= l),
+            Some("NoCharacter") => expr.param.parse::<i64>().is_ok_and(|c| !table_characters.contains(&c)),
+            Some("CareerCheck") => expr.param.parse::<i64>().is_ok_and(|c| careers.contains(&c)),
+            Some("MutualExclusion") => expr.param.parse::<i64>().is_ok_and(|s| !held_strategies.contains(&s)),
+            Some("TalentCheck") => expr.param.parse::<i64>().is_ok_and(|t| held_talents.contains(&t)),
+            _ => true,
+        })
     }
 
     fn suan_ni_eligible(&self, round: u32, level: i64) -> bool {
@@ -287,11 +319,14 @@ impl XianMoTables {
                 .into_iter()
                 .map(|r| XianMoNpc {
                     id: r.id,
+                    weight: r.weight,
                     min_round: r.min_round,
                     max_round: r.max_round,
                     special_skip: r.special_skip,
                     skip_chance: r.skip_chance,
                     npc_id: r.npc_id,
+                    is_single_pending_npc: r.is_single_pending_npc,
+                    refresh_count: r.refresh_count,
                 })
                 .collect(),
             strategies: strategies
@@ -300,6 +335,7 @@ impl XianMoTables {
                 .map(|r| XianMoStrategy {
                     id: r.id,
                     npc: r.npc,
+                    weight: r.weight,
                     category: r
                         .category
                         .map(|c| c.name)
@@ -850,37 +886,69 @@ impl XianMoState {
 /// with all `<= 13`, NPCs are distinct and every visit respects its NPC
 /// `[minRound, maxRound]` window. HYPOTHESIS: the server samples NPCs and
 /// non-R1 rounds uniformly; only the constraints above are evidenced.
+const SECOND_VISIT_ROUNDS: &[u32] = &[3, 5, 6, 7, 8, 9];
+
+fn pick_weighted(items: &[(i64, i64)], rng: &mut crate::offers::OfferRng) -> Option<usize> {
+    if items.is_empty() {
+        return None;
+    }
+    let total: u64 = items.iter().map(|(_, w)| (*w).max(0) as u64).sum();
+    if total == 0 {
+        return Some(rng.below(items.len()));
+    }
+    let mut roll = rng.below(total as usize) as u64;
+    for (idx, (_, w)) in items.iter().enumerate() {
+        let weight = (*w).max(0) as u64;
+        if roll < weight {
+            return Some(idx);
+        }
+        roll -= weight;
+    }
+    Some(items.len() - 1)
+}
+
+fn weighted_sample_without_replacement(
+    mut items: Vec<(i64, i64)>,
+    n: usize,
+    rng: &mut crate::offers::OfferRng,
+) -> Vec<i64> {
+    let mut out = Vec::with_capacity(n.min(items.len()));
+    while out.len() < n && !items.is_empty() {
+        let Some(idx) = pick_weighted(&items, rng) else { break };
+        out.push(items.swap_remove(idx).0);
+    }
+    out
+}
+
 pub fn sample_schedule(
     tables: &XianMoTables,
     rng: &mut crate::offers::OfferRng,
 ) -> GlobalResult<Vec<(i64, u32)>> {
     for _ in 0..64 {
-        let mut rounds = vec![1u32];
-        let mut rest: Vec<u32> = (2..=MAX_VISIT_ROUND).collect();
-        while rounds.len() < VISITS_PER_MATCH && !rest.is_empty() {
-            let i = rng.below(rest.len());
-            rounds.push(rest.swap_remove(i));
-        }
-        rounds.sort_unstable();
+        let r2 = SECOND_VISIT_ROUNDS[rng.below(SECOND_VISIT_ROUNDS.len())];
+        let r3_start = r2 + 2;
+        let r3 = r3_start + rng.below((MAX_VISIT_ROUND - r3_start + 1) as usize) as u32;
+        let rounds = [1u32, r2, r3];
         let mut npcs = Vec::with_capacity(VISITS_PER_MATCH);
         let mut ok = true;
         for &round in &rounds {
-            let eligible: Vec<i64> = tables
+            let eligible: Vec<(i64, i64)> = tables
                 .npcs
                 .iter()
                 .filter(|n| {
-                    n.id != SUAN_NI_NPC_ID
+                    n.weight > 0
+                        && n.id != SUAN_NI_NPC_ID
                         && n.min_round <= round
                         && round <= n.max_round
                         && !npcs.contains(&n.id)
                 })
-                .map(|n| n.id)
+                .map(|n| (n.id, n.weight))
                 .collect();
-            if eligible.is_empty() {
+            let Some(idx) = pick_weighted(&eligible, rng) else {
                 ok = false;
                 break;
-            }
-            npcs.push(eligible[rng.below(eligible.len())]);
+            };
+            npcs.push(eligible[idx].0);
         }
         if ok {
             return Ok(npcs.into_iter().zip(rounds).collect());
@@ -909,13 +977,13 @@ pub fn sample_offer(
     let npc_cfg = tables
         .npc(npc)
         .ok_or_else(|| GlobalError::InvalidConfig(format!("unknown xianmo npc {npc}")))?;
-    let eligible: Vec<i64> = tables
+    let eligible: Vec<(i64, i64)> = tables
         .strategies
         .iter()
         .filter(|s| s.visit_eligible(npc, character_id))
-        .map(|s| s.id)
+        .map(|s| (s.id, s.weight))
         .collect();
-    let mut pendings = rng.sample_without_replacement(&eligible, 3);
+    let mut pendings = weighted_sample_without_replacement(eligible, 3, rng);
     pendings.sort_unstable();
     pendings.push(if suan_ni_used {
         npc
@@ -1069,7 +1137,7 @@ mod round;
 mod trait_draws;
 mod transforms;
 mod use_effects;
-pub(crate) use use_effects::{breakthrough_threshold, is_normal_keyword_card};
+pub(crate) use use_effects::{breakthrough_shortfall, breakthrough_threshold, is_normal_keyword_card};
 
 pub(crate) use actions::foreseen_daoyun;
 pub use actions::{

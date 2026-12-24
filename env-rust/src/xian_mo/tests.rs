@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn scheduled_strategy_grants_use_current_card_ids_and_costs() {
     let t = tables();
-    for (id, card) in [(31021, 4_000_014), (33012, 20159), (33013, 20156), (33014, 20161)] {
+    for (id, card) in [(33012, 20159), (33013, 20156), (33014, 20161)] {
         let mut hand = Vec::new();
         let mut exp = 10;
         round::fire_effect_round(t.strategy(id).unwrap(), None, None, &mut hand, &mut [],
@@ -118,8 +118,8 @@ fn landing_grant_template_parses_exactly() {
     assert_eq!(t.landing_life_grant(7036), None);
     assert_eq!(t.landing_life_grant(24003), None);
     assert_eq!(t.landing_life_grant(28001), None);
-    // Build 27200831 rows sharing the leading-命元+ template.
-    assert_eq!(t.landing_life_grant(30015), Some(5));
+    // Build 27644787: 30015 changed to battle-start ShuiShi (no landing life grant).
+    assert_eq!(t.landing_life_grant(30015), None);
     assert_eq!(t.landing_life_grant(30018), Some(5));
     assert_eq!(t.landing_life_grant(34001), Some(15));
     assert_eq!(t.landing_life_grant(34002), Some(15));
@@ -131,7 +131,7 @@ fn landing_grant_template_parses_exactly() {
         .iter()
         .filter(|s| t.landing_life_grant(s.id).is_some())
         .count();
-    assert_eq!(parsed, 7);
+    assert_eq!(parsed, 6);
 }
 
 #[test]
@@ -488,37 +488,33 @@ fn engine_owned_effect_rounds_do_not_mutate_match_economy() {
         // Rounds below pin the historical test tables. Live tables supply their own gates.
         (7139, 1_000_005, 12),
         (30010, 2_000_004, 8),
+        (30015, 2_000_004, 8),
         (30017, 2_000_004, 8),
-        (31001, 1_000_001, 6),
         (31002, 1_000_001, 13),
         (31003, 1_000_002, 13),
         (31004, 1_000_002, 10),
-        (31005, 1_000_003, 9),
-        (31006, 1_000_003, 9),
+        (31005, 1_000_003, 8),
         (31007, 1_000_004, 14),
         (31009, 1_000_005, 8),
-        (31010, 1_000_005, 12),
-        (31011, 1_000_006, 8),
+        (31010, 1_000_005, 6),
         (31013, 2_000_001, 8),
         (31015, 2_000_002, 13),
-        (31017, 2_000_003, 8),
+        (31017, 2_000_003, 13),
         (31018, 2_000_003, 11),
-        (31019, 2_000_004, 6),
         (31022, 2_000_005, 8),
         (31023, 2_000_006, 10),
         (31024, 2_000_006, 8),
         (31026, 3_000_001, 13),
-        (31027, 3_000_002, 13),
+        (31027, 3_000_002, 12),
         (31028, 3_000_002, 8),
-        (31029, 3_000_003, 12),
+        (31029, 3_000_003, 11),
         (31030, 3_000_003, 11),
         (31031, 3_000_004, 12),
         (31033, 3_000_005, 6),
-        (31034, 3_000_005, 12),
+        (31034, 3_000_005, 11),
         (31035, 3_000_006, 10),
-        (31037, 4_000_001, 12),
+        (31037, 4_000_001, 10),
         (31038, 4_000_001, 8),
-        (31039, 4_000_002, 8),
         (31040, 4_000_002, 12),
         (31041, 4_000_003, 8),
         (31042, 4_000_003, 12),
@@ -1476,4 +1472,50 @@ fn ni_jue_round_one_offer_has_exactly_two_exclusives_for_each_character() {
             assert_eq!(actual, expected, "character {character}, seed {seed}");
         }
     }
+}
+
+#[test]
+fn schedule_enforces_round_gaps_excludes_zero_weight_npcs_and_parses_refresh_flags() {
+    let t = tables();
+    for npc_id in [24i64, 25] {
+        assert_eq!(t.npc(npc_id).unwrap().weight, 0);
+    }
+    for npc_id in [5i64, 9, 13, 17, 23, 32] {
+        assert_eq!(t.npc(npc_id).unwrap().refresh_count, 1, "npc {npc_id}");
+    }
+    for npc_id in [26i64, 29, 30, 35, 36, 38] {
+        assert!(t.npc(npc_id).unwrap().is_single_pending_npc, "npc {npc_id}");
+    }
+    for seed in 1u64..=200 {
+        let mut rng = crate::offers::OfferRng::new(seed);
+        let sched = sample_schedule(&t, &mut rng).unwrap();
+        assert_eq!(sched[0].1, 1);
+        assert!(matches!(sched[1].1, 3 | 5 | 6 | 7 | 8 | 9), "r2={}", sched[1].1);
+        assert!(sched[2].1 >= sched[1].1 + 2 && sched[2].1 <= MAX_VISIT_ROUND);
+        assert!(sched.iter().all(|(id, _)| *id != 24 && *id != 25));
+    }
+}
+
+#[test]
+fn visit_eligible_in_context_enforces_expr_gates() {
+    let t = tables();
+    let s30001 = t.strategy(30001).unwrap();
+    assert!(s30001.visit_eligible_in_context(30, 2_000_004, 1, 1, &[2_000_004], &[], &[], &[]));
+    assert!(!s30001.visit_eligible_in_context(30, 2_000_004, 1, 1, &[1_000_001], &[], &[], &[]));
+
+    let s7072 = t.strategy(7072).unwrap();
+    assert!(s7072.visit_eligible_in_context(7, 1_000_005, 10, 3, &[], &[], &[], &[]));
+    assert!(!s7072.visit_eligible_in_context(7, 1_000_005, 11, 3, &[], &[], &[], &[]));
+
+    let s16004 = t.strategy(16004).unwrap();
+    assert!(s16004.visit_eligible_in_context(16, 2_000_004, 3, 2, &[], &[1], &[], &[]));
+    assert!(!s16004.visit_eligible_in_context(16, 2_000_004, 3, 2, &[], &[2], &[], &[]));
+
+    let s7025 = t.strategy(7025).unwrap();
+    assert!(s7025.visit_eligible_in_context(7, 3_000_001, 6, 3, &[], &[], &[], &[]));
+    assert!(!s7025.visit_eligible_in_context(7, 3_000_001, 6, 3, &[], &[], &[17092], &[]));
+
+    let s7154 = t.strategy(7154).unwrap();
+    assert!(s7154.visit_eligible_in_context(7, 2_000_002, 6, 3, &[], &[], &[], &[122]));
+    assert!(!s7154.visit_eligible_in_context(7, 2_000_002, 6, 3, &[], &[], &[], &[]));
 }

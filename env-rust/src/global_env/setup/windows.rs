@@ -6,6 +6,66 @@ use crate::global_env::{
 };
 
 impl MatchState {
+    pub(in crate::global_env) fn init_innate(
+        player: &mut crate::global_env::SeatState, talent: i64, seed: u64, seat: usize, round: u32,
+    ) {
+        use crate::talents::INNATE_MARKS;
+        let mark = if talent == 109 {
+            let n = stream_seed(seed, seat, round, "innate") % INNATE_MARKS.len() as u64;
+            &INNATE_MARKS[n as usize]
+        } else if let Some(mark) = INNATE_MARKS.iter().find(|(_, id)| *id == talent) {
+            mark
+        } else {
+            return;
+        };
+        player.innate_element = Some(mark.0.into());
+    }
+
+    fn personal_swords(pool: &crate::card_pool::CardPool, sect: i64) -> Vec<i64> {
+        // 189/190 teach ordinary swords, not arbitrary hidden, seasonal or
+        // other players' cards from CardConfig. Learning never spends stock.
+        pool.entries.iter()
+            .filter(|e| e.sect == Some(sect) && e.min_realm >= 3 && e.name.contains('剑'))
+            .map(|e| e.card_id)
+            .collect()
+    }
+
+    pub(in crate::global_env) fn init_swords(
+        player: &mut crate::global_env::SeatState, cards: &crate::cards::CardTable,
+        seed: u64, seat: usize, pool: Option<&crate::card_pool::CardPool>,
+    ) {
+        let swords = match pool {
+            Some(p) => Self::personal_swords(p, player.profile.character_id / 1_000_000),
+            None => cards.star1_ids_where(|c| c.name.contains('剑')),
+        };
+        for (i, slot) in player.wujian_cards.iter_mut().enumerate() {
+            let level = 3 + i as i64;
+            let mut eligible: Vec<_> = swords.iter().copied()
+                .filter(|&id| cards.realm(id) == level).collect();
+            // A HashMap's iteration order must never select a different sword on replay.
+            eligible.sort_unstable();
+            if !eligible.is_empty() {
+                let roll = stream_seed(seed, seat, level as u32, "wujian");
+                *slot = eligible[roll as usize % eligible.len()];
+                player.xian_mo.wujian_learned.push(*slot);
+            }
+        }
+    }
+
+    pub(in crate::global_env) fn offer_sword(&mut self, seat: usize, count: usize) {
+        let Some(pool) = self.pools[seat].as_ref() else { return };
+        let s = &mut self.seats[seat];
+        let mut swords = Self::personal_swords(pool, s.profile.character_id / 1_000_000);
+        swords.retain(|id| !s.xian_mo.wujian_learned.contains(id));
+        let mut rng = crate::offers::OfferRng::new(stream_seed(
+            self.config.seed, seat, self.round, "wujian_record",
+        ));
+        let candidates = rng.sample_without_replacement(&swords, count);
+        if !candidates.is_empty() {
+            crate::xian_mo::open_static_pick(&mut s.xian_mo, 190, candidates);
+        }
+    }
+
     /// Attach the shared original-game tables and deal the opening:
     /// 5 sect draws at realm 1 plus the character opening talent
     /// (CharacterConfig.talents[0]) and its first-round extra draws.
@@ -35,22 +95,22 @@ impl MatchState {
             let xianmo = self.xianmo.clone().ok_or_else(|| {
                 GlobalError::Unmodeled("season 10 needs attached xianmo tables".into())
             })?;
+            let mut rng = crate::offers::OfferRng::new(stream_seed(
+                self.config.seed,
+                0,
+                0,
+                "xianmo-schedule",
+            ));
+            let shared_schedule = crate::xian_mo::sample_schedule(&xianmo, &mut rng)?;
             for seat in 0..SEAT_COUNT {
-                let mut rng = crate::offers::OfferRng::new(stream_seed(
-                    self.config.seed,
-                    seat,
-                    0,
-                    "xianmo-schedule",
-                ));
-                self.seats[seat].xian_mo.npc_display =
-                    crate::xian_mo::sample_schedule(&xianmo, &mut rng)?;
+                self.seats[seat].xian_mo.npc_display = shared_schedule.clone();
             }
         }
         for seat in 0..SEAT_COUNT {
             let character = self.seats[seat].profile.character_id;
             let sect = character / 1_000_000;
-            if sect == 4 {
-                self.seats[seat].perms.entry("10024".to_string()).or_insert(6);
+            if let Some(cap) = self.seats[seat].profile.natural_physique_limit(self.round) {
+                self.seats[seat].perms.entry(crate::global_env::PHYSIQUE_LIMIT.into()).or_insert(cap);
             }
             let opening = self
                 .offers
@@ -85,8 +145,25 @@ impl MatchState {
                     }
                 }
             }
+            if season == crate::global_env::NO_SEASON_MECHANISM {
+                let s = &mut self.seats[seat];
+                if let Some(tid) = opening {
+                    Self::init_innate(s, tid, self.config.seed, seat, self.round);
+                    if tid == 189 {
+                        Self::init_swords(s, &tables.cards, self.config.seed, seat, self.pools[seat].as_ref());
+                    }
+                    if tid == 18 {
+                        s.first_replace_free = true;
+                    }
+                    if let Some(id) = crate::talents::opening_card(&tables.talents, tid) {
+                        s.hand.push(id);
+                    }
+                }
+            }
             match opening {
-                Some(92) => self.seats[seat].hand.push(crate::cards::HEART_BLOOD_SWORD_ID),
+                Some(92) if season != crate::global_env::NO_SEASON_MECHANISM => {
+                    self.seats[seat].hand.push(crate::cards::HEART_BLOOD_SWORD_ID);
+                }
                 Some(114) => {
                     self.seats[seat].blood_damage_counter = self
                         .talents
@@ -96,7 +173,7 @@ impl MatchState {
                         .copied()
                         .ok_or_else(|| GlobalError::Unmodeled("missing 114 initial count".into()))?;
                 }
-                Some(204) => self.seats[seat].hand.push(219),
+                Some(204) if season != crate::global_env::NO_SEASON_MECHANISM => self.seats[seat].hand.push(219),
                 _ => {}
             }
             let hand = self.seats[seat].hand.clone();
@@ -176,15 +253,7 @@ impl MatchState {
             }
             if !self.levels.is_empty()
                 && self.seats[seat].talent_candidates.is_empty()
-                && crate::xian_mo::xianmo_breakthrough_available_with_physique(
-                    self.xianmo.as_deref(),
-                    &self.seats[seat].xian_mo,
-                    self.seats[seat].level,
-                    self.seats[seat].exp,
-                    &self.levels,
-                    self.round,
-                    self.seats[seat].effective_physique(),
-                )
+                && self.breakthrough_shortfall(&self.seats[seat], self.round) == Some(0)
             {
                 let level_to = self.seats[seat].level + 1;
                 let mut rng = crate::offers::OfferRng::new(stream_seed(

@@ -379,14 +379,24 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor_mut(actor_side).sword.frenzy_sword += 1;
         }
         if delta > 0 && self.is_xian_mo_effective(actor_side, 31011, 8) {
-            self.apply_damage(actor_side, 3, false, false, false);
+            let dmg = if self.is_xian_mo_effective(actor_side, 31011, 14) {
+                5
+            } else {
+                3
+            };
+            self.apply_damage(actor_side, dmg, false, false, false);
         }
         if delta < 0
-            && self.is_xian_mo_effective(actor_side, 31003, 13)
+            && self.is_xian_mo_effective(actor_side, 31003, 6)
             && self.actor(actor_side).fate.xian_mo_31003_triggered == 0
         {
+            let pct = if self.is_xian_mo_effective(actor_side, 31003, 13) {
+                100
+            } else {
+                20
+            };
             self.actor_mut(actor_side).fate.xian_mo_31003_triggered = 1;
-            let refund = (-delta * 100) / 100;
+            let refund = (-delta * pct) / 100;
             if refund > 0 {
                 self.modify_sword_intent(actor_side, refund);
             }
@@ -971,7 +981,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if self.is_xian_mo_effective(actor_side, 31038, 8) {
             self.modify_actor_hp(actor_side, 2, false, false);
-            self.modify_agility(actor_side, 1);
+            self.modify_agility(actor_side, 2);
         }
         let before = self.actor(actor_side).core.physique;
         let limit = self.actor(actor_side).core.physique_limit;

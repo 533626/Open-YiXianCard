@@ -120,9 +120,8 @@ fn physique_overflow_counts_nested_talent_267_gain() {
 fn fumo_13014_defense_uses_pre_707_physique() {
     // XianMo OnPlayCard（:3300，含 13014）先于 707 下张崩拳加体魄消费
     // （CardActionBase :3365），二者皆先于星弈连（:3676）。13014 按自身体魄
-    // +2 后的旧体魄算防御（floor(体魄/6)），707 体魄后叠。
-    // 锚点：pa_cf4ee85a [3]（崩拳•戳：体魄 32+2=34，防
-    // floor(34/6)=5，再叠 707 的 +2 到 36；旧顺序 707 先叠得 6 防）。
+    // +2 后的旧体魄算防御（build 27644787 起 floor(体魄/7)），707 体魄后叠。
+    // 锚点：体魄 32+2=34，防 floor(34/7)=4，再叠 707 的 +2 到 36（旧顺序 707 先叠得 5 防）。
     let battle = fixture(deck(basic_attack()), deck(basic_attack()));
     let mut battle = battle;
     battle.players.p1.xian_mo_strategies = vec![13_014];
@@ -132,7 +131,7 @@ fn fumo_13014_defense_uses_pre_707_physique() {
     state.modify_dream_mirage_value(PlayerSide::P1, DreamMirageValue::NextBengQuanPhysique, 2);
     let card = state.p1.deck.slots[0].card.clone();
     state.apply_before_execute_effect_hooks(PlayerSide::P1, &card, 0, false);
-    assert_eq!(state.p1.core.defense, 5);
+    assert_eq!(state.p1.core.defense, 4);
     assert_eq!(state.p1.core.physique, 36);
     assert_eq!(
         state.dream_mirage_value(PlayerSide::P1, DreamMirageValue::NextBengQuanPhysique),

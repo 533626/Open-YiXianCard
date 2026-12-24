@@ -126,8 +126,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         7_000_111,
                         Vec::new(),
                         |state, _| {
-                            let hand = &state.initial_hand_card_ids
-                                [usize::from(actor_side == PlayerSide::P2)];
+                            let hand = state.opening_hand(actor_side);
                             let found = hand.iter().copied().find_map(|id| {
                                 let base = super::support::normalize_base_id(id);
                                 let is_formation = matches!(
@@ -168,8 +167,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             7_000_111,
                             Vec::new(),
                             |state, _| {
-                                let hand = &state.initial_hand_card_ids
-                                    [usize::from(actor_side == PlayerSide::P2)];
+                                let hand = state.opening_hand(actor_side);
                                 let found = hand.iter().copied().find(|&id| {
                                     let base = super::support::normalize_base_id(id);
                                     matches!(

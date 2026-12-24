@@ -186,7 +186,7 @@ fn has_hp_gain_desc(desc: &str) -> bool {
     })
 }
 
-pub(super) fn original_card_has_hp_gain(card_id: i64) -> bool {
+pub fn original_card_has_hp_gain(card_id: i64) -> bool {
     catalog().life_desc_card_ids.contains(&card_id)
 }
 

@@ -117,6 +117,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .unwrap_or(super::DEFAULT_MAX_ACTOR_TURNS),
             decision_tape: fixture.decision_tape.clone(),
             random_fallback_tape: fixture.random_fallback_tape.clone(),
+            payment_read: Default::default(),
             initial_hand_card_ids: [
                 fixture.players.p1.hand_cards.to_vec(),
                 fixture.players.p2.hand_cards.to_vec(),
@@ -166,7 +167,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if OBSERVE {
             self.attribution_block = Some(super::TraceAttributionBlock::BattleStart);
         }
-        self.apply_verified_xian_mo_before_battle_start();
+        self.apply_verified_xian_mo_before_battle_start(fixture);
         self.apply_battle_start_opening_effects(fixture);
         let second = self.actor_mut(super::support::opponent_side(self.first_player));
         if second.identity.xian_mo_strategies.contains(&7110) {

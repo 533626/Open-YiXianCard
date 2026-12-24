@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "steamBuild": "27467814",
+  "steamBuild": "27644787",
   "strategies": [
     {
       "id": 1001,
@@ -1279,8 +1279,7 @@
       "id": 30014,
       "sources": [
         "CardActionBase.cs",
-        "XianMoStrategyConfig.isBattleEffect",
-        "XianMoStrategyFunctions.cs"
+        "XianMoStrategyConfig.isBattleEffect"
       ]
     },
     {
@@ -1342,7 +1341,6 @@
       "id": 31005,
       "sources": [
         "BattleCharacter.cs",
-        "BattleExecuter.cs",
         "XianMoStrategyConfig.isBattleEffect"
       ]
     },
@@ -1503,6 +1501,7 @@
     {
       "id": 31029,
       "sources": [
+        "BattleCharacter.cs",
         "XianMoStrategyConfig.isBattleEffect",
         "XianMoStrategyFunctions.cs"
       ]
@@ -1619,7 +1618,8 @@
       "id": 31045,
       "sources": [
         "BattleCharacter.cs",
-        "XianMoStrategyConfig.isBattleEffect"
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
       ]
     },
     {

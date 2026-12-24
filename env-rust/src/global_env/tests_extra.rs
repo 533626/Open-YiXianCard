@@ -391,7 +391,9 @@ fn lingzhi_tier3_field_and_water() {
 #[test]
 fn huashi_replace_gifts_and_sword_naming() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut m = MatchState::new(config(105)).unwrap();
+    let mut cfg = config(105);
+    cfg.roster[1] = ProfileId::new(1_000_005, 3).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
     let card_config_path = root.join("../shared/data/original-card-configs.json");
     m.cards = Some(crate::cards::CardTable::load(&card_config_path).unwrap().into());
     m.talents = Some(
@@ -430,6 +432,9 @@ fn huashi_replace_gifts_and_sword_naming() {
     let up_card = m.seats[0].hand[0];
     assert_eq!(up_card / 10000 % 100, 1, "must be tier 2 (+10000)");
 
+    m.pools[1] = Some(crate::card_pool::CardPool::from_card_configs(
+        &card_config_path, m.seats[1].profile.character_id, 9999,
+    ).unwrap());
     m.seats[1].talents = vec![96];
     let h_before = m.seats[1].hand.len();
     m.step(
@@ -441,6 +446,11 @@ fn huashi_replace_gifts_and_sword_naming() {
     )
     .unwrap();
     assert_eq!(m.seats[1].hand.len(), h_before + 2);
+    for &id in &m.seats[1].hand[h_before..] {
+        let c = m.cards.as_ref().unwrap().get(id).unwrap();
+        assert_eq!(c.sect, Some(1));
+        assert!(c.realm >= 4 && c.name.contains('剑'));
+    }
 
     m.seats[0].grid = vec![6000011, 6000014, 0, 0, 0, 0, 0, 0];
     let fixture = m
@@ -1328,7 +1338,7 @@ fn duanxuanzong_physique_cap_lifecycle_and_171_gain() {
     for (round, cap) in [(1, 6), (2, 11), (3, 16)] {
         assert_eq!(m.round, round);
         assert_eq!(m.seats[0].perms.get("10024"), Some(&cap));
-        assert_eq!(m.seats[1].perms.get("10024"), None);
+        assert_eq!(m.seats[1].perms.get("10024"), Some(&cap));
         if round < 3 {
             m.phase = GamePhase::RoundSettle;
             m.settle_round().unwrap();

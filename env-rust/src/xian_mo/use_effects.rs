@@ -1040,7 +1040,7 @@ pub fn xianmo_exp_to_next_breakthrough_with_physique(
     breakthrough_shortfall(tables, state, level, exp, levels, round, effective_physique).unwrap_or(0)
 }
 
-fn breakthrough_shortfall(
+pub(crate) fn breakthrough_shortfall(
     tables: Option<&XianMoTables>,
     state: &XianMoState,
     level: i64,

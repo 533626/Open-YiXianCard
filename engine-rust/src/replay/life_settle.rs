@@ -90,6 +90,13 @@ fn cal_base_damage(round: i64, hp_gap: i64, fast: bool, fate_21: bool, xm_2011: 
     }
 }
 
+impl LifeSettleDetail {
+    /// Standard, unmodified life debit for callers without final life endpoints.
+    pub fn base_for_normal_round(round: i64, hp_gap: i64) -> i64 {
+        cal_base_damage(round, hp_gap.abs(), false, false, false)
+    }
+}
+
 fn resonance_effective_84(round: i64) -> Option<i64> {
     if round >= 6 {
         Some(2)

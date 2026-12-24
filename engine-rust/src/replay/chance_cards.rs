@@ -28,7 +28,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             1_000_054 => {
                 let bonus =
-                    self.actor(actor_side).identity.last_round_exp / other_param(card, 0).max(1);
+                    self.opening_exp(actor_side) / other_param(card, 0).max(1);
                 Some(self.attack_by_config(actor_side, card, bonus, slot))
             }
             1_000_058 => {

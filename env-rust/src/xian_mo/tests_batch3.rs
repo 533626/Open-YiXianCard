@@ -495,11 +495,11 @@ fn use_23074_and_26003_transforms() {
 fn use_23052_win_gated_grid_upgrade() {
     let t = tables();
     let cards = card_table();
-    assert_eq!(t.strategy(23052).unwrap().other_params, vec![6]);
+    assert_eq!(t.strategy(23052).unwrap().other_params, vec![4]);
     assert!(t.strategy(23052).unwrap().count_param.is_none());
     let mut s = held_state(23052);
     let (mut chance, mut life, mut extra, mut exp) = (0, 100, 0, 0);
-    s.wins_23052 = 5;
+    s.wins_23052 = 3;
     let mut grid = vec![1000001, 0, 0];
     let mut hand: Vec<i64> = Vec::new();
     assert!(matches!(
@@ -510,7 +510,7 @@ fn use_23052_win_gated_grid_upgrade() {
         Err(crate::global_env::GlobalError::IllegalAction(_))
     ));
     assert_eq!(grid[0], 1000001);
-    s.wins_23052 = 6;
+    s.wins_23052 = 4;
     use_with(
         &t, &mut s, 5, 23052, &mut chance, &mut life, &mut extra, &mut hand, &mut exp, &mut grid,
         None, Some(&cards), None, 1, 1, &mut crate::offers::OfferRng::new(1),

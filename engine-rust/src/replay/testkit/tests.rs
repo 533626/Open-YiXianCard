@@ -16,6 +16,28 @@ pub(super) fn test_card(id: i64, base_id: i64, name: &str) -> CardDefinition {
 }
 
 #[test]
+fn turn_observations_equal_the_filtered_full_replay() {
+    let mut fixture = engine_contract_fixture().unwrap();
+    for first in [PlayerSide::P1, PlayerSide::P2] {
+        fixture.first_player_side = first;
+        let all = run_replay_fixture_with_events(&fixture).unwrap();
+        for side in [PlayerSide::P1, PlayerSide::P2] {
+            let ends = run_replay_fixture_with_turn_ends(&fixture, side).unwrap();
+            let starts = run_replay_fixture_with_turn_starts(&fixture, side).unwrap();
+            use ReplayEventKind::{BattleEnd, BattleStart, TurnEnd, TurnStart};
+            for (short, kind) in [(ends, TurnEnd), (starts, TurnStart)] {
+                assert_eq!(short.summary, all.summary);
+                assert_eq!(short.decision_events, all.decision_events);
+                let expected = all.events.iter().zip(&all.prevention).filter(|(e, _)| {
+                    matches!(e.kind, BattleStart | BattleEnd) || e.actor == side && e.kind == kind
+                });
+                assert!(short.events.iter().zip(&short.prevention).eq(expected));
+            }
+        }
+    }
+}
+
+#[test]
 fn other_param_or_defaults_only_when_the_index_is_missing() {
     let mut card = test_card(999, 999, "other-param contract");
     card.other_params = vec![0, -3].into();

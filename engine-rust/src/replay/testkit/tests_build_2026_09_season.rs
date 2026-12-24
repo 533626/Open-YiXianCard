@@ -617,7 +617,14 @@ fn run_first_slot_enchant_case(case: &StrategyCase) {
         }
         match strategy {
             13004 => assert_eq!((state.p1.core.hp, state.p1.core.max_hp), (20, 40)),
-            13008 => assert_eq!((state.p1.core.guard, state.p1.core.temporary_guard), (2, 2)),
+            13008 => assert_eq!(
+                (
+                    state.p1.core.defense,
+                    state.p1.core.guard,
+                    state.p1.core.temporary_guard
+                ),
+                (3, 1, 1)
+            ),
             13009 => assert_eq!(
                 (
                     state.p1.core.defense,
@@ -900,6 +907,22 @@ fn xian_mo_1009_upgrades_last_three_slots_once_before_actor_openings() {
     let state = ReplayState::test_from_fixture(&battle);
     assert_eq!(state.test_actor_card(PlayerSide::P1, 1).id, 1_020_002);
     assert_eq!(state.test_actor_card(PlayerSide::P2, 3).id, 1_020_002);
+}
+
+#[test]
+fn xian_mo_1009_runs_before_talent_52_replaces_basic_attack_with_card_11() {
+    let mut cards = deck(basic_attack());
+    cards[5] = original_card_definition_by_id(1_000_002).unwrap();
+    cards[6] = original_card_definition_by_id(1_010_002).unwrap();
+    let mut battle = fixture(cards.clone(), cards);
+    battle.players.p1.active_slot_count = 8;
+    battle.players.p2.active_slot_count = 8;
+    battle.players.p1.talents = vec![52];
+    battle.players.p1.xian_mo_strategies = vec![1009];
+    let state = ReplayState::test_from_fixture(&battle);
+    assert_eq!(state.test_actor_card(PlayerSide::P1, 5).id, 1_020_002);
+    assert_eq!(state.test_actor_card(PlayerSide::P1, 6).id, 1_020_002);
+    assert_eq!(state.test_actor_card(PlayerSide::P1, 7).id, 11);
 }
 
 #[test]
@@ -1415,13 +1438,13 @@ fn xian_mo_310xx_current_battle_start_rounds() {
     assert_eq!(start(31013, 7, 7).p2.dream_mirage.snake_shadow, 0);
     assert_eq!(start(31013, 8, 7).p2.dream_mirage.snake_shadow, 0);
     assert_eq!(start(31021, 1, 20007).p1.formations.six_yao_formation, 1);
-    assert_eq!(start(31029, 11, 20).p1.core.anima, 0);
-    assert_eq!(start(31029, 12, 20).p1.core.anima, 1);
+    assert_eq!(start(31029, 10, 20).p1.core.anima, 0);
+    assert_eq!(start(31029, 11, 20).p1.core.anima, 1);
 }
 
 #[test]
 fn xian_mo_31014_random_fallback_churns_hexagram_and_counts_use() {
-    for (round, remaining) in [(1, 0), (6, 0), (12, 0), (13, 1)] {
+    for (round, remaining) in [(1, 0), (6, 0), (10, 0), (11, 1)] {
         let mut state = xian_mo310_state(31014, round);
         state.test_configure_p1(|p| {
             p.core.anima = 2;
@@ -1465,27 +1488,29 @@ fn xian_mo_33005_turn_end_heal_clears_only_the_per_turn_counter() {
 }
 
 #[test]
-fn xian_mo_31020_seven_hexagram_turn_end_costs_hp_and_silences_foe_once() {
+fn xian_mo_31020_seven_hexagram_immediately_costs_hp_and_silences_foe_once() {
     let mut state = xian_mo310_state(31020, 6);
-    state.test_configure_p1(|p| p.astrology.hexagram = 7);
-    state.apply_turn_end_phases(PlayerSide::P1);
+    state.test_configure_p1(|p| p.astrology.hexagram = 6);
+    state.modify_hexagram(PlayerSide::P1, 1);
     assert_eq!(state.actor(PlayerSide::P1).fate.xian_mo_31020_triggered, 1);
     assert_eq!(state.actor(PlayerSide::P2).status.cannot_act, 1);
     assert_eq!(state.actor(PlayerSide::P1).core.hp, 25);
-    state.apply_turn_end_phases(PlayerSide::P1);
+    state.modify_hexagram(PlayerSide::P1, 1);
+    state.modify_hexagram(PlayerSide::P1, -1);
     assert_eq!(state.actor(PlayerSide::P2).status.cannot_act, 1);
 }
 
 #[test]
-fn xian_mo_31024_below_half_hp_turn_start_heals_by_anima_once() {
+fn xian_mo_31024_below_half_hp_turn_start_heals_by_anima_and_hexagram_once() {
     let mut state = xian_mo310_state(31024, 8);
     state.test_configure_p1(|p| {
         p.core.hp = 10;
         p.core.max_hp = 30;
         p.core.anima = 2;
+        p.astrology.hexagram = 1;
     });
     state.apply_turn_start_phases(PlayerSide::P1);
-    assert_eq!(state.actor(PlayerSide::P1).core.hp, 18);
+    assert_eq!(state.actor(PlayerSide::P1).core.hp, 22);
     assert_eq!(state.actor(PlayerSide::P1).fate.xian_mo_31024_triggered, 1);
 }
 
@@ -1543,14 +1568,14 @@ fn xian_mo_31035_turn_end_converts_defense_to_max_hp() {
 fn xian_mo_31041_turn_end_removes_taped_debuff_and_raises_limit() {
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies = vec![31041];
-    battle.decision_tape = vec![105];
+    battle.decision_tape = vec![105, 105];
     let mut state = ReplayState::test_from_fixture(&battle);
     state.battle_round = Some(8);
     state.test_configure_p1(|p| p.status.external_injury = 2);
     let limit0 = state.actor(PlayerSide::P1).beng.momentum_limit;
     state.apply_turn_end_phases(PlayerSide::P1);
-    assert_eq!(state.actor(PlayerSide::P1).status.external_injury, 1);
-    assert_eq!(state.actor(PlayerSide::P1).beng.momentum_limit, limit0 + 1);
+    assert_eq!(state.actor(PlayerSide::P1).status.external_injury, 0);
+    assert_eq!(state.actor(PlayerSide::P1).beng.momentum_limit, limit0 + 2);
 }
 
 #[test]
@@ -1569,13 +1594,13 @@ fn xian_mo_31041_reads_final_entangle_before_natural_decay() {
 
 #[test]
 fn xian_mo_31017_internal_injury_gain_grants_opponent_star_power() {
-    let mut state = xian_mo310_state(31017, 7);
+    let mut state = xian_mo310_state(31017, 12);
     state.test_configure_p2(|p| p.identity.xian_mo_strategies = vec![31017].into());
     state.test_configure_p1(|p| p.identity.xian_mo_strategies.clear());
     let sp0 = state.actor(PlayerSide::P2).astrology.star_power;
     state.add_actor_negative_status(PlayerSide::P1, 100, 1);
     assert_eq!(state.actor(PlayerSide::P2).astrology.star_power, sp0);
-    state.battle_round = Some(8);
+    state.battle_round = Some(13);
     state.add_actor_negative_status(PlayerSide::P1, 100, 1);
     assert_eq!(state.actor(PlayerSide::P2).astrology.star_power, sp0 + 1);
 }
@@ -1610,6 +1635,18 @@ fn xian_mo_31045_external_injury_triggers_through_defense() {
 }
 
 #[test]
+fn xian_mo_31045_min_367_triggers_damage_during_own_turn() {
+    // BuffConfig.json (build 27644787): Min (367) has BuffCategory.Negative;
+    // BattleCharacter.cs:9682 does not exempt Min from 31045.
+    let mut state = xian_mo310_state(31045, 8);
+    state.test_configure_p1(|p| p.turn.own_turn_count = 1);
+    let hp = state.actor(PlayerSide::P2).core.hp;
+    state.add_actor_negative_status(PlayerSide::P1, 367, 2);
+    assert_eq!(state.actor(PlayerSide::P1).status.meditation, 2);
+    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp - 2);
+}
+
+#[test]
 fn xian_mo_31003_sword_intent_loss_refunds_once_through_pipeline() {
     let mut state = xian_mo310_state(31003, 13);
     state.test_configure_p1(|p| p.sword.sword_intent = 3);
@@ -1638,6 +1675,33 @@ fn xian_mo_31006_attack_leg_reads_max_of_anima_and_sword_intent() {
 }
 
 #[test]
+fn xian_mo_31006_applies_to_body_observation_followup_inside_card_15() {
+    let sword = original_card_definition_by_id(15).expect("card 15");
+    let mut state = xian_mo310_state(31006, 8);
+    state.test_configure_p1(|p| {
+        p.core.anima = 1;
+        p.sword.sword_intent = 12;
+        p.formations.body_observation = 8;
+        p.turn.dan_ka_gong_ji_ji_shu = 1;
+    });
+    state.test_configure_p2(|p| p.core.defense = 0);
+    let kind = super::effect_invocation::EffectInvocationKind::Played;
+    state.begin_effect_invocation(PlayerSide::P1, &sword, &sword, &sword, 0, 0, kind, false);
+    let hp0 = state.actor(PlayerSide::P2).core.hp;
+    state.apply_attack_with_options(
+        PlayerSide::P1,
+        8,
+        0,
+        true,
+        false,
+        0,
+        Some("buff:bodyObservation"),
+    );
+    state.end_effect_invocation(PlayerSide::P1, kind);
+    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp0 - 20);
+}
+
+#[test]
 fn xian_mo_31039_attack_leg_scales_with_external_injury_on_negative_desc() {
     let card = original_card_definition_by_id(39).expect("card 39");
     let mut state = xian_mo310_state(31039, 10);
@@ -1648,7 +1712,13 @@ fn xian_mo_31039_attack_leg_scales_with_external_injury_on_negative_desc() {
     let hp0 = state.actor(PlayerSide::P2).core.hp;
     state.apply_attack(PlayerSide::P1, 1, 0);
     state.end_effect_invocation(PlayerSide::P1, kind);
-    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp0 - 10);
+    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp0 - 7);
+    state.battle_round = Some(14);
+    state.begin_effect_invocation(PlayerSide::P1, &card, &card, &card, 0, 0, kind, false);
+    let hp1 = state.actor(PlayerSide::P2).core.hp;
+    state.apply_attack(PlayerSide::P1, 1, 0);
+    state.end_effect_invocation(PlayerSide::P1, kind);
+    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp1 - 10);
 }
 
 #[test]
@@ -1665,7 +1735,33 @@ fn xian_mo_31039_talent_173_attack_retains_the_card_context() {
     let hp = state.actor(PlayerSide::P2).core.hp;
     state.apply_physique_173_after_card_hook(PlayerSide::P1, &card, 0);
     state.end_effect_invocation(PlayerSide::P1, kind);
-    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp - 6);
+    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp - 5);
+}
+
+#[test]
+fn xian_mo_31039_applies_to_body_observation_followup_inside_negative_card() {
+    let card = original_card_definition_by_id(39).expect("card 39");
+    let mut state = xian_mo310_state(31039, 10);
+    state.test_configure_p1(|p| {
+        p.status.external_injury = 3;
+        p.formations.body_observation = 8;
+        p.turn.dan_ka_gong_ji_ji_shu = 1;
+    });
+    state.test_configure_p2(|p| p.core.defense = 0);
+    let kind = super::effect_invocation::EffectInvocationKind::Played;
+    state.begin_effect_invocation(PlayerSide::P1, &card, &card, &card, 0, 0, kind, false);
+    let hp0 = state.actor(PlayerSide::P2).core.hp;
+    state.apply_attack_with_options(
+        PlayerSide::P1,
+        8,
+        0,
+        true,
+        false,
+        0,
+        Some("buff:bodyObservation"),
+    );
+    state.end_effect_invocation(PlayerSide::P1, kind);
+    assert_eq!(state.actor(PlayerSide::P2).core.hp, hp0 - 14);
 }
 
 #[test]
@@ -1858,42 +1954,6 @@ fn xian_mo_5014_second_use_at_fu_mo_grid_becomes_last_hand_card() {
 }
 
 #[test]
-fn xian_mo_7141_physique_gain_heals_and_7145_hexagram_gain_grants_star_power() {
-    // BattleCharacter.cs:10919 (7141): positive TiPo also ModifyHp(delta*1).
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7141, 7145];
-    let mut state = ReplayState::test_from_fixture(&battle);
-    state.test_configure_p1(|player| {
-        player.core.hp -= 5;
-        player.core.physique_limit = 10;
-    });
-    let hp0 = state.p1.core.hp;
-    state.apply_physique_amount(PlayerSide::P1, 3);
-    assert_eq!(state.p1.core.hp, hp0 + 3);
-    assert_eq!(state.p1.core.physique, 3);
-    // BattleCharacter.cs:9027 (7145): GuaXiang gain >= 3 -> XingLi += 2.
-    state.gain_hexagram(PlayerSide::P1, 3);
-    assert_eq!(state.p1.astrology.hexagram, 3);
-    assert_eq!(state.p1.astrology.star_power, 2);
-    state.gain_hexagram(PlayerSide::P1, 2);
-    assert_eq!(state.p1.astrology.star_power, 2);
-}
-
-#[test]
-fn xian_mo_7141_heals_into_the_new_physique_hp_capacity() {
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7141];
-    let mut state = ReplayState::test_from_fixture(&battle);
-    state.test_configure_p1(|p| {
-        p.core.hp = p.core.max_hp;
-        p.core.physique_limit = 10;
-    });
-    let before = state.p1.core.hp;
-    state.apply_physique_amount(PlayerSide::P1, 3);
-    assert_eq!((state.p1.core.hp, state.p1.core.max_hp), (before + 3, before + 3));
-}
-
-#[test]
 fn removing_sword_intent_buff_does_not_trigger_xian_mo_31003() {
     let mut state = xian_mo310_state(31003, 13);
     state.test_configure_p1(|p| p.sword.sword_intent = 3);
@@ -1962,21 +2022,6 @@ fn xian_mo_33003_floors_only_after_regular_defense_modifiers() {
 }
 
 #[test]
-fn xian_mo_7148_chai_zhao_gain_increments_by_one() {
-    // BattleCharacter.cs:8920: delta++ for ChaiZhao gains under 7148.
-    let cheng_xin = original_card_definition_by_id(221).unwrap();
-    let mut battle = fixture(deck(cheng_xin.clone()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7148];
-    let mut state = ReplayState::test_from_fixture(&battle);
-    state.test_apply_card_effect(PlayerSide::P1, &cheng_xin, 0);
-    assert_eq!(state.p1.fate.dismantle_move, 2);
-    let battle = fixture(deck(cheng_xin.clone()), deck(basic_attack()));
-    let mut state = ReplayState::test_from_fixture(&battle);
-    state.test_apply_card_effect(PlayerSide::P1, &cheng_xin, 0);
-    assert_eq!(state.p1.fate.dismantle_move, 1);
-}
-
-#[test]
 fn xian_mo_33001_third_slot_and_33008_once_on_first_sustain_card() {
     // XianMoStrategyFunctions.cs:2122 (33001): slot 2 refires; :2128 (33008):
     // once on first Consume/Sustain card, +12 MaxHp/Hp.
@@ -1995,22 +2040,4 @@ fn xian_mo_33001_third_slot_and_33008_once_on_first_sustain_card() {
     assert_eq!(state.p1.fate.xian_mo_33008_triggered, 1);
     state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &sustain, 0, false);
     assert_eq!(state.p1.core.max_hp, max0 + 12);
-}
-
-#[test]
-fn xian_mo_7147_slot7_spends_anima_and_hexagram_for_scaled_attack() {
-    // CardActionBase.cs:5986: captures anima+GuaXiang, clears both, attacks.
-    let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
-    battle.players.p1.xian_mo_strategies = vec![7147];
-    let mut state = ReplayState::test_from_fixture(&battle);
-    state.test_configure_p1(|player| {
-        player.core.anima = 2;
-        player.astrology.hexagram = 1;
-    });
-    let foe_hp = state.p2.core.hp;
-    let card = basic_attack();
-    state.apply_verified_xian_mo_after_card(PlayerSide::P1, 7, &card, false);
-    assert_eq!(state.p1.core.anima, 0);
-    assert_eq!(state.p1.astrology.hexagram, 0);
-    assert_eq!(state.p2.core.hp, foe_hp - 14);
 }

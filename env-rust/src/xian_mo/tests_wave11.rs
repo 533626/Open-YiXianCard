@@ -67,7 +67,7 @@ fn seen_exact_prefers_never_obtained_pool_cards() {
     let bases: Vec<i64> = pool
         .entries
         .iter()
-        .filter(|e| e.remaining > 0)
+        .filter(|e| e.remaining > 0 && e.min_realm <= 1 && e.sect == Some(2) && e.career.is_none())
         .map(|e| crate::cards::base_id(e.card_id))
         .collect();
     assert!(bases.len() >= 3);

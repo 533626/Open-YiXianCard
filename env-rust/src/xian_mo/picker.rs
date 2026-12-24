@@ -423,14 +423,14 @@ pub fn apply_picker_use(
         }
         2007 => {
             let pool = pool_required(pool, strategy_id)?;
-            candidates = sample_pool_ids(pool, |_| true, 3, rng);
+            candidates = sample_pool_ids(pool, |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)), 3, rng);
             remove_from_pool = true;
         }
         15023 => {
             let pool = pool_required(pool, strategy_id)?;
             candidates = sample_pool_pref(
                 pool,
-                |_| true,
+                |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
                 |e| !state.seen_base_cards.contains(&e.card_id),
                 3,
                 rng,
@@ -485,7 +485,7 @@ pub fn apply_picker_use(
         }
         15022 => {
             let pool = pool_required(pool, strategy_id)?;
-            candidates = sample_pool_ids(pool, |e| e.sect == Some(sect), usize::MAX, rng);
+            candidates = sample_pool_ids(pool, |e| e.sect == Some(sect) && e.min_realm <= level, usize::MAX, rng);
             remove_from_pool = true;
         }
         15024 => {
@@ -508,7 +508,7 @@ pub fn apply_picker_use(
         }
         16019 => {
             let pool = pool_required(pool, strategy_id)?;
-            candidates = sample_pool_ids(pool, |e| e.career.is_some(), usize::MAX, rng);
+            candidates = sample_pool_ids(pool, |e| _career.is_some_and(|c| e.career == Some(c)) && e.min_realm <= level, usize::MAX, rng);
             remove_from_pool = true;
         }
         18005 => {
@@ -564,14 +564,14 @@ pub fn apply_picker_use(
         }
         25001 => {
             let pool = pool_required(pool, strategy_id)?;
-            candidates = sample_pool_ids(pool, |_| true, usize::MAX, rng);
+            candidates = sample_pool_ids(pool, |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)), usize::MAX, rng);
             remove_from_pool = true;
         }
         25002 => {
             let pool = pool_required(pool, strategy_id)?;
             candidates = sample_pool_pref(
                 pool,
-                |_| true,
+                |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
                 |e| e.min_realm >= 3 && !state.seen_base_cards.contains(&e.card_id),
                 3,
                 rng,
@@ -583,7 +583,7 @@ pub fn apply_picker_use(
             let table = cards_required(cards, strategy_id)?;
             candidates = sample_pool_ids(
                 pool,
-                |e| table.realm(e.card_id) == level,
+                |e| table.realm(e.card_id) == level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
                 usize::MAX,
                 rng,
             );
@@ -594,7 +594,7 @@ pub fn apply_picker_use(
             let n = row.other_params.first().copied().unwrap_or(3).max(1) as usize;
             candidates = sample_pool_ids(
                 pool,
-                |e| e.min_realm == level || e.min_realm == prev_realm,
+                |e| (e.min_realm == level || e.min_realm == prev_realm) && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
                 n,
                 rng,
             );
@@ -684,6 +684,7 @@ pub fn apply_picker_use(
                     e.remaining > 0
                         && e.sect == Some(grant_sect)
                         && e.min_realm >= prev_realm
+                        && e.min_realm <= level
                 })
                 .map(|e| e.card_id)
                 .collect();
@@ -695,6 +696,7 @@ pub fn apply_picker_use(
                     .filter(|&c| {
                         crate::cards::card_star(c) == 1
                             && table.realm(c) >= prev_realm
+                            && table.realm(c) <= level
                             && table.get(c).map(|i| i.sect == Some(grant_sect)).unwrap_or(false)
                     })
                     .collect();

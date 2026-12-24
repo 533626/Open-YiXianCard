@@ -74,6 +74,7 @@ mod error;
 mod observation;
 mod original_build_profile;
 mod original_config;
+pub use original_config::original_card_has_hp_gain;
 mod xian_mo;
 mod xian_mo_310xx;
 mod xian_mo_play;
@@ -705,6 +706,8 @@ struct ReplayFateTalentState {
     // / Card_488 魔剑•追魂 发放的魔剑追魂（BuffType 833）层数。
     mo_jian_zui_hun: i64,
     mo_jian_used_count: i64,
+    // / Card_1000117 极•剑挡 首次使用标记（BuffType.JiJianDangYiChuFa = 880）。
+    ji_jian_dang_triggered: i64,
     // / Card_475 云剑•百鸟 的持续标记（BuffType YunJianBaiNiao）：此后每次
     // / 正向加灵气时对对方追加 Damage（animaDelta × 该层数）。
     yun_jian_bai_niao: i64,
@@ -1094,6 +1097,21 @@ pub fn run_replay_fixture_with_p1_deck_and_hand(
     first_player_side: PlayerSide,
     fallback_seed: Option<u32>,
 ) -> Result<ReplaySummary> {
+    run_paid_replay(base, p1_cards, p1_active_slot_count, p1_hand, first_player_side, fallback_seed)
+        .map(|(summary, _)| summary)
+}
+
+/// The flag certifies that changing only P1's hand and cultivation cannot
+/// change this replay at the same initiative, seed and starting effects.
+/// Seasonal opening rules may inspect the fixture directly, before cards run.
+pub fn run_paid_replay(
+    base: &BattleFixture,
+    p1_cards: &[CardDefinition],
+    p1_active_slot_count: usize,
+    p1_hand: Option<&[i64]>,
+    first_player_side: PlayerSide,
+    fallback_seed: Option<u32>,
+) -> Result<(ReplaySummary, bool)> {
     let mut view = crate::fixture::BattleFixtureView::with_players(
         base, &base.players.p1, &base.players.p2, first_player_side,
     );
@@ -1104,12 +1122,43 @@ pub fn run_replay_fixture_with_p1_deck_and_hand(
     view.fallback_seed_override = fallback_seed;
     view.capture_decision_events = false;
     execute_replay_view::<false>(&view, ReplayObservationMode::None)
-        .map(|execution| execution.summary)
+        .map(|execution| {
+            let independent = !execution.state.payment_read.load(std::sync::atomic::Ordering::Relaxed)
+                && [&base.players.p1, &base.players.p2].iter().all(|p| {
+                    p.fate_strategies.is_empty() && p.xian_mo_strategies.is_empty()
+                })
+                && !base.source.as_ref().is_some_and(|s| s.synthetic_hand_counts.is_some());
+            (execution.summary, independent)
+        })
         .map_err(EngineError::Battle)
 }
 
 pub fn run_replay_fixture_with_events(fixture: &BattleFixture) -> Result<ReplayRun> {
     run_replay_fixture_with_observation(fixture, ReplayObservationMode::Events)
+}
+
+/// Retain the opening, each completed action of one side, and the final state.
+/// Chained cards in a single actor turn share the same turn-end checkpoint.
+pub fn run_replay_fixture_with_turn_ends(
+    fixture: &BattleFixture,
+    side: PlayerSide,
+) -> Result<ReplayRun> {
+    run_replay_fixture_with_observation(
+        fixture,
+        ReplayObservationMode::Checkpoint(side, ReplayEventKind::TurnEnd),
+    )
+}
+
+/// Keep only the opening, the selected player's turn starts and settlement.
+/// An attack that kills before this side can act generates no further start.
+pub fn run_replay_fixture_with_turn_starts(
+    fixture: &BattleFixture,
+    side: PlayerSide,
+) -> Result<ReplayRun> {
+    run_replay_fixture_with_observation(
+        fixture,
+        ReplayObservationMode::Checkpoint(side, ReplayEventKind::TurnStart),
+    )
 }
 
 pub fn run_replay_fixture_with_parity_events(fixture: &BattleFixture) -> Result<ReplayRun> {
@@ -1357,6 +1406,27 @@ mod p1_deck_view_tests {
     }
 
     #[test]
+    fn ordinary_replay_reuse_requires_an_unread_bench_and_cultivation() {
+        let mut base = seeded_base();
+        base.decision_tape.clear();
+        let plain = [super::support::basic_attack_card()];
+        let dependent = [original_card_definition_by_id(1_000_054).unwrap()];
+        for side in [PlayerSide::P1, PlayerSide::P2] {
+            let (first, share) =
+                run_paid_replay(&base, &plain, 1, Some(&[]), side, None).unwrap();
+            assert!(share);
+            let mut paid = base.clone();
+            paid.players.p1.last_round_exp += 8;
+            let (second, share) =
+                run_paid_replay(&paid, &plain, 1, Some(&[9, 9]), side, None).unwrap();
+            assert!(share);
+            assert_eq!(summary_key(&first), summary_key(&second));
+            let (_, share) = run_paid_replay(&paid, &dependent, 1, Some(&[]), side, None).unwrap();
+            assert!(!share);
+        }
+    }
+
+    #[test]
     fn candidate_bench_matches_played_hand_for_ling_mao_luan_jian() {
         let mut base = seeded_base();
         base.decision_tape.clear();
@@ -1370,9 +1440,10 @@ mod p1_deck_view_tests {
             played.first_player_side = side;
             played.players.p1.hand_cards = retained.to_vec();
             let expected = run_replay_fixture(&played).unwrap();
-            let forecast = run_replay_fixture_with_p1_deck_and_hand(
+            let (forecast, share) = run_paid_replay(
                 &base, &played.players.p1.cards, 3, Some(&retained), side, None,
             ).unwrap();
+            assert!(!share);
             assert_eq!(summary_key(&forecast), summary_key(&expected));
             played.players.p1.hand_cards.clone_from(&base.players.p1.hand_cards);
             assert_ne!(summary_key(&expected), summary_key(&run_replay_fixture(&played).unwrap()));

@@ -501,6 +501,10 @@ fn observation_hides_private_fields() {
             Box::new(|m| m.seats[1].blood_damage_counter = 9),
         ),
         (
+            "loss_chance",
+            Box::new(|m| m.seats[1].loss_chance_counter = 2),
+        ),
+        (
             "blood_loss",
             Box::new(|m| m.seats[1].blood_loss_counter = 9),
         ),

@@ -545,7 +545,7 @@ pub(crate) fn check_selectable(tables: &XianMoTables, row: &XianMoStrategy) -> G
                 | 5003 | 7114 | 21001 | 21002 | 21003 | 21004 | 21005 | 21006 | 21007 | 5006
                 | 15022 | 15024 | 16019 | 18005 | 24006 | 25001 | 25002 | 26004 | 23047
                 | 30028 | 33015
-                | 7015 | 7029 | 10001 | 10003 | 10002 | 16001 | 2013 | 3013 | 7081
+                | 7015 | 7029 | 10001 | 10003 | 10002 | 16001 | 2013 | 3013 | 7081 | 31019
         ) {
             return Ok(());
         }
@@ -866,7 +866,7 @@ pub fn apply_use(
                     | 7106
                     | 24008
                     | 25012
-                    | 23057 | 3013 | 7081 | 33010 | 30028
+                    | 23057 | 3013 | 7081 | 33010 | 30028 | 31019
             ) =>
         {
             if !held {
@@ -919,6 +919,34 @@ pub fn apply_use(
                 return super::transforms::apply_transform_active(
                     state, strategy_id, hand, pool, rng, used,
                 );
+            }
+            if strategy_id == 31019 {
+                let Some(table) = cards else {
+                    return Err(GlobalError::Unmodeled(
+                        "xianmo 31019 draw needs an attached card table".into(),
+                    ));
+                };
+                let Some(pool) = pool else {
+                    return Err(GlobalError::Unmodeled(
+                        "xianmo 31019 draw needs an attached card pool".into(),
+                    ));
+                };
+                let count = row.count_param.unwrap_or(1).max(0);
+                *exp -= count;
+                for _ in 0..count {
+                    if let Some(c) = super::trait_draws::draw_matching_at_realm(
+                        pool,
+                        table,
+                        |i| super::trait_draws::desc_has_keyword(i, "后招"),
+                        None,
+                        level,
+                        rng,
+                    ) {
+                        hand.push(c);
+                    }
+                }
+                state.counters.insert(strategy_id, used + 1);
+                return Ok(());
             }
             if strategy_id == 7106 {
                 hand.push(1);

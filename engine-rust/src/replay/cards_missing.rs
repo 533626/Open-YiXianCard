@@ -1383,9 +1383,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(self.attack_by_config(actor_side, card, bonus, slot))
             }
             485 => {
-                // 魔剑•吞岳 Card_485: extra = CheckHouZhao ? foe largest
-                // single HP loss : 0; attack += extra, then max HP and HP
-                // += otherParams[0] + extra.
+                // 魔剑•吞岳 Card_485 (build 27644787): extra = CheckHouZhao ?
+                // foe largest single HP loss : 0; attack += extra, def +=
+                // def + extra, then max HP and HP += otherParams[0] + extra.
                 let extra = if self.check_rear_move(actor_side, was_used_before_effect) {
                     self.actor(opponent_side(actor_side))
                         .core
@@ -1395,22 +1395,29 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     0
                 };
                 let attacked = self.attack_by_config(actor_side, card, extra, slot);
+                let defense = card.defense.unwrap_or(0) + extra;
+                if defense > 0 {
+                    self.gain_defense(actor_side, defense);
+                }
                 let amount = param0(card) + extra;
                 self.modify_actor_max_hp(actor_side, amount);
                 self.modify_actor_hp(actor_side, amount, false, false);
                 Some(attacked)
             }
             1_000_117 => {
-                // 极•剑挡 Card_1000117: sword intent += jianYi, defense +=
-                // def, then first use tops guard (HuTi) up to otherParams[0].
-                self.modify_sword_intent(actor_side, card.sword_intent.unwrap_or(0));
+                // 极•剑挡 Card_1000117 (build 27644787): defense += def,
+                // sword intent += jianYi, then first play of 极•剑挡 in this
+                // battle (BuffType.JiJianDangYiChuFa = 880) tops guard (HuTi)
+                // up to otherParams[0] and marks JiJianDangYiChuFa = 1.
                 self.apply_configured_defense(actor_side, card);
-                if !was_used_before_effect {
+                self.modify_sword_intent(actor_side, card.sword_intent.unwrap_or(0));
+                if self.actor(actor_side).fate.ji_jian_dang_triggered == 0 {
                     let target = param0(card);
                     let current = self.actor(actor_side).core.guard.max(0);
                     if target > current {
                         self.gain_guard(actor_side, target - current);
                     }
+                    self.actor_mut(actor_side).fate.ji_jian_dang_triggered = 1;
                 }
                 Some(false)
             }

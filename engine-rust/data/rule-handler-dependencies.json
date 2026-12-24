@@ -192,7 +192,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -280,7 +280,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -852,7 +852,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -2794,7 +2794,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6237,7 +6237,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6248,7 +6248,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6259,7 +6259,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6270,7 +6270,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6281,7 +6281,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6292,7 +6292,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6314,7 +6314,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6325,7 +6325,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6336,7 +6336,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6347,7 +6347,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6358,7 +6358,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6402,7 +6402,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6413,7 +6413,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6424,7 +6424,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6457,7 +6457,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6468,7 +6468,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6479,7 +6479,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6512,7 +6512,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6523,7 +6523,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6534,7 +6534,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6545,7 +6545,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6556,7 +6556,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6622,7 +6622,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6853,7 +6853,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6864,7 +6864,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -6958,7 +6958,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }
@@ -7338,7 +7338,7 @@
       "routes": [
         {
           "path": "src/replay/elements.rs",
-          "line": 547,
+          "line": 550,
           "function": "apply_element_card_effect",
           "kind": "typed"
         }

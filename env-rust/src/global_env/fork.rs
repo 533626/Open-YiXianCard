@@ -130,8 +130,8 @@ impl MatchState {
                 .collect();
 
             let mut perms = HashMap::new();
-            if character_id / 1_000_000 == 4 {
-                perms.insert("10024".to_string(), 6 + 5 * (i64::from(round) - 1));
+            if let Some(cap) = src.profile.natural_physique_limit(round) {
+                perms.insert(super::PHYSIQUE_LIMIT.into(), cap);
             }
             let resampled_schedule = if let Some(xm) = xianmo_tables.as_ref() {
                 resample_opp_schedule(xm, &public_strategies, round, mid_round, branch_seed, opp)?
@@ -199,6 +199,7 @@ impl MatchState {
                 wood_body_extra_hp: 0,
                 blood_damage_counter: 0,
                 blood_loss_counter: 0,
+                loss_chance_counter: 0,
                 nourish_accumulated_life: 0,
                 bottle_cards: [0; 3],
                 first_replace_free: round > 1,
@@ -240,7 +241,10 @@ impl MatchState {
                     pool.exclude_realm = exclude_realm;
                     for &cid in &clean.grid {
                         if cid != 0 {
-                            pool.delete_by_card_id(cid, 1);
+                            let key = self.cards.as_ref().map_or(cid, |cards| {
+                                crate::cards::pool_key(cards, cid, self.config.season_mechanism)
+                            });
+                            pool.delete_by_card_id(key, 1);
                         }
                     }
                     Some(pool)

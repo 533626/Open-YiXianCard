@@ -487,3 +487,154 @@ fn first_use_upgrade_runs_before_paint_finishing_touch() {
     assert_eq!(state.test_actor_card(PlayerSide::P1, 1).id, 4010033);
     assert_eq!(state.p1.fate.paint_finishing_touch, 0);
 }
+
+#[test]
+fn build_27644787_card_updates_201_413_485_1000117() {
+    // Card_201 木灵天罡阵: anima += 2 before attack bonus & wood_healing_formation.
+    let c201 = original(201);
+    let mut s201 = ReplayState::test_from_fixture(&fixture(deck(c201.clone()), deck(basic_attack())));
+    s201.test_apply_card_effect(PlayerSide::P1, &c201, 0);
+    assert_eq!(s201.p1.core.anima, 2);
+    assert_eq!(s201.p1.elements.wood_healing_formation, 1);
+
+    // Card_413 火灵•焚花印: reduces both HP and MaxHP by actual_damage * otherParams[0].
+    let c413 = original(413);
+    let mut s413 = ReplayState::test_from_fixture(&fixture(deck(c413.clone()), deck(basic_attack())));
+    s413.p2.core.max_hp = 100;
+    s413.p2.core.hp = 100;
+    s413.test_apply_card_effect(PlayerSide::P1, &c413, 0);
+    let hit = c413.attack.unwrap_or(0);
+    let extra = hit * other_param(&c413, 0);
+    assert_eq!(s413.p2.core.hp, 100 - hit - extra);
+    assert_eq!(s413.p2.core.max_hp, 100 - extra);
+
+    // Card_485 魔剑•吞岳: grants def (+ extra on rear move) alongside attack and maxHp/hp.
+    let c485 = original(485);
+    let mut s485 = ReplayState::test_from_fixture(&fixture(deck(c485.clone()), deck(basic_attack())));
+    s485.p2.core.largest_single_hp_loss = 4;
+    s485.p1.deck.slots[0].used = true;
+    s485.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(s485.p1.core.defense, c485.defense.unwrap_or(0) + 4);
+    assert_eq!(s485.p1.core.max_hp, 30 + other_param(&c485, 0) + 4);
+
+    // Card_1000117 极•剑挡: once per battle (BuffType 880 JiJianDangYiChuFa), even with two copies.
+    let c117 = original(1_000_117);
+    let mut b117 = fixture(
+        vec![c117.clone(), c117.clone(), basic_attack(), basic_attack(), basic_attack(), basic_attack(), basic_attack(), basic_attack()],
+        deck(basic_attack()),
+    );
+    b117.players.p1.active_slot_count = 8;
+    let mut s117 = ReplayState::test_from_fixture(&b117);
+    s117.test_apply_card_effect(PlayerSide::P1, &c117, 0);
+    assert_eq!(s117.p1.core.guard, other_param(&c117, 0));
+    assert_eq!(s117.p1.fate.ji_jian_dang_triggered, 1);
+    s117.p1.core.guard = 0;
+    s117.test_apply_card_effect(PlayerSide::P1, &c117, 1);
+    assert_eq!(s117.p1.core.guard, 0);
+}
+
+#[test]
+fn build_27644787_xianmo_31003_31005_31010_31011_31025_31029_31034_31045_33007() {
+    // 31003: round 6 refunds 20% (floor), round 13 refunds 100%.
+    let mut b3 = fixture(deck(basic_attack()), deck(basic_attack()));
+    b3.players.p1.xian_mo_strategies = vec![31003];
+    let mut s3 = ReplayState::test_from_fixture(&b3);
+    s3.battle_round = Some(6);
+    s3.p1.sword.sword_intent = 10;
+    s3.modify_sword_intent(PlayerSide::P1, -5);
+    assert_eq!(s3.p1.sword.sword_intent, 6);
+    assert_eq!(s3.p1.fate.xian_mo_31003_triggered, 1);
+
+    // 31005: turn start grants ignore_defense_attacks at round 8; 20% bonus rounds up (ceil).
+    let mut b5 = fixture(deck(basic_attack()), deck(basic_attack()));
+    b5.players.p1.xian_mo_strategies = vec![31005];
+    let mut s5 = ReplayState::test_from_fixture(&b5);
+    s5.battle_round = Some(8);
+    s5.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!(s5.p1.turn.ignore_defense_attacks, 1);
+    s5.p2.core.defense = 10;
+    let hp0 = s5.p2.core.hp;
+    s5.apply_attack(PlayerSide::P1, 3, 0);
+    // ceil(3 * 120 / 100) = 4, ignoring defense.
+    assert_eq!(s5.p2.core.hp, hp0 - 4);
+    assert_eq!(s5.p2.core.defense, 10);
+
+    // 31010: naming talents grant KuangJian / LianYun / XiaZhangPaiLinShiShengJi from round 6.
+    for (talent, expect) in [(10_096, (1, 0, 0)), (20_096, (0, 2, 0)), (30_096, (0, 0, 1))] {
+        let mut b10 = fixture(deck(basic_attack()), deck(basic_attack()));
+        b10.players.p1.talents = vec![talent];
+        b10.players.p1.xian_mo_strategies = vec![31010];
+        b10.source = Some(crate::fixture::FixtureSource { round: Some(6), ..Default::default() });
+        let s10 = ReplayState::test_from_fixture(&b10);
+        assert_eq!(
+            (s10.p1.sword.frenzy_sword, s10.p1.sword.cloud_chain, s10.p1.fate.next_card_temporary_upgrade),
+            expect
+        );
+    }
+
+    // 31011: 3 dmg at round 8, 5 dmg at round 14.
+    for (round, dmg) in [(8, 3), (14, 5)] {
+        let mut b11 = fixture(deck(basic_attack()), deck(basic_attack()));
+        b11.players.p1.xian_mo_strategies = vec![31011];
+        let mut s11 = ReplayState::test_from_fixture(&b11);
+        s11.battle_round = Some(round);
+        let hp0 = s11.p2.core.hp;
+        s11.modify_sword_intent(PlayerSide::P1, 1);
+        assert_eq!(s11.p2.core.hp, hp0 - dmg);
+    }
+
+    // 31025: activates card element and deals 3 (+ 3 * WuXingActiveNumber from round 13).
+    let fire = original(7_000_069);
+    for (round, dmg) in [(12, 3), (13, 6)] {
+        let mut b25 = fixture(deck(fire.clone()), deck(basic_attack()));
+        b25.players.p1.xian_mo_strategies = vec![31025];
+        b25.players.p1.xian_mo_temp_datas.insert("31025".into(), 0);
+        let mut s25 = ReplayState::test_from_fixture(&b25);
+        s25.battle_round = Some(round);
+        let hp0 = s25.p2.core.hp;
+        s25.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &fire, 0, false);
+        assert_eq!(s25.p2.core.hp, hp0 - dmg);
+    }
+
+    // 31029: round 11 turn 1 start activates all 5 elements when anima >= 5.
+    let mut b29 = fixture(deck(basic_attack()), deck(basic_attack()));
+    b29.players.p1.xian_mo_strategies = vec![31029];
+    b29.players.p1.initial_anima = 5;
+    b29.source = Some(crate::fixture::FixtureSource { round: Some(11), ..Default::default() });
+    let mut s29 = ReplayState::test_from_fixture(&b29);
+    assert!(s29.p1.elements.activated_elements.is_empty());
+    s29.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!(s29.p1.elements.activated_elements.len(), 5);
+
+    // 31034: round 11 battle start upgrades first 秘印 card when deck has 1 element.
+    let mut b34 = fixture(deck(fire.clone()), deck(basic_attack()));
+    b34.players.p1.xian_mo_strategies = vec![31034];
+    b34.source = Some(crate::fixture::FixtureSource { round: Some(11), ..Default::default() });
+    let s34 = ReplayState::test_from_fixture(&b34);
+    assert_eq!(s34.test_actor_card(PlayerSide::P1, 0).id, 7_010_069);
+
+    // 31045: on-play hpCost deals hpCost / 2 damage from round 8.
+    let cost_card = original(10_000_005); // hpCost > 0
+    if cost_card.hp_cost.unwrap_or(0) >= 2 {
+        let mut b45 = fixture(deck(cost_card.clone()), deck(basic_attack()));
+        b45.players.p1.xian_mo_strategies = vec![31045];
+        let mut s45 = ReplayState::test_from_fixture(&b45);
+        s45.battle_round = Some(8);
+        let hp0 = s45.p2.core.hp;
+        s45.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &cost_card, 0, false);
+        assert_eq!(s45.p2.core.hp, hp0 - cost_card.hp_cost.unwrap_or(0) / 2);
+    }
+
+    // 33007: turn 3 grants temporary guard 2 (survives turn 3 start, clears on turn 4 start).
+    let mut b07 = fixture(deck(basic_attack()), deck(basic_attack()));
+    b07.players.p1.xian_mo_strategies = vec![33007];
+    let mut s07 = ReplayState::test_from_fixture(&b07);
+    s07.apply_turn_start_phases(PlayerSide::P1);
+    s07.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!((s07.p1.core.guard, s07.p1.core.temporary_guard), (0, 0));
+    s07.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!((s07.p1.core.guard, s07.p1.core.temporary_guard), (2, 2));
+    assert_eq!(s07.p1.core.hp, 18);
+    s07.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!((s07.p1.core.guard, s07.p1.core.temporary_guard), (0, 0));
+}

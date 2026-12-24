@@ -1019,7 +1019,7 @@ fn fork_shares_arc_tables_and_scrubs_all_opponent_private_state_without_starving
     assert_eq!(opp.extra_max_hp, 8);
     assert_eq!(opp.chance, 3);
     assert!(opp.first_replace_free);
-    assert!(opp.perms.is_empty());
+    assert!(opp.perms.keys().all(|k| k == "10024"));
     assert!(opp.daoyun_candidates.is_empty());
     assert!(opp.talent_candidates.is_empty());
     assert!(opp.selected_daoyun.is_empty());
@@ -1266,7 +1266,7 @@ fn post_battle_physique_carries_back_from_engine_for_real_fighters_not_ghost() {
     assert_eq!(m.seats[yanxue_with_physique].perms.get("10023"), Some(&9));
     assert_eq!(m.seats[plain_yanxue].physique_noheal, 0);
     assert_eq!(m.seats[plain_yanxue].perms.get("10023"), None);
-    assert_eq!(m.seats[plain_yanxue].perms.get("10024"), None);
+    assert_eq!(m.seats[plain_yanxue].perms.get("10024"), Some(&6));
 
     let s = &mut m.seats[mirror.p2];
     s.physique_noheal = 0;

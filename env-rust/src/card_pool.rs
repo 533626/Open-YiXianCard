@@ -25,6 +25,12 @@ pub struct PoolEntry {
     pub owner: Option<i64>,
 }
 
+impl PoolEntry {
+    pub(crate) fn belongs_to(&self, sect: i64, career: Option<i64>) -> bool {
+        self.sect == Some(sect) || (career.is_some() && self.career == career)
+    }
+}
+
 #[derive(Deserialize)]
 struct CardRow {
     id: i64,
@@ -39,6 +45,10 @@ struct CardRow {
     career: Option<EnumValue>,
     #[serde(default)]
     level: Option<EnumValue>,
+    #[serde(default)]
+    subcategory: Option<EnumValue>,
+    #[serde(rename = "linkageId", default)]
+    linkage_id: Option<i64>,
     #[serde(rename = "seasonMechanics", default)]
     season_mechanics: Option<Vec<i64>>,
 }
@@ -136,6 +146,14 @@ impl CardPool {
                 continue;
             }
             if row.hidden && row.owner != Some(character_id) {
+                continue;
+            }
+            // DeckCardCountItem.MergeTransferCardKey and YuanGuManager:
+            // only the lower face contributes copies to a transfer family.
+            if season_mechanism == crate::global_env::NO_SEASON_MECHANISM
+                && row.subcategory.as_ref().is_some_and(|v| v.value == crate::cards::TRANSFER)
+                && row.linkage_id.is_some_and(|other| other > 0 && other < row.id)
+            {
                 continue;
             }
             match &row.season_mechanics {
@@ -375,9 +393,7 @@ impl CardPool {
     ) -> std::collections::BTreeMap<i64, i64> {
         let mut out = std::collections::BTreeMap::new();
         for e in &self.entries {
-            let match_sect = e.sect == Some(sect);
-            let match_career = career.is_some() && e.career == career;
-            if match_sect || match_career {
+            if e.belongs_to(sect, career) {
                 out.insert(e.card_id, e.remaining);
             }
         }
@@ -534,10 +550,32 @@ impl CardPool {
         realm_max: i64,
         pred: impl Fn(i64) -> bool,
     ) -> Option<i64> {
+        self.draw_matching(sect, career, realm_max, |e| pred(e.card_id))
+    }
+
+    /// A personal talent draw can cross realm boundaries, never the
+    /// player's pool. Unrestricted events use the existing global template.
+    pub(crate) fn draw_talent(
+        &mut self,
+        personal: Option<(i64, Option<i64>)>,
+        pred: impl Fn(i64) -> bool,
+    ) -> Option<i64> {
+        self.draw_matching(None, None, crate::levels::LEVEL_HUA_SHEN, |e| {
+            personal.is_none_or(|(sect, job)| e.belongs_to(sect, job)) && pred(e.card_id)
+        })
+    }
+
+    fn draw_matching(
+        &mut self,
+        sect: Option<i64>,
+        career: Option<i64>,
+        realm_max: i64,
+        pred: impl Fn(&PoolEntry) -> bool,
+    ) -> Option<i64> {
         let candidates: Vec<usize> = self
             .candidates(sect, career, realm_max)
             .into_iter()
-            .filter(|&i| pred(self.entries[i].card_id))
+            .filter(|&i| pred(&self.entries[i]))
             .collect();
         if candidates.is_empty() {
             return None;
@@ -589,8 +627,14 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../shared/data/original-card-configs.json");
         let p0 = CardPool::from_card_configs(&path, 2_000_004, 42).unwrap();
-        assert_eq!(p0.entries.len(), 322);
-        assert_eq!(p0.remaining_total(), 2450);
+        // The five transfer families have two faces but only 8+8+8+8+6 copies.
+        assert_eq!(p0.entries.len(), 317);
+        assert_eq!(p0.remaining_total(), 2412);
+        let stock = p0.remaining_for_seat(2, Some(7));
+        for (front, copies) in [(3, 8), (7, 8), (11, 8), (25, 8), (19, 6)] {
+            assert_eq!(stock.get(&(11_000_000 + front)), Some(&copies));
+            assert!(!stock.contains_key(&(11_000_001 + front)));
+        }
         let p10 = CardPool::from_card_configs_for_season(&path, 2_000_004, 42, 10).unwrap();
         assert_eq!(p10.entries.len(), 354);
         assert_eq!(p10.remaining_total(), 2672);

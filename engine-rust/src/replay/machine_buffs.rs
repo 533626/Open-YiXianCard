@@ -72,7 +72,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
 impl ReplayPlayer {
     #[inline(always)]
-    fn machine_buff_entries(&self, diagnostic: &BuffCounters) -> [(i64, i64); 330] {
+    fn machine_buff_entries(&self, diagnostic: &BuffCounters) -> [(i64, i64); 331] {
         let star_mask = self
             .astrology
             .star_slots
@@ -423,6 +423,7 @@ impl ReplayPlayer {
             (820, self.fate.xian_mo_5014_triggered),
             (825, self.fate.mo_jian_used_count),
             (833, self.fate.mo_jian_zui_hun),
+            (880, self.fate.ji_jian_dang_triggered),
             (826, self.elements.xian_mo_ji_qu_xue),
             (827, self.fate.xian_mo_33003_triggered),
             (828, self.fate.xian_mo_33008_triggered),
@@ -496,9 +497,9 @@ mod tests {
     fn machine_buff_ids_match_archive_without_key_map_overlap() {
         use serde_json::Value;
 
-        const POST_ARCHIVE_ORIGINAL_BUFF_IDS: [i64; 26] = [
+        const POST_ARCHIVE_ORIGINAL_BUFF_IDS: [i64; 27] = [
             792, 793, 794, 795, 806, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 822, 825, 826, 827,
-            828, 829, 830, 831, 832, 833,
+            828, 829, 830, 831, 832, 833, 880,
         ];
 
         let seen_ids: HashSet<_> = machine_buff_ids().into_iter().collect();

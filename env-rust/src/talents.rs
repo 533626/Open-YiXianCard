@@ -207,10 +207,67 @@ pub fn first_round_extra_draws(table: &TalentTable, talents: &[i64]) -> i64 {
         .sum()
 }
 
-/// Refine rewrite (李㵘 204 凡躯 class): "炼化卡牌时无法获得[修为]，改为加N[体魄]".
+/// Opening card outside the personal pool (TalentDesc_92, 104, 204).
+pub(crate) fn opening_card(table: &TalentTable, tid: i64) -> Option<i64> {
+    let desc = &table.get(tid)?.desc;
+    ["游戏开始时获得一张【", "游戏开始时获得1张【", "初始获得1张【"]
+        .iter()
+        .find_map(|prefix| desc.split_once(prefix)?.1.split_once('】')?.0.parse().ok())
+}
+
+/// Resolve a named replacement and the associated refund from its original description.
+pub(crate) fn apply_conversion(table: &TalentTable, held: &mut [i64], picked: i64) -> bool {
+    let Some(info) = table.get(picked) else { return false };
+    let Some((before, after)) = info.desc.split_once("”转变为“") else { return false };
+    let Some((_, old)) = before.rsplit_once('“') else { return false };
+    let Some((new, _)) = after.split_once('”') else { return false };
+    let Some(slot) = held.iter_mut().find(|id| table.get(**id).is_some_and(|t| t.name == old)) else {
+        return false;
+    };
+    let Some(target) = table.by_id.iter().filter(|(_, t)| t.name == new).map(|(&id, _)| id).min() else {
+        return false;
+    };
+    *slot = target;
+    info.desc.contains(&format!("加回因“{old}”而少加的修为"))
+}
+
+/// Transform copies already held at this boundary. Matching each original
+/// face exactly once prevents a second upgrade in the same window.
+pub(crate) fn transform_on_breakthrough(
+    table: &TalentTable,
+    cards: Option<&crate::cards::CardTable>,
+    player: &mut crate::global_env::SeatState,
+) {
+    let realms = ["", "炼气", "筑基", "金丹", "元婴", "化神"];
+    let Some(realm) = realms.get(player.level as usize) else { return };
+    for &held in &player.talents {
+        let Some(t) = table.get(held) else { continue };
+        let upgrade = desc_number(&t.desc, "每次突破时升级手牌或卡组中的【", t);
+        let change = t.desc.split_once("突破至").and_then(|(_, clause)| {
+            let text = clause.strip_prefix(realm)?.strip_prefix("期时手牌或卡组中的")?;
+            Some((desc_number(text, "【", t)?, desc_number(text, "】变为【", t)?))
+        });
+        if upgrade.is_none() && change.is_none() {
+            continue;
+        }
+        for card in player.hand.iter_mut().chain(&mut player.grid) {
+            if let Some((_, new)) = change.filter(|&(old, _)| *card == old) {
+                *card = new;
+            } else if upgrade == Some(crate::cards::base_id(*card))
+                && cards.is_some_and(|ct| ct.contains(*card + 10_000))
+            {
+                *card += 10_000;
+            }
+        }
+    }
+}
+
+/// Refine rewrite: "炼化卡牌时无法获得[修为]，改为加N[体魄]".
 /// Returns N when any held talent matches the original text pattern.
 pub fn refine_physique_rewrite(table: &TalentTable, talents: &[i64]) -> Option<i64> {
-    if talents.contains(&208) || talents.contains(&209) {
+    if talents.iter().filter_map(|&id| table.get(id))
+        .any(|t| t.desc.contains("加回因") && t.desc.contains("而少加的修为"))
+    {
         return None;
     }
     for &tid in talents {
@@ -244,11 +301,38 @@ pub fn grant_card_on_select(table: &TalentTable, talent_id: i64) -> Option<(i64,
     let end = rest.find(']')?;
     let index: usize = rest[..end].parse().ok()?;
     let card_id = *info.other_params.get(index)?;
-    let count_marker = "获得";
-    let after = &info.desc[info.desc.find(count_marker)? + count_marker.len()..];
-    let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-    let count: i64 = digits.parse().unwrap_or(1);
+    // A parameterized count may use a different index than the granted card.
+    let count = desc_number(&info.desc[..start], "获得", info).unwrap_or(1);
     Some((count.max(1), card_id))
+}
+
+pub(crate) fn sword_offer_count(table: &TalentTable, picked: i64) -> Option<usize> {
+    let info = table.find_by_talent_id(&[picked], 190)?;
+    desc_number(&info.desc, "从随机", info)?.try_into().ok()
+}
+
+// TalentConfig 10109..50109 are the resolved marks read by
+// ReadyCardPreview and replay::innate_mark_elements. Their order differs
+// from the element tags used by the deck and from 111's card list.
+pub(crate) const INNATE_MARKS: [(&str, i64); 5] = [
+    ("metal", 10109), ("water", 20109), ("wood", 30109), ("fire", 40109), ("earth", 50109),
+];
+
+pub(crate) fn battle_talents(held: &[i64], element: Option<&str>) -> Vec<i64> {
+    let mut ids = held.to_vec();
+    if let Some(slot) = ids.iter_mut().find(|id| **id == 109) {
+        if let Some((_, id)) = INNATE_MARKS.iter().find(|(e, _)| Some(*e) == element) {
+            *slot = *id;
+        }
+    }
+    ids
+}
+
+pub(crate) fn innate_grant(info: &TalentInfo, element: &str, no_season: bool) -> Option<i64> {
+    // TalentDesc_111 lists the base ids but explicitly gives a tier.
+    let base = crate::xian_mo::innate_lingzhen_card(element)?;
+    let grade = if no_season { desc_number(&info.desc, "对应的", info)? } else { 1 };
+    Some(base + (grade - 1) * 10_000)
 }
 
 fn desc_number(desc: &str, marker: &str, table: &TalentInfo) -> Option<i64> {
@@ -445,6 +529,31 @@ pub enum DrawEffectOnSelect {
         min_realm: i64,
     },
     Opportunity(i64, i64),
+    HealingSect(i64),
+    Activation(i64),
+}
+
+/// No-season exclusive draws use the same pool and debit as other
+/// select-time draws. Their qualifiers come from the original description.
+pub(crate) fn no_season_draw(table: &TalentTable, id: i64) -> Option<DrawEffectOnSelect> {
+    if let Some(effect) = select_draw_effect(table, id) {
+        return Some(effect);
+    }
+    let t = table.get(id)?;
+    let count = desc_number(&t.desc, "抽", t)?;
+    if t.desc.contains("张可加生命的门派牌") {
+        return Some(DrawEffectOnSelect::HealingSect(count));
+    }
+    if t.desc.contains("张含[激活]相关效果的牌") {
+        return Some(DrawEffectOnSelect::Activation(count));
+    }
+    let fragment = ["云剑", "星弈", "火灵"].into_iter().find(|name| {
+        t.desc.contains(&format!("张{name}牌")) || t.desc.contains(&format!("张“{name}”牌"))
+    })?;
+    Some(DrawEffectOnSelect::Named {
+        count, fragment: fragment.to_owned(), life_cost: 0,
+        min_realm: if t.desc.contains("金丹期以上") { 3 } else { 1 },
+    })
 }
 
 /// Systematic decode for card draws triggered immediately upon talent selection.

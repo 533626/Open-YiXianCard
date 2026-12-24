@@ -15,12 +15,19 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         }
         let actor = self.actor(side);
         let base = super::support::normalized_base_id(card);
-        self.xian_mo_effective_at(side, 31001, 6)
-            && actor.deck.slots.iter().take(4).any(|slot| {
-                slot.card.id != 0
-                    && super::support::normalized_base_id(&slot.card) == base
-                    && super::support::is_sword_card(actor, &slot.card)
-            })
+        if actor.identity.xian_mo_strategies.contains(&31001) {
+            if let Some(round) = self.battle_round {
+                if round >= 6 {
+                    let count = if round >= 99 { 4 } else { 2 };
+                    return actor.deck.slots.iter().take(count).any(|slot| {
+                        slot.card.id != 0
+                            && super::support::normalized_base_id(&slot.card) == base
+                            && super::support::is_sword_card(actor, &slot.card)
+                    });
+                }
+            }
+        }
+        false
     }
 
     pub(super) fn xian_mo_31022_gain(&mut self, side: crate::model::PlayerSide, delta: i64) -> i64 {
@@ -138,8 +145,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         if has_35003 && slot as i64 == fu_mo_grid(self, 35003) {
             // CardActionBase.cs:1361 consumes a parameter on every marked play.
             // Only the first use selects a hand card. Preserve duplicate slots.
-            let hand = &self.initial_hand_card_ids
-                [usize::from(actor_side == crate::model::PlayerSide::P2)];
+            let hand = self.opening_hand(actor_side);
             let options = if repetition_ctx.was_slot_used || hand.is_empty() {
                 vec![-1]
             } else if hand.iter().any(|&id| id <= 0) {
@@ -238,7 +244,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 1,
             );
         }
-        if card.anima.unwrap_or(0) < 0 && self.is_xian_mo_effective(actor_side, 31037, 12) {
+        if card.anima.unwrap_or(0) < 0 && self.is_xian_mo_effective(actor_side, 31037, 10) {
             self.modify_momentum(actor_side, 2);
         }
         if !is_temporary
@@ -246,6 +252,15 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             && super::original_config::original_card_has_hp_gain(card.id)
         {
             self.actor_mut(actor_side).status.recovery += 1;
+        }
+        if self.is_xian_mo_effective(actor_side, 31045, 8) {
+            let hp_cost = card.hp_cost.unwrap_or(0);
+            if hp_cost > 0 {
+                let damage = hp_cost / 2;
+                if damage > 0 {
+                    self.apply_damage(actor_side, damage, false, false, false);
+                }
+            }
         }
         if super::support::normalized_base_id(card) == 381
             && card.rarity.unwrap_or(0) >= 1
@@ -270,12 +285,10 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         }
         if super::original_config::original_card_desc_contains_rear_move_word(card.id)
             && self.is_xian_mo_effective(actor_side, 31023, 10)
-            && self.actor(actor_side).fate.xian_mo_31023_triggered == 0
         {
             let foe = super::support::opponent_side(actor_side);
             let stacks = self.actor(foe).status.internal_injury.max(0);
             if stacks > 0 {
-                self.actor_mut(actor_side).fate.xian_mo_31023_triggered = 1;
                 self.modify_actor_hp(foe, -stacks, false, false);
             }
         }
@@ -283,18 +296,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             && self.actor(actor_side).identity.xian_mo_strategies.contains(&7152)
         {
             self.gain_anima(actor_side, 1);
-        }
-        if self.is_xian_mo_effective(actor_side, 31033, 6) {
-            let base_id = super::support::normalized_base_id(card);
-            if matches!(base_id, 7_000_009 | 7_000_069) {
-                let amount = self.actor(actor_side).core.anima.max(0)
-                    + self.actor(actor_side).core.defense.max(0);
-                if amount > 0 {
-                    let foe = super::support::opponent_side(actor_side);
-                    self.modify_actor_hp(foe, -amount, false, false);
-                    self.modify_actor_max_hp(foe, -amount);
-                }
-            }
         }
         if self
             .actor(actor_side)
@@ -307,6 +308,19 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         {
             for element in super::support::elements_in_card_name(card) {
                 self.add_direct_element_activation(actor_side, element);
+            }
+            let mut damage = 3i64;
+            if self.is_xian_mo_effective(actor_side, 31025, 13) {
+                let elems = &self.actor(actor_side).elements;
+                let active_total = elems.activated_metal.max(0)
+                    + elems.activated_wood.max(0)
+                    + elems.activated_water.max(0)
+                    + elems.activated_fire.max(0)
+                    + elems.activated_earth.max(0);
+                damage += active_total * 3;
+            }
+            if damage > 0 {
+                self.apply_damage(actor_side, damage, false, false, false);
             }
         }
         if self.is_xian_mo_effective(actor_side, 31028, 8)
@@ -343,7 +357,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 }
             }
         }
-        if self.is_xian_mo_effective(actor_side, 31034, 12) {
+        if self.is_xian_mo_effective(actor_side, 31034, 11) {
             let base_id = super::support::normalized_base_id(card);
             if (7_000_068..=7_000_072).contains(&base_id)
                 && super::support::wu_xing_count_in_deck(self.actor(actor_side)) == 1
@@ -359,23 +373,17 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         player: &crate::fixture::FixturePlayerView<'_>,
     ) {
         if self.is_xian_mo_effective(actor_side, 31004, 10) {
-            self.gain_defense(actor_side, 3);
+            self.gain_defense(actor_side, 5);
             self.upgrade_first_battle_deck_card(actor_side, |card| card.name.contains("剑阵"));
         }
-        if player.xian_mo_strategies.contains(&31010) {
-            let has_19 = self
-                .actor(actor_side)
-                .deck
-                .slots
-                .iter()
-                .any(|slot| slot.card.id == 19);
-            if !has_19 {
-                let amount = if self.is_xian_mo_effective(actor_side, 31010, 12) {
-                    4
-                } else {
-                    1
-                };
-                self.gain_anima(actor_side, amount);
+        if self.is_xian_mo_effective(actor_side, 31010, 6) {
+            let talents = self.actor(actor_side).identity.talents.clone();
+            if talents.contains(&10_096) {
+                self.actor_mut(actor_side).sword.frenzy_sword += 1;
+            } else if talents.contains(&20_096) {
+                self.gain_cloud_chain(actor_side, 2);
+            } else if talents.contains(&30_096) {
+                self.actor_mut(actor_side).fate.next_card_temporary_upgrade += 1;
             }
         }
         if player.xian_mo_strategies.contains(&31021) {
@@ -395,24 +403,13 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 self.actor_mut(actor_side).formations.six_yao_formation += count;
             }
         }
-        if self.is_xian_mo_effective(actor_side, 31027, 13) {
+        if self.is_xian_mo_effective(actor_side, 31027, 12) {
             self.upgrade_first_battle_deck_card(actor_side, |card| card.name.contains("混元"));
         }
-        if self.is_xian_mo_effective(actor_side, 31029, 12) {
+        if self.is_xian_mo_effective(actor_side, 31029, 11) {
             let count = super::support::wu_xing_count_in_deck(self.actor(actor_side));
             if count > 0 {
                 self.gain_anima(actor_side, count);
-            }
-            if count >= 5 {
-                for element in [
-                    super::Element::Metal,
-                    super::Element::Wood,
-                    super::Element::Water,
-                    super::Element::Fire,
-                    super::Element::Earth,
-                ] {
-                    self.add_direct_element_activation(actor_side, element);
-                }
             }
         }
         if player.xian_mo_strategies.contains(&31030) {
@@ -431,6 +428,11 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         }
         if player.xian_mo_strategies.contains(&31032) {
             self.add_direct_element_activation(actor_side, super::Element::Wood);
+        }
+        if self.is_xian_mo_effective(actor_side, 31034, 11)
+            && super::support::wu_xing_count_in_deck(self.actor(actor_side)) == 1
+        {
+            self.upgrade_first_battle_deck_card(actor_side, |card| card.name.contains("秘印"));
         }
         if player.xian_mo_strategies.contains(&31043) {
             self.modify_momentum_limit(actor_side, 6);
@@ -476,6 +478,18 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             if amount > 0 {
                 self.modify_actor_max_hp(side, amount);
                 self.modify_actor_hp(side, amount, false, false);
+            }
+        }
+        if self.is_xian_mo_effective(side, 31033, 6) {
+            let base_id = super::support::normalized_base_id(card);
+            if matches!(base_id, 7_000_009 | 7_000_069) {
+                let anima = self.actor(side).core.anima.max(0);
+                if anima > 0 {
+                    self.gain_defense(side, anima);
+                    let foe = super::support::opponent_side(side);
+                    self.modify_actor_hp(foe, -anima, false, false);
+                    self.modify_actor_max_hp(foe, -anima);
+                }
             }
         }
     }

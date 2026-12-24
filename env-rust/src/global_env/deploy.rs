@@ -22,12 +22,10 @@ fn candidate_bench_consumes_owned_copies_in_execution_order() {
 fn beam_score(own: &SeatState, weight: f64, won: bool, hp: i64, damage: Option<i64>, end: i64) -> f64 {
     let base = (if won { 1.0 } else { 0.0 }) + hp as f64 / 1000.0;
     // Damage is signed from P1. Do not reward a loss without a survival receipt.
-    if weight <= 0.0 || own.level >= 5 || (!won && damage.is_none_or(|d| d.abs() >= own.life)) {
+    if weight <= 0.0 || own.level >= crate::levels::LEVEL_HUA_SHEN || (!won && damage.is_none_or(|d| d.abs() >= own.life)) {
         return base;
     }
-    let cap = own.effective_physique_cap();
-    let banked = if cap > 0 { end.min(cap) } else { end };
-    let gain = (banked - own.perms.get("10023").copied().unwrap_or(0)).max(0);
+    let gain = (own.carried_physique(end) - own.effective_physique()).max(0);
     base + weight * gain as f64
 }
 
@@ -815,7 +813,7 @@ impl MatchState {
     /// cheaper than the full search. The harness below intentionally
     /// mirrors [`Self::beam_deploy_inner`] exactly so the full path
     /// stays 100% bit-identical; only the search differs.
-    pub(super) fn beam_deploy_lite_inner(
+    pub fn beam_deploy_lite_inner(
         &self,
         seat: usize,
         pool: &[i64],

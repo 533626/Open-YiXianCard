@@ -3,9 +3,8 @@
 use crate::global_env::{stream_seed, GamePhase, GlobalError, GlobalResult, MatchState};
 
 impl MatchState {
-    /// Apply one battle result to a seat: the loser pays life damage by the
-    /// fitted formula (cap floor(1.5r+7) is exact; the base formula is the
-    /// campaign fit, marked as such), the winner pays nothing.
+    /// In normal games use the engine's unmodified debit. Preserve the
+    /// separate seasonal fallback for historical trajectories.
     /// Fallback for battles the engine could not settle; prefer
     /// [`Self::apply_exact_battle_loss`] with the summary's life ends.
     /// Returns the dealt damage.
@@ -23,9 +22,15 @@ impl MatchState {
         if self.seats[seat].xian_mo.held().contains(&23040) {
             self.seats[seat].xian_mo.curiosity_cap_bonus += 1;
         }
-        let cap = (1.5 * round as f64 + 7.0).floor() as i64;
-        let mut damage = ((1.44 + 0.1159 * hp_delta_abs + 1.071 * round as f64).round() as i64)
-            .clamp(1, cap.max(1));
+        let mut damage = if self.config.season_mechanism == crate::global_env::NO_SEASON_MECHANISM {
+            yixian_engine::replay::LifeSettleDetail::base_for_normal_round(
+                round as i64, hp_delta_abs as i64,
+            )
+        } else {
+            let cap = (1.5 * round as f64 + 7.0).floor() as i64;
+            ((1.44 + 0.1159 * hp_delta_abs + 1.071 * round as f64).round() as i64)
+                .clamp(1, cap.max(1))
+        };
         if let Some(w) = winner {
             if self
                 .seats
@@ -84,7 +89,7 @@ impl MatchState {
             s.life -= dealt;
             dealt
         };
-        self.life_loss_downstream(seat, dealt);
+        self.life_loss_downstream(seat, dealt, true);
         let lock_reward = {
             let s = &self.seats[seat];
             if s.life > 0 || s.life_lock_used {
@@ -153,7 +158,7 @@ impl MatchState {
                 s.life_lock_used = true;
             }
         }
-        self.life_loss_downstream(seat, actual_dealt);
+        self.life_loss_downstream(seat, actual_dealt, true);
         // Native replay AI seats consume the lock, but the replay window
         // shows neither the card grant nor its cultivation cost for 65/83.
         if let Some(tid) = survival.filter(|id| {
@@ -177,7 +182,7 @@ impl MatchState {
     pub(in crate::global_env) fn trigger_life_loss_since(&mut self, seat: usize, before: i64) {
         let lost = before - self.seats[seat].life;
         if lost > 0 {
-            self.life_loss_downstream(seat, lost);
+            self.life_loss_downstream(seat, lost, false);
         }
     }
 
@@ -191,8 +196,7 @@ impl MatchState {
     /// every `op[0]` accumulated life draws 1 card; remainder kept
     /// in the row's accumulator field.
     pub(crate) fn accum_threshold_draws(&mut self, seat: usize, dealt: i64, id: i64, fb: i64) {
-        let st = &mut self.seats[seat].xian_mo;
-        if !st.held().contains(&id) {
+        if !self.seats[seat].xian_mo.held().contains(&id) {
             return;
         }
         let threshold = self
@@ -203,13 +207,32 @@ impl MatchState {
         if threshold <= 0 {
             return;
         }
+        let cap = self
+            .xianmo
+            .as_ref()
+            .and_then(|t| t.strategy(id))
+            .and_then(|r| r.other_params.get(1).copied());
+        let st = &mut self.seats[seat].xian_mo;
+        let already = st.counters.get(&id).copied().unwrap_or(0);
+        if let Some(limit) = cap {
+            if already >= limit {
+                return;
+            }
+        }
         let acc = st.temp_datas.entry(id).or_insert(0);
         *acc += dealt;
-        let draws = *acc / threshold;
+        let mut draws = *acc / threshold;
         if draws <= 0 {
             return;
         }
         *acc %= threshold;
+        if let Some(limit) = cap {
+            draws = draws.min((limit - already).max(0));
+            if draws <= 0 {
+                return;
+            }
+            st.counters.insert(id, already + draws);
+        }
         if let Some(Some(pool)) = self.pools.get_mut(seat) {
             let sect = self.seats[seat].profile.character_id / 1_000_000;
             let career = self.seats[seat].career_id;
@@ -222,12 +245,22 @@ impl MatchState {
         }
     }
 
-    pub(in crate::global_env) fn life_loss_downstream(&mut self, seat: usize, dealt: i64) {
+    fn life_loss_downstream(&mut self, seat: usize, dealt: i64, combat: bool) {
+        // See 2026-11-campaign-sim-evidence: 151 accumulates across losses,
+        // and the 19 combat draw does not block the regular settlement deal.
+        let normal = self.config.season_mechanism == crate::global_env::NO_SEASON_MECHANISM;
         self.accum_threshold_draws(seat, dealt, 30002, 25);
         let Some(table) = &self.talents else { return };
         if let Some(n) = crate::talents::chance_per_life_lost(table, &self.seats[seat].talents) {
             if n > 0 {
-                let granted = dealt / n;
+                let granted = if normal {
+                    let counter = &mut self.seats[seat].loss_chance_counter;
+                    let total = *counter + dealt;
+                    *counter = total % n;
+                    total / n
+                } else {
+                    dealt / n
+                };
                 self.seats[seat].chance += granted;
                 if self.seats[seat].xian_mo.held().contains(&23068) {
                     self.seats[seat].xian_mo.physique_cap_bonus += granted;
@@ -306,6 +339,9 @@ impl MatchState {
                             for _ in 0..draws {
                                 if let Some(c) = pool.draw_any(sect, career, level) {
                                     self.seats[seat].hand.push(c);
+                                    if normal && combat {
+                                        self.seats[seat].battle_field_grants += 1;
+                                    }
                                 }
                             }
                         }
@@ -323,11 +359,12 @@ impl MatchState {
                 self.seats[seat].hand.push(12);
             }
             crate::talents::LifeLockReward::FiveElements => {
+                let personal = self.seats[seat].talent_pool(self.config.season_mechanism);
                 self.seats[seat].exp -= 5;
                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                     let elements = ["metal", "wood", "water", "fire", "earth"];
                     for elem in elements {
-                        if let Some(c) = pool.draw_filtered(None, None, 5, |cid| {
+                        if let Some(c) = pool.draw_talent(personal, |cid| {
                             self.card_traits
                                 .get(&cid)
                                 .map(|ts| ts.iter().any(|t| t == &format!("element:{elem}")))
@@ -347,7 +384,7 @@ impl MatchState {
                 self.seats[seat].extra_max_hp += n;
                 *self.seats[seat]
                     .perms
-                    .entry("10024".to_string())
+                    .entry(crate::global_env::PHYSIQUE_LIMIT.to_string())
                     .or_insert(0) += n;
             }
             crate::talents::LifeLockReward::None => {}
@@ -374,15 +411,36 @@ impl MatchState {
         }
     }
 
-    pub(super) fn apply_win(&mut self, seat: usize, exact_end: Option<i64>) {
+    pub(in crate::global_env) fn apply_win(&mut self, seat: usize, exact_end: Option<i64>) {
         if self.seats[seat].xian_mo.held().contains(&30013) {
-            let gain = self
+            let (gain, cap) = self
                 .xianmo
                 .as_ref()
                 .and_then(|t| t.strategy(30013))
-                .and_then(|r| r.other_params.first().copied())
-                .unwrap_or(2);
-            self.seats[seat].chance += gain;
+                .map(|r| {
+                    (
+                        r.other_params.first().copied().unwrap_or(2),
+                        r.other_params.get(1).copied(),
+                    )
+                })
+                .unwrap_or((2, None));
+            let already = self.seats[seat]
+                .xian_mo
+                .counters
+                .get(&30013)
+                .copied()
+                .unwrap_or(0);
+            let actual = match cap {
+                Some(limit) => gain.min((limit - already).max(0)),
+                None => gain,
+            };
+            if actual > 0 {
+                self.seats[seat].chance += actual;
+                self.seats[seat]
+                    .xian_mo
+                    .counters
+                    .insert(30013, already + actual);
+            }
         }
         if let Some(end) = exact_end {
             if !self.seats[seat].eliminated {

@@ -190,8 +190,8 @@ fn wave11_23051_breakthrough_extra_draw() {
     m.step(0, GlobalAction::SelectTalent { choice_index: 0 })
         .unwrap();
     assert_eq!(m.seats[0].level, 2);
-    assert_eq!(m.seats[0].exp, 15);
-    assert_eq!(m.seats[0].hand.len(), hand0 + 5);
+    assert_eq!(m.seats[0].exp, 14);
+    assert_eq!(m.seats[0].hand.len(), hand0 + 6);
 }
 
 #[test]
@@ -489,7 +489,7 @@ fn final_wave_7121_post_battle_and_cap() {
     let side4 = yixian_engine::SideEndIntents { end_debuff_stacks: 4, ..side.clone() };
     let hp1 = m.seats[0].extra_max_hp;
     m.apply_battle_end_intents(0, &side4, false);
-    assert_eq!(m.seats[0].physique_noheal, 7);
+    assert_eq!(m.seats[0].physique_noheal, 6);
     assert_eq!(m.seats[0].extra_max_hp, hp1);
     m.seats[0].perms.insert("10024".to_string(), 8);
     m.apply_battle_end_intents(0, &side, false);
@@ -655,4 +655,104 @@ fn opportunity_talent_draws_one_voucher_from_its_printed_realm() {
         }
         assert_eq!(seen, expected);
     }
+}
+
+#[test]
+fn build_27644787_env_xianmo_30008_30013_30018_30019_31006_31010_31019() {
+    // 30008 cap: at most 3 cards drawn cumulatively.
+    let mut m = attached(27644);
+    hold(&mut m, 0, 30008);
+    let h0 = m.seats[0].hand.len();
+    m.accum_threshold_draws(0, 150, 30008, 30);
+    assert_eq!(m.seats[0].hand.len(), h0 + 3);
+    assert_eq!(m.seats[0].xian_mo.counters.get(&30008), Some(&3));
+    m.accum_threshold_draws(0, 60, 30008, 30);
+    assert_eq!(m.seats[0].hand.len(), h0 + 3);
+
+    // 30013 cap: at most +12 replace chances cumulatively.
+    let mut m = attached(27645);
+    hold(&mut m, 0, 30013);
+    let c0 = m.seats[0].chance;
+    for _ in 0..8 {
+        m.apply_win(0, None);
+    }
+    assert_eq!(m.seats[0].chance, c0 + 12);
+    assert_eq!(m.seats[0].xian_mo.counters.get(&30013), Some(&12));
+
+    // 30019: Switch active prioritizes spending 2 life instead of chance; disabled uses chance.
+    let mut m = attached(27646);
+    hold(&mut m, 0, 30019);
+    m.phase = GamePhase::Arrange;
+    m.seats[0].chance = 5;
+    m.seats[0].life = 20;
+    m.seats[0].first_replace_free = false;
+    let card = m.seats[0].hand[0];
+    let _ = card;
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].life, 18);
+    assert_eq!(m.seats[0].chance, 5);
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 30019 }).unwrap();
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].life, 18);
+    assert_eq!(m.seats[0].chance, 4);
+
+    // 31006: round 14 upgrades card 15 to 10015.
+    let mut m = attached(27647);
+    hold(&mut m, 0, 31006);
+    m.seats[0].hand = vec![15];
+    m.seats[0].grid = vec![15, 0, 0];
+    let mut hand = m.seats[0].hand.clone();
+    let mut grid = m.seats[0].grid.clone();
+    let (mut life, mut extra, mut exp, mut chance) = (50, 0, 10, 3);
+    let mut rng = crate::offers::OfferRng::new(1);
+    crate::xian_mo::fire_round_start(
+        m.xianmo.as_deref().unwrap(),
+        &mut m.seats[0].xian_mo,
+        1_000_003,
+        14,
+        None,
+        None,
+        &mut hand,
+        &mut grid,
+        &mut life,
+        &mut extra,
+        &mut exp,
+        &mut chance,
+        5,
+        None,
+        &mut rng,
+    )
+    .unwrap();
+    assert_eq!(hand, vec![10_015]);
+    assert_eq!(grid[0], 10_015);
+
+    // 31010: unnamed card 19 gains +1 sword_forging_attack at battle end from round 6.
+    let mut m = attached(27648);
+    hold(&mut m, 0, 31010);
+    m.round = 6;
+    m.seats[0].talents.clear();
+    m.record_sword_forging_after_battle(0, false);
+    assert_eq!(m.seats[0].sword_forging_attack, 1);
+    m.seats[0].talents.push(10_096);
+    m.record_sword_forging_after_battle(0, false);
+    assert_eq!(m.seats[0].sword_forging_attack, 1);
+
+    // 31019: ActiveCountable draws 1 current-realm 后招 card and spends 1 exp (max 1 use).
+    let mut m = attached(27649);
+    hold(&mut m, 0, 31019);
+    m.phase = GamePhase::Arrange;
+    m.seats[0].level = 3;
+    m.seats[0].exp = 10;
+    let h0 = m.seats[0].hand.len();
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 31019 }).unwrap();
+    assert_eq!(m.seats[0].exp, 9);
+    assert_eq!(m.seats[0].xian_mo.counters.get(&31019), Some(&1));
+    assert_eq!(m.seats[0].hand.len(), h0 + 1);
+    let drawn = *m.seats[0].hand.last().unwrap();
+    let info = m.cards.as_ref().unwrap().get(drawn).unwrap();
+    assert!(info.desc.contains("[后招]"));
+    assert!(matches!(
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 31019 }),
+        Err(GlobalError::IllegalAction(_))
+    ));
 }

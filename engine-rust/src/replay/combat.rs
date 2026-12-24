@@ -321,7 +321,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if status == 100
             && requested > 0
-            && self.is_xian_mo_effective(opponent_side(actor_side), 31017, 8)
+            && self.is_xian_mo_effective(opponent_side(actor_side), 31017, 13)
         {
             self.gain_anima(opponent_side(actor_side), 1);
             self.modify_star_power(opponent_side(actor_side), 1);
@@ -426,6 +426,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_meditation_hp_delta(actor_side, amount);
                 self.apply_ronghui_negative_status_mirror(actor_side, status, amount);
                 self.apply_yin_fu_jue_zhen_reflect(actor_side, status, amount);
+                self.apply_xian_mo_31045_negative_gain(actor_side, status, amount);
                 return NegativeStatusMutationReceipt {
                     status,
                     requested,
@@ -476,10 +477,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     fn apply_xian_mo_31045_negative_gain(&mut self, actor_side: PlayerSide, status: i64, actual: i64) {
-        // XianMo 31045 (BattleCharacter.cs:9261): post-reduction delta x 1 to
+        // XianMo 31045 (BattleCharacter.cs:9682, build 27644787):
+        // IsNegativeStateBuff(buffType) checks BuffCategory.Negative (which
+        // includes Min = 367); post-reduction delta x otherParams[2] (1) to
         // the opponent while ZiShenHuiHe (own turn) is up.
         if actual > 0
-            && status != 367
             && super::support::is_negative_state_buff_id(status)
             && self.is_xian_mo_effective(actor_side, 31045, 8)
             && self.is_own_turn(actor_side)

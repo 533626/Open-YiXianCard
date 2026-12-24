@@ -247,7 +247,11 @@ fn xianmo_3005_adds_three_speed_and_wins_initiative() {
 
 #[test]
 fn xianmo_2011_fallback_reduces_damage_and_grants_win_chance() {
-    let mut m = MatchState::new(config(911)).unwrap();
+    let seasonal = |seed| MatchConfig {
+        season_mechanism: XIAN_MO_SEASON_MECHANISM,
+        ..config(seed)
+    };
+    let mut m = MatchState::new(seasonal(911)).unwrap();
     hold_xianmo(&mut m, 0, 2011);
     m.seats[1].life = 100;
     let chance0 = m.seats[0].chance;
@@ -256,18 +260,18 @@ fn xianmo_2011_fallback_reduces_damage_and_grants_win_chance() {
     assert_eq!(m.seats[1].life, 98);
     m.apply_2011_win_chance_bonus(0);
     assert_eq!(m.seats[0].chance, chance0 + 1);
-    let mut m = MatchState::new(config(912)).unwrap();
+    let mut m = MatchState::new(seasonal(912)).unwrap();
     hold_xianmo(&mut m, 0, 2011);
     m.seats[1].life = 100;
     let dealt = m.apply_battle_outcome(1, false, 0.0, 0, Some(0)).unwrap();
     assert_eq!(dealt, 1);
     assert_eq!(m.seats[1].life, 99);
-    let mut m = MatchState::new(config(913)).unwrap();
+    let mut m = MatchState::new(seasonal(913)).unwrap();
     m.seats[1].life = 100;
     let dealt = m.apply_battle_outcome(1, false, 0.0, 1, Some(0)).unwrap();
     assert_eq!(dealt, 3);
     assert_eq!(m.seats[1].life, 97);
-    let mut m = MatchState::new(config(914)).unwrap();
+    let mut m = MatchState::new(seasonal(914)).unwrap();
     hold_xianmo(&mut m, 0, 2011);
     m.seats[1].life = 100;
     let dealt = m.apply_exact_battle_loss(1, 98, 2, None, false).unwrap();
@@ -276,7 +280,7 @@ fn xianmo_2011_fallback_reduces_damage_and_grants_win_chance() {
     let chance0 = m.seats[0].chance;
     m.apply_2011_win_chance_bonus(0);
     assert_eq!(m.seats[0].chance, chance0 + 1);
-    let mut m = MatchState::new(config(915)).unwrap();
+    let mut m = MatchState::new(seasonal(915)).unwrap();
     let chance0 = m.seats[0].chance;
     m.apply_2011_win_chance_bonus(0);
     assert_eq!(m.seats[0].chance, chance0);
@@ -624,16 +628,16 @@ fn xianmo_template_batch_multiadd_and_jicard_use() {
         let mut m = MatchState::new(c).unwrap();
         m.attach(&mut tables).unwrap();
         hold_xianmo(&mut m, 0, 17037);
-        m.seats[0].xian_mo.counters.insert(17037, 13);
+        m.seats[0].xian_mo.counters.insert(17037, 12);
         m.phase = GamePhase::Arrange;
-        m.round = 12;
+        m.round = 11;
         m.seats[0].hand = vec![4000040, 4010040, 4000099, 999];
         assert!(matches!(
             m.step(0, GlobalAction::UseXianMo { strategy_id: 17037 }),
             Err(GlobalError::IllegalAction(_))
         ));
         assert_eq!(m.seats[0].hand, vec![4000040, 4010040, 4000099, 999]);
-        m.round = 13;
+        m.round = 12;
         m.step(0, GlobalAction::UseXianMo { strategy_id: 17037 }).unwrap();
         assert_eq!(m.seats[0].hand, vec![4000099, 4010099, 4000040, 999]);
     }
@@ -1684,4 +1688,26 @@ fn wanxiang_only_rotates_the_opening_sect_pool_after_a_paid_choice() {
     assert_eq!(public[&10_000_090], 8);
     assert!(!public.contains_key(&10_000_102));
     assert!(crate::xian_mo::fixture_strategies(&m.seats[0].xian_mo).is_ok());
+}
+
+#[test]
+fn issue_2_and_4_regression_caps_and_shared_schedule() {
+    let mut cfg = config(1);
+    cfg.season_mechanism = XIAN_MO_SEASON_MECHANISM;
+    let mut m = MatchState::new(cfg).unwrap();
+    let mut tables = crate::tables::EnvTables::load_fixed(std::path::Path::new("..")).unwrap();
+    m.attach(&mut tables).unwrap();
+    let s0 = &m.seats[0].xian_mo.npc_display;
+    for seat in 1..SEAT_COUNT {
+        assert_eq!(&m.seats[seat].xian_mo.npc_display, s0, "seat {seat} schedule must be shared");
+    }
+    for seat in 0..SEAT_COUNT {
+        assert_eq!(m.seats[seat].perms.get(PHYSIQUE_LIMIT), Some(&6), "seat {seat} R1 cap");
+    }
+    let non_dx = (0..SEAT_COUNT).find(|&i| m.seats[i].profile.character_id / 1_000_000 != 4).unwrap();
+    m.seats[non_dx].perms.insert(PHYSIQUE_LIMIT.into(), 6);
+    m.seats[non_dx].physique_noheal = 4;
+    m.seats[non_dx].perms.insert(PHYSIQUE.into(), 4);
+    m.seats[non_dx].add_clamped_physique(10);
+    assert_eq!(m.seats[non_dx].effective_physique(), 6);
 }

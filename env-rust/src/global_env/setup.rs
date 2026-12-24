@@ -382,16 +382,8 @@ impl MatchState {
         let bt_reduced_chance = self.seats[seat].chance < pre_round_seats[seat].chance;
         let mut executed = 0;
         for &card in &plan.replace_cards {
-            if bt_reduced_chance {
-                let is_free_replace = self.seats[seat].first_replace_free
-                    && self
-                        .talents
-                        .as_ref()
-                        .map(|t| t.held_has_talent_id(&self.seats[seat].talents, 18))
-                        .unwrap_or(false);
-                if self.seats[seat].chance <= 0 && !is_free_replace {
-                    break;
-                }
+            if bt_reduced_chance && !self.can_replace(seat) {
+                break;
             }
             if let Some(i) = self.take_bench_card_to_hand(
                 seat,
@@ -664,19 +656,11 @@ impl MatchState {
                 let level = self.seats[seat].level;
                 let exp = self.seats[seat].exp;
                 let chance = self.seats[seat].chance;
-                let talents = self.seats[seat].talents.clone();
-                let char_id = self.seats[seat].profile.character_id;
-                let refine_gives_exp = !((talents.contains(&204) || char_id == 4_000_005)
-                    && !talents.contains(&208)
-                    && !talents.contains(&209));
-                let next_bt: Option<i64> =
-                    crate::levels::need_exp_for(level + 1, &self.levels).or_else(|| match level + 1 {
-                        2 => Some(9),
-                        3 => Some(21),
-                        4 => Some(36),
-                        5 => Some(55),
-                        _ => None,
-                    });
+                let actor = &self.seats[seat];
+                let refine_gives_exp = self.talents.as_deref().and_then(|table| {
+                    crate::talents::refine_physique_rewrite(table, &actor.talents)
+                }).is_none();
+                let shortfall = self.breakthrough_shortfall(actor, self.round);
                 let mut opp_exps: Vec<i64> = self.planning_rivals()
                     .iter()
                     .enumerate()
@@ -691,8 +675,8 @@ impl MatchState {
                     ((med - exp as f64) / 20.0).clamp(-1.0, 1.0)
                 };
                 let round_num = self.round as f64;
-                let lv_f = level as f64 / 5.0;
-                let max_lv_f = if level >= 5 { 1.0 } else { 0.0 };
+                let lv_f = level as f64 / crate::levels::LEVEL_HUA_SHEN as f64;
+                let max_lv_f = if level >= crate::levels::LEVEL_HUA_SHEN { 1.0 } else { 0.0 };
                 let fanqu_f = if refine_gives_exp { 0.0 } else { 1.0 };
                 let ch_f = (chance.min(25) as f64) / 15.0;
                 let rd_f = (round_num.min(20.0)) / 18.0;
@@ -722,12 +706,8 @@ impl MatchState {
                     } else {
                         0
                     };
-                    if refine_gives_exp && level < 5 {
-                        if let Some(bt) = next_bt {
-                            if exp + refined_exp + gain >= bt {
-                                continue;
-                            }
-                        }
+                    if refine_gives_exp && shortfall.is_some_and(|gap| refined_exp + gain >= gap) {
+                        continue;
                     }
                     let star = crate::cards::card_star(c);
                     let base = crate::cards::base_id(c);
@@ -1094,13 +1074,7 @@ impl MatchState {
                 continue;
             }
             for &card in &plans[seat].replace_cards {
-                let is_free_replace = self.seats[seat].first_replace_free
-                    && self
-                        .talents
-                        .as_ref()
-                        .map(|t| t.held_has_talent_id(&self.seats[seat].talents, 18))
-                        .unwrap_or(false);
-                if self.seats[seat].chance <= 0 && !is_free_replace {
+                if !self.can_replace(seat) {
                     break;
                 }
                 if let Some(i) = self.take_bench_card_to_hand(

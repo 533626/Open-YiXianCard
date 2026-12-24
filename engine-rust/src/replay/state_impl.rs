@@ -18,6 +18,9 @@ pub(crate) struct ReplayState<const OBSERVE: bool = true> {
     pub(crate) max_actor_turns: i64,
     pub(crate) decision_tape: Vec<i64>,
     pub(crate) random_fallback_tape: Vec<i64>,
+    // Probes can clone this state. A read in a speculative execution also
+    // invalidates reuse across different retained cards or cultivation.
+    pub(crate) payment_read: std::sync::Arc<std::sync::atomic::AtomicBool>,
     pub(crate) initial_hand_card_ids: [Vec<i64>; 2],
     pub(crate) synthetic_decision_seed: Option<u32>,
     pub(crate) synthetic_decision_sides: Vec<PlayerSide>,
@@ -83,6 +86,27 @@ impl<const OBSERVE: bool> std::fmt::Debug for ReplayState<OBSERVE> {
 }
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
+    fn observe_payment(&self, side: PlayerSide) {
+        if side == PlayerSide::P1 {
+            self.payment_read.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    pub(super) fn opening_hand(&self, side: PlayerSide) -> &Vec<i64> {
+        self.observe_payment(side);
+        &self.initial_hand_card_ids[usize::from(side == PlayerSide::P2)]
+    }
+
+    pub(super) fn opening_hand_count(&self, side: PlayerSide) -> i64 {
+        self.observe_payment(side);
+        self.actor(side).identity.hand_card_count
+    }
+
+    pub(super) fn opening_exp(&self, side: PlayerSide) -> i64 {
+        self.observe_payment(side);
+        self.actor(side).identity.last_round_exp
+    }
+
     #[inline(always)]
     pub(crate) fn is_own_turn(&self, side: PlayerSide) -> bool {
         self.current_actor == side

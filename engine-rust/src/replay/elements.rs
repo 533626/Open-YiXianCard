@@ -735,21 +735,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             413 => {
-                // 火灵•焚花印 Card_413.cs: ModifyBuffValue(JiHuoHuoLing, 1) →
+                // 火灵•焚花印 Card_413.cs (build 27644787): ModifyBuffValue(JiHuoHuoLing, 1) →
                 // Attack(attack + anima/2, attackCount) → HasBuff(ActualDamage)
-                // 时 dst.ModifyMaxHpWithFx(-GetBuffValue(ActualDamage) *
-                // otherParams[0])。ActualDamage(302) 是攻击者身上跨卡持久计数
-                // （BattleCharacter 攻击后累加，CardActionBase.cs:
-                // 4743-4744 OnAfterExecuted 先记入 JiLuZongJiShangZhi 再
-                // RemoveBuff 清零），读值发生在自身攻击之后（含本牌攻击造成
-                // 的实际伤害），故读 turn.actual_damage_carry（残留 + 本卡。
-                // 与 374 火灵斩 / 1_000_030 地煞剑同构）。
+                // 时先 dst.ModifyHp(-ActualDamage * otherParams[0])，再
+                // dst.ModifyMaxHpWithFx(-ActualDamage * otherParams[0])。
                 self.activate_element(actor_side, Element::Fire);
                 let anima_bonus = self.actor(actor_side).core.anima.max(0) / 2;
                 attacked |= self.attack_by_config(actor_side, card, anima_bonus, slot);
                 let actual_damage = self.actor(actor_side).turn.actual_damage_carry;
                 if actual_damage > 0 {
                     let reduction = actual_damage * other_param(card, 0).max(0);
+                    self.modify_target_hp(actor_side, -reduction);
                     self.modify_target_max_hp(actor_side, -reduction);
                 }
             }

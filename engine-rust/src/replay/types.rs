@@ -211,6 +211,7 @@ pub(super) enum ReplayObservationMode {
     #[default]
     None,
     Events,
+    Checkpoint(PlayerSide, ReplayEventKind),
     Parity,
     Frames,
     Detailed,

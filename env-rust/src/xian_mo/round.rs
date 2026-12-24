@@ -555,6 +555,18 @@ pub fn fire_round_start(
             state.temp_datas.insert(*id, 1);
         }
     }
+    if round == 14 && held.contains(&31006) {
+        for card in hand.iter_mut() {
+            if *card == 15 {
+                *card += 10_000;
+            }
+        }
+        for card in grid.iter_mut() {
+            if *card == 15 {
+                *card += 10_000;
+            }
+        }
+    }
     if round == 16 && held.contains(&6018) {
         for card in hand.iter_mut() {
             if *card == 1000057 {
@@ -706,12 +718,6 @@ pub(crate) fn fire_effect_round(
             Ok(())
         }
         "Normal" => {
-            if row.id == 31021 {
-                // The scheduled draw is independent of the battle-start formation.
-                *exp -= 1;
-                hand.push(4_000_014);
-                return Ok(());
-            }
             if row.id == 28001 {
                 let card = row.other_params.get(1).copied().unwrap_or(0);
                 if card != 0 && !hand.contains(&card) && !grid.contains(&card) {
@@ -752,7 +758,7 @@ pub(crate) fn fire_effect_round(
             // XianMoStrategyFunctions.IsXianMoStrategyEffective gates these
             // engine effects in battle. Match grants are applied separately.
             const BATTLE_GATES: &[i64] = &[
-                3012, 7064, 7097, 7099, 7100, 7133, 7139, 23079, 30010, 30017,
+                3012, 7064, 7097, 7099, 7100, 7133, 7139, 23079, 30010, 30015, 30017,
                 31001, 31002, 31003, 31004, 31005, 31006, 31007, 31009, 31010, 31011,
                 31013, 31015, 31017, 31018, 31019, 31022, 31023, 31024, 31026, 31027,
                 31028, 31029, 31030, 31031, 31033, 31034, 31035, 31037, 31038, 31039,

@@ -28,6 +28,18 @@ impl MatchState {
         Ok(self.phase)
     }
 
+    /// Hand threshold observed by the owner and checked by the two draw windows.
+    pub fn effective_hand_cap_for_seat(&self, seat: usize) -> usize {
+        let s = &self.seats[seat];
+        let base = crate::xian_mo::effective_hand_cap(self.xianmo.as_deref(), &s.xian_mo);
+        if self.config.season_mechanism == super::NO_SEASON_MECHANISM {
+            let bonus = s.perms.get(super::HAND_CAP_BONUS).copied().unwrap_or(0);
+            (base as i64 + bonus).max(0) as usize
+        } else {
+            base
+        }
+    }
+
     /// Storage cap on leftover chances, before next round's income.
     pub fn effective_chance_cap_for_seat(&self, seat: usize) -> i64 {
         let s = &self.seats[seat];
@@ -46,10 +58,7 @@ impl MatchState {
         cap.saturating_add(bonus)
     }
 
-    /// Round settlement (exp/chance/natural draws/grid growth), migrated
-    /// from the campaign close-round rules. Talent-granted draws, growth
-    /// and mutation effects are not migrated yet and do not happen here.
-    /// Returns per-seat breakthrough availability by the exp path.
+    /// Issue the next deal and report either legal breakthrough path.
     pub fn settle_round(&mut self) -> GlobalResult<Vec<bool>> {
         if self.phase != GamePhase::RoundSettle {
             return Err(GlobalError::WrongPhase {
@@ -99,8 +108,9 @@ impl MatchState {
             if self.seats[seat].eliminated {
                 continue;
             }
-            if self.seats[seat].profile.character_id / 1_000_000 == 4 {
-                *self.seats[seat].perms.entry("10024".to_string()).or_insert(6) += 5;
+            if let Some(base) = self.seats[seat].profile.natural_physique_limit(done_round) {
+                *self.seats[seat].perms.entry(super::PHYSIQUE_LIMIT.into()).or_insert(base)
+                    += super::CAP_PER_ROUND;
             }
             let fx = self
                 .talents
@@ -206,23 +216,12 @@ impl MatchState {
                     }
                 }
             }
-            let skip_draws = hand_for_natural_draws
-                > crate::xian_mo::effective_hand_cap(
-                    self.xianmo.as_deref(),
-                    &self.seats[seat].xian_mo,
-                );
+            let skip_draws = hand_for_natural_draws > self.effective_hand_cap_for_seat(seat);
             if let Some(Some(pool)) = self.pools.get_mut(seat) {
                 let sect = self.seats[seat].profile.character_id / 1_000_000;
                 let career = self.seats[seat].career_id;
                 let level = self.seats[seat].level;
                 let (sect_n, career_n) = crate::levels::natural_draws(done_round, career.is_some());
-                let sect_n = if next_round >= 12
-                    && self.seats[seat].xian_mo.held().contains(&30018)
-                {
-                    sect_n.saturating_sub(1)
-                } else {
-                    sect_n
-                };
                 let (sect_n, career_n) = if skip_draws {
                     self.seats[seat].exp += (sect_n + career_n) as i64;
                     (0, 0)
@@ -259,21 +258,8 @@ impl MatchState {
                 }
             }
         }
-        let breakthrough: Vec<bool> = self
-            .seats
-            .iter()
-            .map(|s| {
-                !self.levels.is_empty()
-                    && crate::xian_mo::xianmo_breakthrough_available_with_physique(
-                        self.xianmo.as_deref(),
-                        &s.xian_mo,
-                        s.level,
-                        s.exp,
-                        &self.levels,
-                        next_round,
-                        s.effective_physique(),
-                    )
-            })
+        let breakthrough: Vec<bool> = self.seats.iter()
+            .map(|s| !self.levels.is_empty() && self.breakthrough_shortfall(s, next_round) == Some(0))
             .collect();
         if next_round > self.config.max_rounds {
             self.phase = GamePhase::MatchEnd;
