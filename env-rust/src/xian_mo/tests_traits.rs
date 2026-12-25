@@ -431,87 +431,55 @@ fn cooldown_15004_matches_grid0_element() {
 }
 
 #[test]
-fn use_7013_four_way_partial_and_fail_closed() {
+fn use_7013_draws_one_slot_per_category_and_charges_once() {
     let t = tables();
     let cards = card_table();
-    {
-        let mut state = held_state(7013);
-        let mut pool = pool_for_sect(1);
-        let mut chance = 3;
-        let mut life = 100;
-        let mut extra = 0;
-        let mut hand: Vec<i64> = Vec::new();
-        let mut exp = 5;
-        let mut grid: Vec<i64> = vec![];
-        let mut rng = crate::offers::OfferRng::new(1);
-        use_trait(
-            &t, &mut state, 5, 7013, &mut chance, &mut life, &mut extra, &mut hand,
-            &mut exp, &mut grid, Some(&mut pool), Some(&cards), 2, 1, &mut rng,
-        )
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../shared/data/original-card-configs.json");
+    let template = crate::card_pool::CardPool::from_card_configs_for_season(&path, 1_000_006, 7, 10)
         .unwrap();
-        assert_eq!((exp, chance, hand.len()), (1, 3, 4));
-        assert_eq!(state.counters.get(&7013), Some(&1));
-        for &cid in &hand {
-            let info = cards.get(cid).unwrap();
-            assert!(
-                trait_matches(7013, info),
-                "7013 drew non-four-way {}",
-                info.name
-            );
-        }
-    }
-    {
-        let mut state = held_state(7013);
-        let mut pool = pool_for_sect(1);
-        for e in pool.entries.iter_mut() {
-            if let Some(info) = cards.get(e.card_id) {
-                if !info.name.contains("云剑") {
-                    e.remaining = 0;
-                }
+    let categories = ["云剑", "狂剑", "灵剑", "剑阵"];
+    for (level, keep, expected) in [
+        (2, &categories[..], [true; 4]),
+        (1, &categories[..], [true, false, true, false]),
+        (2, &["云剑"][..], [true, false, false, false]),
+        (2, &[][..], [false; 4]),
+    ] {
+        let mut pool = template.clone();
+        for e in &mut pool.entries {
+            if categories.iter().any(|t| e.name.contains(t) && !keep.contains(t)) {
+                e.remaining = 0;
             }
         }
-        let mut chance = 3;
-        let mut life = 100;
-        let mut extra = 0;
-        let mut hand: Vec<i64> = Vec::new();
-        let mut exp = 5;
-        let mut grid: Vec<i64> = vec![];
-        let mut rng = crate::offers::OfferRng::new(1);
-        use_trait(
-            &t, &mut state, 5, 7013, &mut chance, &mut life, &mut extra, &mut hand,
-            &mut exp, &mut grid, Some(&mut pool), Some(&cards), 2, 1, &mut rng,
-        )
-        .unwrap();
-        assert_eq!((exp, hand.len()), (1, 1));
-        assert!(cards.get(hand[0]).unwrap().name.contains("云剑"));
-    }
-    // Empty of all four: fail closed BEFORE paying exp.
-    {
+        pool.unlock(1, None, level);
+        let before = pool.remaining_for_seat(1, None);
         let mut state = held_state(7013);
-        let mut pool = pool_for_sect(1);
-        for e in pool.entries.iter_mut() {
-            if let Some(info) = cards.get(e.card_id) {
-                if trait_matches(7013, info) {
-                    e.remaining = 0;
-                }
+        let (mut chance, mut life, mut extra, mut exp) = (3, 100, 0, 8);
+        let mut hand = Vec::new();
+        let mut rng = crate::offers::OfferRng::new(1);
+        let result = use_trait(
+            &t, &mut state, 6, 7013, &mut chance, &mut life, &mut extra, &mut hand,
+            &mut exp, &mut [], Some(&mut pool), Some(&cards), level, 1, &mut rng,
+        );
+        if keep.is_empty() {
+            assert!(matches!(result, Err(crate::global_env::GlobalError::IllegalAction(_))));
+            assert_eq!((exp, chance, hand.len(), state.counters[&7013]), (8, 3, 0, 0));
+            assert_eq!(pool.remaining_for_seat(1, None), before);
+            continue;
+        }
+        result.unwrap();
+        assert_eq!((exp, chance, hand.len(), state.counters[&7013]), (4, 3, 4, 1));
+        let mut remaining = before;
+        for ((id, token), available) in hand.into_iter().zip(categories).zip(expected) {
+            if available {
+                assert!(cards.get(id).unwrap().name.contains(token));
+                assert!(cards.realm(id) <= level);
+                *remaining.get_mut(&id).unwrap() -= 1;
+            } else {
+                assert_eq!(id, -1, "{token} should give Deviation Syndrome");
             }
         }
-        let mut chance = 3;
-        let mut life = 100;
-        let mut extra = 0;
-        let mut hand: Vec<i64> = Vec::new();
-        let mut exp = 5;
-        let mut grid: Vec<i64> = vec![];
-        let mut rng = crate::offers::OfferRng::new(1);
-        assert!(matches!(
-            use_trait(
-                &t, &mut state, 5, 7013, &mut chance, &mut life, &mut extra, &mut hand,
-                &mut exp, &mut grid, Some(&mut pool), Some(&cards), 2, 1, &mut rng
-            ),
-            Err(crate::global_env::GlobalError::IllegalAction(_))
-        ));
-        assert_eq!((exp, hand.len()), (5, 0));
-        assert_eq!(state.counters.get(&7013), Some(&0));
+        assert_eq!(pool.remaining_for_seat(1, None), remaining);
     }
 }
 

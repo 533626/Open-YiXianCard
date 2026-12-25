@@ -75,6 +75,8 @@ fn reverse_face_replacement_debits_only_the_shared_base() {
     let mut m = attached_economy_match(cfg);
     let mut wave = vec![SeatPlan::default(); SEAT_COUNT];
     m.begin_round_economy(&wave).unwrap();
+    m.seats[0].career_id = Some(7);
+    m.pools[0].as_mut().unwrap().unlock(2, Some(7), 1);
     let stock = |m: &MatchState| m.pools[0].as_ref().unwrap().remaining_for_seat(2, Some(7));
     let mut expected = stock(&m);
     assert!(!expected.contains_key(&11_000_004));

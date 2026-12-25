@@ -92,10 +92,26 @@ fn random_refine_upgrade_samples_physical_slots_after_debit() {
 }
 
 #[test]
+fn round_one_exchange_cannot_draw_from_a_preset_painter_job() {
+    let mut cfg = config(42);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(4_000_002, 4).unwrap();
+    let mut m = attached_economy_match(cfg);
+    assert_eq!(m.seats[0].career_id, None);
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    let id = *m.seats[0].hand.last().unwrap();
+    assert_eq!(m.cards.as_ref().unwrap().get(id).unwrap().sect, Some(4));
+    assert!(m.pools[0].as_ref().unwrap().live_entries().all(|e| e.career != Some(4)));
+}
+
+#[test]
 fn rotation_pool_replacement_debits_the_paid_family() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../shared/data/original-card-configs.json");
-    for (source, season, expected) in [(10_010_016, 10, 3), (9_010_008, 10, 2), (10_010_016, 0, 2)] {
+    for (source, season, level, expected) in [
+        (10_010_016, 10, 1, 0), (9_010_008, 10, 1, 0),
+        (10_010_016, 10, 2, 3), (9_010_008, 10, 2, 2), (10_010_016, 0, 2, 2),
+    ] {
         let mut cfg = config(401);
         cfg.season_mechanism = season;
         cfg.roster[0].character_id = 4_000_005;
@@ -106,7 +122,7 @@ fn rotation_pool_replacement_debits_the_paid_family() {
         let before = pool.remaining_for_seat(4, Some(6))[&key];
         m.pools = vec![Some(pool); SEAT_COUNT];
         m.phase = GamePhase::Arrange;
-        m.seats[0].level = 1;
+        m.seats[0].level = level; // Both source families unlock at Foundation.
         m.seats[0].career_id = Some(6);
         m.seats[0].chance = 1;
         m.seats[0].hand = vec![source];
@@ -318,6 +334,7 @@ fn lingzhi_tier3_field_and_water() {
     assert_ne!(transformed, 9000001);
     assert_eq!(transformed / 10000 % 100, 2, "must be tier 3 (20000)");
 
+    m.seats[0].career_id = Some(6);
     m.seats[0].grid[0] = 9020015;
     m.seats[0].exp = 10;
     let hand_before = m.seats[0].hand.len();
@@ -326,9 +343,11 @@ fn lingzhi_tier3_field_and_water() {
     assert_eq!(m.seats[0].exp, 10 + 2 - 2);
     assert_eq!(
         m.seats[0].hand.len(),
-        hand_before + 2 + 2,
-        "2 natural draws + 2 field growth cards"
+        hand_before + 3 + 2,
+        "2 sect draws + 1 job draw + 2 field growth cards"
     );
+    assert!(m.seats[0].hand[hand_before..hand_before + 2].iter()
+        .all(|&id| crate::cards::is_lingzhi_growing(m.cards.as_ref().unwrap(), id)));
 
     m.phase = GamePhase::Arrange;
     m.seats[0].hand = vec![9020014];
@@ -390,23 +409,9 @@ fn lingzhi_tier3_field_and_water() {
 
 #[test]
 fn huashi_replace_gifts_and_sword_naming() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut cfg = config(105);
-    cfg.roster[1] = ProfileId::new(1_000_005, 3).unwrap();
-    let mut m = MatchState::new(cfg).unwrap();
-    let card_config_path = root.join("../shared/data/original-card-configs.json");
-    m.cards = Some(crate::cards::CardTable::load(&card_config_path).unwrap().into());
-    m.talents = Some(
-        crate::talents::TalentTable::load(
-            &root.join("..").join(crate::tables::TALENT_ARCHIVE),
-        )
-        .unwrap()
-        .into(),
-    );
-    let pool =
-        crate::card_pool::CardPool::from_card_configs(&card_config_path, 2000004, 9999).unwrap();
-    m.pools = vec![Some(pool); SEAT_COUNT];
-    m.phase = GamePhase::Arrange;
+    cfg.roster[1] = ProfileId::new(1_000_005, 4).unwrap();
+    let mut m = attached_economy_match(cfg);
     m.seats[0].chance = 5;
 
     m.seats[0].hand = vec![6000002];
@@ -432,9 +437,7 @@ fn huashi_replace_gifts_and_sword_naming() {
     let up_card = m.seats[0].hand[0];
     assert_eq!(up_card / 10000 % 100, 1, "must be tier 2 (+10000)");
 
-    m.pools[1] = Some(crate::card_pool::CardPool::from_card_configs(
-        &card_config_path, m.seats[1].profile.character_id, 9999,
-    ).unwrap());
+    m.seats[1].level = 5;
     m.seats[1].talents = vec![96];
     let h_before = m.seats[1].hand.len();
     m.step(
@@ -447,9 +450,9 @@ fn huashi_replace_gifts_and_sword_naming() {
     .unwrap();
     assert_eq!(m.seats[1].hand.len(), h_before + 2);
     for &id in &m.seats[1].hand[h_before..] {
-        let c = m.cards.as_ref().unwrap().get(id).unwrap();
-        assert_eq!(c.sect, Some(1));
-        assert!(c.realm >= 4 && c.name.contains('剑'));
+        let card = m.cards.as_ref().unwrap().get(id).unwrap();
+        assert_eq!(card.sect, Some(1));
+        assert!(card.realm >= 4 && card.name.contains('剑'));
     }
 
     m.seats[0].grid = vec![6000011, 6000014, 0, 0, 0, 0, 0, 0];
@@ -1813,6 +1816,28 @@ fn over_cap_converts_natural_draws_but_keeps_the_round_talent_draw() {
         assert_eq!(m.seats[0].hand, expected);
         assert_eq!(m.pools[0].as_ref().unwrap().entries[0].remaining, 1);
     }
+}
+
+#[test]
+fn empty_job_uses_the_third_sect_card_in_a_late_deal() {
+    let mut m = attached_economy_match(config(412));
+    m.round = 12;
+    m.phase = GamePhase::RoundSettle;
+    let seat = &mut m.seats[0];
+    seat.hand.clear();
+    seat.grid.clear();
+    seat.talents.clear();
+    seat.career_id = Some(5);
+    let entries = (4_000_001..=4_000_004).map(|id: i64| crate::card_pool::PoolEntry {
+        card_id: id, sect: Some(2), career: None, name: id.to_string(), owner: None,
+        min_realm: 1, remaining: 1,
+    }).collect();
+    let mut pool = crate::card_pool::CardPool::from_entries(entries, 1);
+    pool.unlock(2, Some(5), 1);
+    m.pools[0] = Some(pool.clone());
+    let expected: Vec<_> = (0..4).map(|_| pool.draw(Some(2), None, 1).unwrap()).collect();
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].hand, expected);
 }
 
 #[test]

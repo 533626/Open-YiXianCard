@@ -256,11 +256,15 @@ pub fn cleans_pool(table: &CardTable, card_id: i64) -> bool {
 /// DeckCardCountItem.GetReplaceDeleteCount: rotation pools remove one extra
 /// copy when the source has InvalidCareer (ordinary practice/ranked modes).
 pub fn replace_pool_debit(table: &CardTable, card_id: i64, season: i64) -> i64 {
-    if !cleans_pool(table, card_id) {
+    // An explicit addition can put a hidden or Change card in an active pile.
+    // The pool clips this request to actual unlocked stock.
+    if season < 9 && !cleans_pool(table, card_id)
+        || matches!(base_id(card_id), 6_000_002 | 6_000_009 | 6_000_010 | 6_000_015 | 421)
+    {
         return 0;
     }
     let base = table.get(base_id(card_id)).or_else(|| table.get(card_id));
-    if season >= 9 && base.is_some_and(|card| card.career.unwrap_or(0) == 0) {
+    if season >= 9 && base.is_some_and(|card| card.sect.is_some() || card.career.unwrap_or(0) == 0) {
         3
     } else {
         2
@@ -611,6 +615,15 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../shared/data/original-card-configs.json");
         CardTable::load(&path).unwrap()
+    }
+
+    #[test]
+    fn rotation_exchange_debit_respects_card_type_and_exceptions() {
+        let t = table();
+        for (id, n) in [(1_000_001, 3), (6_000_001, 2), (34, 3), (7_000_109, 3),
+                        (6_000_002, 0), (6_000_009, 0), (6_000_010, 0), (6_000_015, 0), (421, 0)] {
+            assert_eq!(replace_pool_debit(&t, id, 10), n, "card {id}");
+        }
     }
 
     #[test]

@@ -148,19 +148,8 @@ fn draw_sect_prefer_yuanying(
     level: i64,
     rng: &mut crate::offers::OfferRng,
 ) -> Option<i64> {
-    let preferred: Vec<usize> = pool
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| e.sect == Some(sect) && e.remaining > 0 && e.min_realm >= 4)
-        .map(|(i, _)| i)
-        .collect();
-    if !preferred.is_empty() {
-        let k = preferred[rng.below(preferred.len())];
-        pool.entries[k].remaining -= 1;
-        return Some(pool.entries[k].card_id);
-    }
-    pool.draw(Some(sect), None, level)
+    pool.draw_matching(Some(rng), |e| e.sect == Some(sect) && e.min_realm >= 4)
+        .or_else(|| pool.draw(Some(sect), None, level))
 }
 
 /// Active-use arms for the new-batch `ActiveCountable` ids. Called from
@@ -240,9 +229,7 @@ pub(crate) fn apply_new_active(
             *chance += row.other_params.first().copied().unwrap_or(1);
             let draws = row.other_params.get(1).copied().unwrap_or(1).max(0);
             for _ in 0..draws {
-                if let Some(c) = pool.draw(Some(sect), None, level) {
-                    hand.push(c);
-                }
+                hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
             }
         }
         2012 => {
@@ -252,9 +239,9 @@ pub(crate) fn apply_new_active(
             let pool = pool_required(pool, 2016)?;
             *chance += row.other_params.get(1).copied().unwrap_or(0);
             let bump = row.other_params.first().copied().unwrap_or(4);
-            for e in pool.entries.iter_mut() {
-                if e.min_realm == level {
-                    e.remaining += bump;
+            for i in 0..pool.entries.len() {
+                if pool.entries[i].min_realm == level && pool.belongs(i) {
+                    pool.add_stock(i, bump);
                 }
             }
         }
@@ -289,11 +276,7 @@ pub(crate) fn apply_new_active(
         7062 => {
             let pool = pool_required(pool, 7062)?;
             *chance /= 2;
-            for e in pool.entries.iter_mut() {
-                if e.min_realm == 2 {
-                    e.remaining = 0;
-                }
-            }
+            pool.remove_realm(2);
         }
         7070 => {
             *exp -= 3;

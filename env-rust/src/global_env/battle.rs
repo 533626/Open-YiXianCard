@@ -456,8 +456,11 @@ impl MatchState {
     /// so beam still saw last round's public grid, and before battles so the
     /// fight uses this round's puppet formation. Life is left alone.
     pub fn apply_puppet_overlay(&mut self) {
-        self.recorded_board_round.fill(None);
+        self.restore_puppet_seats();
         let snaps = std::mem::take(&mut self.puppet_overlay);
+        if self.phase == GamePhase::MatchEnd {
+            return;
+        }
         for (seat, snap) in snaps.into_iter().enumerate() {
             let Some(snap) = snap else { continue };
             if seat >= self.seats.len() || self.seats[seat].eliminated {
@@ -482,6 +485,10 @@ impl MatchState {
                 .filter(|&c| c > 0 && yixian_engine::original_card_definition_by_id(c).is_some())
                 .collect();
             let s = &mut self.seats[seat];
+            // Even battle-end hooks can draw. A recorded fighter must never
+            // consume the simulated seat's stock or unlock a different sect.
+            let pool = self.pools.get_mut(seat).and_then(Option::take);
+            self.puppet_backups.push((seat, s.clone(), pool));
             s.level = snap.level.max(1);
             s.exp = snap.exp;
             s.extra_max_hp = snap.extra_max_hp;
@@ -528,6 +535,26 @@ impl MatchState {
                 g.resize(s.grid.len(), 0);
             }
             s.grid = g;
+        }
+    }
+
+    pub(super) fn restore_puppet_seats(&mut self) {
+        for (seat, original, pool) in self.puppet_backups.drain(..) {
+            let s = &mut self.seats[seat];
+            let fighter = std::mem::replace(s, original);
+            // Keep the battle result, including spent one-shot protections.
+            s.life = fighter.life;
+            s.life_lock_used = fighter.life_lock_used;
+            s.survival_used = fighter.survival_used;
+            s.jiangsha_used = fighter.jiangsha_used;
+            s.xian_mo.armed_3013 = fighter.xian_mo.armed_3013;
+            s.eliminated = fighter.eliminated;
+            s.placement = fighter.placement;
+            s.last_opponent_grid = fighter.last_opponent_grid;
+            if let Some(slot) = self.pools.get_mut(seat) {
+                *slot = pool;
+            }
+            self.recorded_board_round[seat] = None;
         }
     }
 
@@ -637,6 +664,17 @@ impl MatchState {
     }
 
     pub(super) fn run_round_battles_with_initiative_options(
+        &mut self,
+        capture_own_board: bool,
+        capture_public_boards: bool,
+        ready: &[Option<ReadyStock>],
+    ) -> GlobalResult<RoundBattlesWithInitiativeCaptureResult> {
+        let result = self.fight_round(capture_own_board, capture_public_boards, ready);
+        self.restore_puppet_seats();
+        result
+    }
+
+    fn fight_round(
         &mut self,
         capture_own_board: bool,
         capture_public_boards: bool,
@@ -1078,9 +1116,7 @@ impl MatchState {
                     if s.hand.len() >= limit {
                         continue;
                     }
-                    if let Some(c) = pool.draw_any(sect, career, level) {
-                        s.hand.push(c);
-                    }
+                    s.hand.push(pool.ordinary(sect, career, level));
                 }
             }
         }
@@ -1234,9 +1270,7 @@ impl MatchState {
                             let career = s.career_id;
                             let level = s.level;
                             for _ in 0..draws {
-                                if let Some(c) = pool.draw_any(sect, career, level) {
-                                    s.hand.push(c);
-                                }
+                                s.hand.push(pool.ordinary(sect, career, level));
                             }
                         }
                         if s.xian_mo.held().contains(&23047) {

@@ -91,6 +91,46 @@ fn wave11_23041_talent19_opens_pick_and_23068_cap_bonus() {
 }
 
 #[test]
+fn pending_23041_resolves_after_the_last_copy_is_spent() {
+    let mut m = attached(11002);
+    hold(&mut m, 0, 23041);
+    m.seats[0].talents = vec![19];
+    m.seats[0].hand.clear();
+    let last = 4_000_002;
+    let mut entry = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .live_entries()
+        .find(|e| e.card_id == last)
+        .unwrap()
+        .clone();
+    entry.remaining = 1;
+    let mut pool = crate::card_pool::CardPool::from_entries(vec![entry], 11);
+    pool.unlock(2, None, 1);
+    m.pools[0] = Some(pool);
+    m.apply_life_damage(0, 36).unwrap();
+    let pick = m.seats[0].xian_mo.pending_card_pick.as_ref().unwrap();
+    assert_eq!(pick.candidates, [last]);
+
+    let mut exchange = m.clone();
+    exchange.seats[0].hand.push(last);
+    exchange.seats[0].chance = 2;
+    exchange.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    assert_eq!(exchange.seats[0].hand, [-1]);
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].hand, [last, -1]);
+    for state in [&mut m, &mut exchange] {
+        assert_eq!(state.pools[0].as_ref().unwrap().remaining_total(), 0);
+        state.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+        assert!(state.seats[0].xian_mo.pending_card_pick.is_none());
+        assert_eq!(state.pools[0].as_ref().unwrap().remaining_total(), 0);
+    }
+    assert_eq!(m.seats[0].hand, [last, -1, -1]);
+    assert_eq!(exchange.seats[0].hand, [-1, -1]);
+}
+
+#[test]
 fn wave11_refine_hooks_23044_and_23060() {
     let mut m = attached(11004);
     hold(&mut m, 0, 23044);

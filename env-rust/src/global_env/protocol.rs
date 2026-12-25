@@ -7,9 +7,7 @@
 //! step atomicity this file proves.
 //!
 //! Bound: `MatchState` equality covers config/round/phase/seats and skips
-//! card pools. Pool draws only happen on success paths after every fallible
-//! check (verified by reading each `step` branch), so an `Err` leaves pools
-//! untouched too; that exclusion is by inspection, not by test.
+//! card pools. Test pool initialization separately on a rejected selection.
 
 use super::*;
 
@@ -609,6 +607,21 @@ fn table_gated_actions_fail_closed_without_tables() {
 
 fn empty_pool() -> crate::card_pool::CardPool {
     crate::card_pool::CardPool::from_entries(vec![], 11)
+}
+
+#[test]
+fn rejected_career_does_not_initialize_the_pool() {
+    let mut m = fresh(GamePhase::CareerSelect);
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../shared/data/original-card-configs.json");
+    let pool = crate::card_pool::CardPool::from_card_configs(&path, 2_000_004, 11).unwrap();
+    m.pools = vec![Some(pool)];
+    let before = serde_json::to_value(&m.pools).unwrap();
+    assert!(matches!(
+        m.step(0, GlobalAction::SelectCareer { career_id: 0 }),
+        Err(GlobalError::IllegalAction(_))
+    ));
+    assert_eq!(serde_json::to_value(&m.pools).unwrap(), before);
 }
 
 /// Selections require their tables: without them the grant cannot be

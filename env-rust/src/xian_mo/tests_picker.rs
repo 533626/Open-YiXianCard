@@ -353,22 +353,30 @@ fn open_pool_pickers_list_current_pool() {
 fn other_career_and_refine_pickers() {
     let t = tables();
     let cards = card_table();
-    {
-        let mut state = held_state(16003);
+    for (id, foreign_card, count) in [(16003, 6_000_004, 4), (11001, 1_000_016, 7)] {
+        let mut state = held_state(id);
         let mut pool = pool_season10();
+        pool.unlock(2, Some(2), 3);
+        // One foreign card in the live piles must not limit a generated offer to that name.
+        pool.add_copies(foreign_card, 1, Some(&cards)).unwrap();
         let mut life = 100;
         let mut hand = Vec::new();
         let mut exp = 5;
         let mut grid = vec![];
         let mut rng = crate::offers::OfferRng::new(1);
-        use_with(&t, &mut state, 5, 16003, &mut life, &mut hand, &mut exp, &mut grid,
+        use_with(&t, &mut state, 5, id, &mut life, &mut hand, &mut exp, &mut grid,
                  Some(&mut pool), Some(&cards), Some(2), 3, &mut rng).unwrap();
         let pick = state.pending_card_pick.clone().unwrap();
-        assert_eq!(pick.candidates.len(), 4);
+        assert!(!pick.remove_from_pool);
+        assert_eq!(pick.candidates.len(), count);
         for c in &pick.candidates {
             let info = cards.get(*c).unwrap();
-            assert!(info.career.is_some() && info.career != Some(2), "16003 other career");
-            assert!(cards.realm(*c) >= 2, "16003 realm >= prev");
+            if id == 16003 {
+                assert!(info.career.is_some() && info.career != Some(2), "16003 other career");
+            } else {
+                assert_eq!(info.sect, Some(1));
+            }
+            assert!(cards.realm(*c) >= 2, "{id} realm >= prev");
         }
     }
     {
@@ -578,6 +586,7 @@ fn effect_round_28002_opens_paid_personal_pool_pick_once() {
     super::actions::check_selectable(&t, t.strategy(28002).unwrap()).unwrap();
     let mut state = held_state(28002);
     let mut pool = pool_season10();
+    pool.unlock(2, Some(2), 4);
     let mut hand = Vec::new();
     let mut grid = vec![0; 3];
     let (mut life, mut hp, mut exp, mut chance) = (100, 0, 5, 3);
@@ -585,12 +594,14 @@ fn effect_round_28002_opens_paid_personal_pool_pick_once() {
     let before = pool.remaining_for_seat(2, Some(2));
     for _ in 0..2 {
         fire_round_start(&t, &mut state, 2_000_004, 13, Some(&mut pool), Some(&cards),
-            &mut hand, &mut grid, &mut life, &mut hp, &mut exp, &mut chance, 5, Some(2), &mut rng).unwrap();
+            &mut hand, &mut grid, &mut life, &mut hp, &mut exp, &mut chance, 4, Some(2), &mut rng).unwrap();
     }
     assert_eq!((hp, exp, chance), (30, 5, 3));
     let pick = state.pending_card_pick.clone().unwrap();
     assert_eq!(pick.strategy_id, 28002);
     assert!(pick.remove_from_pool && !pick.candidates.is_empty());
+    assert!(pick.candidates.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(pick.candidates.iter().all(|&id| cards.realm(id) <= 4));
     assert!(pick.candidates.iter().all(|id| before[id] > 0 && cards.get(*id).is_some_and(|c| c.desc.contains("再次行动") || c.desc.contains("身法"))));
     let chosen = apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
     assert_eq!(hand, vec![chosen]);

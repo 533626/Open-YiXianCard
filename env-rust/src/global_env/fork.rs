@@ -71,6 +71,7 @@ impl MatchState {
     ///   `pools[seat]`, and R1–R7 `Matchmaker` unseen pairings.
     pub fn sanitize_clone_for_seat(&mut self, seat: usize, branch_seed: u64) -> GlobalResult<()> {
         self.seat(seat)?;
+        self.restore_puppet_seats();
         let pinned_pair = self.current_pinned_pair(seat);
         let mid_round = self.pending_pre_round_seats.len() == SEAT_COUNT;
         if mid_round {
@@ -85,7 +86,6 @@ impl MatchState {
         self.pending_round_talent_choices.clear();
         self.pending_round_card_picks.clear();
         self.puppet_overlay.clear();
-        self.recorded_board_round.fill(None);
         self.last_battle_errors.clear();
         for opp in 0..SEAT_COUNT {
             if opp != seat {
@@ -223,7 +223,7 @@ impl MatchState {
                 .is_some_and(|t| t.held_has_talent_id(&clean.talents, 42))
                 .then_some(1);
             let opp_sect = character_id / 1_000_000;
-            let opp_career = clean.pool_career();
+            let opp_career = clean.career_id;
 
             let mut rebuilt_pool = match self.pool_templates.get(opp).and_then(Option::as_ref) {
                 Some(tpl) => {
@@ -238,13 +238,17 @@ impl MatchState {
                         clean.xian_mo.wanxiang_rotated = true;
                     }
                     pool.fitted_weights = was_fitted;
-                    pool.exclude_realm = exclude_realm;
+                    pool.unlock(opp_sect, opp_career, clean.level);
+                    if let Some(realm) = exclude_realm {
+                        pool.remove_realm(realm);
+                    }
                     for &cid in &clean.grid {
                         if cid != 0 {
                             let key = self.cards.as_ref().map_or(cid, |cards| {
                                 crate::cards::pool_key(cards, cid, self.config.season_mechanism)
                             });
-                            pool.delete_by_card_id(key, 1);
+                            // A deployed card reveals its family, not its position.
+                            pool.draw_by_card_id(key, clean.level);
                         }
                     }
                     Some(pool)

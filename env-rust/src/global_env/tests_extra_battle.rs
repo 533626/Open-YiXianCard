@@ -879,6 +879,38 @@ fn public_boards_capture_wire_contract_excludes_mirrors_eliminated_and_private_f
 }
 
 #[test]
+fn fork_samples_hand_without_front_thinning_visible_cards() {
+    let mut m = MatchState::new(config(11)).unwrap();
+    m.pools = vec![None; SEAT_COUNT];
+    m.pool_templates = vec![None; SEAT_COUNT];
+    let (a, b) = (4_000_001, 4_000_002);
+    m.seats[1].grid = vec![a];
+    m.seats[1].hand = vec![b];
+    let entries = [(a, 2), (b, 1)]
+        .map(|(card_id, remaining)| crate::card_pool::PoolEntry {
+            name: card_id.to_string(),
+            card_id,
+            sect: Some(2),
+            career: None,
+            min_realm: 1,
+            remaining,
+            owner: None,
+        });
+    m.pool_templates[1] = Some(std::sync::Arc::new(entries.into()));
+
+    // Given one visible A, both remaining copies (A, B) are equally likely.
+    // Removing the first A from a shuffled AAB would give A only 1/3 of the time.
+    let mut count = 0;
+    for seed in 0..4096 {
+        let mut branch = m.clone();
+        branch.sanitize_clone_for_seat(0, seed).unwrap();
+        assert_eq!(branch.seats[1].hand.len(), 1);
+        count += usize::from(branch.seats[1].hand[0] == a);
+    }
+    assert!((1888..=2208).contains(&count), "sampled A {count}/4096 times");
+}
+
+#[test]
 fn fork_shares_arc_tables_and_scrubs_all_opponent_private_state_without_starving() {
     use std::sync::Arc;
 

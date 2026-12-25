@@ -7,7 +7,7 @@
 //! transform + `effectRound` Lv2 upgrade (called from
 //! `round.rs`). All transforms replace the source hand card with a
 //! pool card (consuming one pool copy) and keep hand size
-//! unchanged; the pick among candidates is uniform via the round
+//! unchanged; the pick among eligible copies is uniform via the round
 //! RNG, mirroring the trait-draw model. A missing source is
 //! `IllegalAction` (client gate); a missing destination leaves the
 //! source unchanged (the use/cooldown is still consumed, mirroring
@@ -105,35 +105,14 @@ pub(crate) fn transform_34001(
     Ok(())
 }
 
-/// Uniform pick among pool entries matching `pred` (remaining > 0),
-/// consuming one copy; `None` when nothing matches. Entries are
-/// read directly (the trait-draw model), so neither-sect-nor-career
-/// pool groups are not silently dropped.
+/// Uniform pick among eligible physical copies satisfying the predicate.
 fn pick_pool_entry(
     pool: &mut crate::card_pool::CardPool,
     pred: impl Fn(&crate::card_pool::PoolEntry, &CardInfo) -> bool,
     table: &crate::cards::CardTable,
     rng: &mut crate::offers::OfferRng,
 ) -> Option<i64> {
-    let candidates: Vec<usize> = pool
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| {
-            e.remaining > 0
-                && table
-                    .get(e.card_id)
-                    .map(|info| pred(e, info))
-                    .unwrap_or(false)
-        })
-        .map(|(i, _)| i)
-        .collect();
-    if candidates.is_empty() {
-        return None;
-    }
-    let pick = candidates[rng.below(candidates.len())];
-    pool.entries[pick].remaining -= 1;
-    Some(pool.entries[pick].card_id)
+    pool.draw_matching(Some(rng), |e| table.get(e.card_id).is_some_and(|info| pred(e, info)))
 }
 
 /// Rightmost hand index whose card satisfies `pred` (`None` when no
@@ -163,18 +142,8 @@ pub fn apply_transform_active(
             }
             let pool = pool_required(pool, 2005)?;
             for slot in hand.iter_mut() {
-                let original = *slot;
-                let candidates: Vec<usize> = pool
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| e.remaining > 0 && e.card_id != original)
-                    .map(|(i, _)| i)
-                    .collect();
-                if !candidates.is_empty() {
-                    let pick = candidates[rng.below(candidates.len())];
-                    pool.entries[pick].remaining -= 1;
-                    *slot = pool.entries[pick].card_id;
+                if let Some(card) = pool.draw_matching(Some(rng), |e| e.card_id != *slot) {
+                    *slot = card;
                 }
             }
             state.counters.insert(strategy_id, used + 1);
@@ -230,31 +199,11 @@ pub fn apply_transform_cooldown(
                     "xianmo 16023 needs a career card in hand".into(),
                 ));
             };
-            let upgradeable = |e: &crate::card_pool::PoolEntry| {
-                table.contains(e.card_id + 10_000)
-            };
-            let preferred: Vec<usize> = pool
-                .entries
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.remaining > 0 && e.min_realm >= 3 && upgradeable(e))
-                .map(|(i, _)| i)
-                .collect();
-            let candidates: Vec<usize> = if !preferred.is_empty() {
-                preferred
-            } else {
-                pool
-                    .entries
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, e)| e.remaining > 0 && upgradeable(e))
-                    .map(|(i, _)| i)
-                    .collect()
-            };
-            if !candidates.is_empty() {
-                let pick = candidates[rng.below(candidates.len())];
-                pool.entries[pick].remaining -= 1;
-                hand[slot] = pool.entries[pick].card_id + 10_000;
+            let upgradeable = |e: &crate::card_pool::PoolEntry| table.contains(e.card_id + 10_000);
+            let card = pool.draw_matching(Some(rng), |e| e.min_realm >= 3 && upgradeable(e))
+                .or_else(|| pool.draw_matching(Some(rng), upgradeable));
+            if let Some(card) = card {
+                hand[slot] = card + 10_000;
             }
             state.counters.insert(strategy_id, round as i64);
             Ok(())
@@ -293,27 +242,14 @@ pub fn apply_transform_cooldown(
             let source_base = crate::cards::base_id(source);
             let star_off = (crate::cards::card_star(source) - 1) * 10_000;
             let source_realm = table.realm(source);
-            let candidates: Vec<usize> = pool
-                .entries
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| {
-                    e.remaining > 0
-                        && e.sect == Some(sect)
-                        && e.min_realm == source_realm
-                        && e.card_id != source_base
-                        && table
-                            .get(e.card_id)
-                            .map(|i| i.realm == source_realm)
-                            .unwrap_or(false)
-                        && table.contains(e.card_id + star_off)
-                })
-                .map(|(i, _)| i)
-                .collect();
-            if !candidates.is_empty() {
-                let pick = candidates[rng.below(candidates.len())];
-                pool.entries[pick].remaining -= 1;
-                hand[slot] = pool.entries[pick].card_id + star_off;
+            if let Some(card) = pool.draw_matching(Some(rng), |e| {
+                e.sect == Some(sect)
+                    && e.min_realm == source_realm
+                    && e.card_id != source_base
+                    && table.get(e.card_id).is_some_and(|i| i.realm == source_realm)
+                    && table.contains(e.card_id + star_off)
+            }) {
+                hand[slot] = card + star_off;
             } else {
                 let mut fallback: Vec<i64> = table
                     .names_by_id().into_keys()

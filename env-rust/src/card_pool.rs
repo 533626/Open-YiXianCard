@@ -1,20 +1,15 @@
-//! Personal card pool and draws, migrated from the campaign pool rules.
-//!
-//! Pool composition (name groups, sect/career/realm filtering, season
-//! exclusion, 8/6/4 copy counts) is anchored in live evidence. Because the
-//! client has no explicit realm draw weight table, draws here weight by
-//! remaining copies only and should not be assumed to match any fitted
-//! approximation of the original draw mechanism.
+//! Personal card catalog and two ordered piles of unlocked copies.
+mod order;
 
 use std::collections::BTreeMap;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::global_env::{splitmix64, GlobalError, GlobalResult};
 
 const PILL4_NAMES: [&str; 5] = ["悟道丹", "洗髓丹", "锻体玄丹", "锻体丹", "还魂丹"];
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PoolEntry {
     pub name: String,
     pub card_id: i64,
@@ -81,17 +76,22 @@ pub fn fitted_realm_weight(realm_max: i64, card_realm: i64) -> f64 {
     }
 }
 
-#[derive(Debug, Clone)]
+/// A personal catalog with two piles. Call [`Self::unlock`] at setup, job
+/// selection and breakthroughs. Once bound, draw arguments only filter stock.
+/// Clone or serialize for exact replay. Reseed for an independent rollout.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CardPool {
+    /// Catalog including future unlocks. Once assigned, mutate stock through the pool methods.
     pub entries: Vec<PoolEntry>,
     rng_state: u64,
+    order: order::Order,
     /// Immutable season-nine supply, shared independently of all drawn stock.
     pub(crate) wanxiang: Option<(i64, std::sync::Arc<Vec<PoolEntry>>)>,
     foreign_copies: BTreeMap<usize, i64>,
     pending_foreign_copies: i64,
     /// Opt-in fitted realm weighting (approximation, see above).
     pub fitted_weights: bool,
-    /// 斩断俗尘 (talent 42): regular draws never show this realm.
+    /// Optional restriction for callers supplying a standalone catalog.
     pub exclude_realm: Option<i64>,
 }
 
@@ -114,15 +114,11 @@ pub fn template_entries_for_season(
 }
 
 impl CardPool {
-    /// Branch future draws without replacing the remaining stock.
-    pub fn reseed(&mut self, seed: u64) {
-        self.rng_state = seed ^ 0x51AB_C0DE;
-    }
-
     pub fn from_entries(entries: Vec<PoolEntry>, seed: u64) -> Self {
         Self {
             entries,
             rng_state: seed ^ 0x51AB_C0DE,
+            order: order::Order::default(),
             wanxiang: None,
             foreign_copies: BTreeMap::new(),
             pending_foreign_copies: 0,
@@ -220,7 +216,7 @@ impl CardPool {
     }
 
     /// 39001 exchanges exactly eight sect families. Keep initial draws,
-    /// shared names, off-sect supply, indexed career copies and RNG intact.
+    /// shared names, off-sect supply and indexed career copies intact.
     pub(crate) fn rotate_wanxiang(&mut self) -> GlobalResult<Vec<i64>> {
         let Some((sect, previous)) = &self.wanxiang else {
             return Err(GlobalError::Unmodeled("39001 needs the previous sect rotation".into()));
@@ -230,7 +226,7 @@ impl CardPool {
         };
         let remove: Vec<_> = self.entries.iter().enumerate()
             .filter_map(|(i, e)| absent(e, previous).then_some(i)).collect();
-        let restore: Vec<_> = previous.iter().filter(|e| absent(e, &self.entries)).collect();
+        let restore: Vec<_> = previous.iter().filter(|e| absent(e, &self.entries)).cloned().collect();
         if remove.len() != 8 || restore.len() != 8
             || remove.iter().any(|i| self.foreign_copies.contains_key(i))
         {
@@ -239,63 +235,24 @@ impl CardPool {
         let mut issued: Vec<_> = restore.iter().map(|e| (e.min_realm, e.card_id)).collect();
         issued.sort_unstable();
         for (i, e) in remove.into_iter().zip(restore) {
-            self.entries[i] = e.clone();
+            self.replace_family(i, e);
         }
         Ok(issued.into_iter().map(|(_, id)| id).collect())
     }
 
-    fn candidates(&self, sect: Option<i64>, career: Option<i64>, realm_max: i64) -> Vec<usize> {
-        self.entries
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| {
-                e.remaining > 0
-                    && self.exclude_realm.map(|r| e.min_realm != r).unwrap_or(true)
-                    && e.min_realm <= realm_max
-                    && (sect.is_none() || e.sect == sect)
-                    && (career.is_none() || e.career == career)
-                    && !(sect.is_none()
-                        && career.is_none()
-                        && e.sect.is_none()
-                        && e.career.is_none())
-            })
-            .map(|(i, _)| i)
-            .collect()
-    }
-
-    fn weight_of(&self, index: usize, realm_max: i64) -> i64 {
-        let base = self.entries[index].remaining;
-        if self.fitted_weights {
-            (base as f64 * fitted_realm_weight(realm_max, self.entries[index].min_realm) * 1000.0)
-                as i64
-        } else {
-            base * 1000
-        }
-    }
-
-    /// Draw one card id weighted by remaining copies (times the fitted
-    /// realm weight when opted in); `None` when exhausted.
+    /// Single-pile draw. Callers decide whether exhaustion allows a fallback.
     pub fn draw(&mut self, sect: Option<i64>, career: Option<i64>, realm_max: i64) -> Option<i64> {
-        let candidates = self.candidates(sect, career, realm_max);
-        if candidates.is_empty() {
-            return None;
-        }
-        let total: i64 = candidates
-            .iter()
-            .map(|&i| self.weight_of(i, realm_max))
-            .sum();
-        self.rng_state = splitmix64(self.rng_state);
-        let mut pick = (self.rng_state % total.max(1) as u64) as i64;
-        for &i in &candidates {
-            pick -= self.weight_of(i, realm_max);
-            if pick < 0 {
-                self.entries[i].remaining -= 1;
-                return Some(self.entries[i].card_id);
+        self.start_if_needed(sect, career, realm_max);
+        if let Some(sect) = sect {
+            if self.order.sect != sect {
+                return None;
             }
+            self.top(0, realm_max, career)
+        } else if career.is_some() {
+            self.top(1, realm_max, career)
+        } else {
+            self.mixed(realm_max)
         }
-        let last = *candidates.last().unwrap();
-        self.entries[last].remaining -= 1;
-        Some(self.entries[last].card_id)
     }
 
     pub fn remaining_total(&self) -> i64 {
@@ -311,10 +268,10 @@ impl CardPool {
         if added == 0 {
             return;
         }
-        for (i, e) in self.entries.iter_mut().enumerate() {
+        for i in 0..self.entries.len() {
+            let e = &self.entries[i];
             if e.min_realm == 5 && e.career.is_some_and(|c| c != career) {
-                e.remaining += added;
-                *self.foreign_copies.entry(i).or_default() += added;
+                self.add_stock(i, added);
             }
         }
     }
@@ -323,64 +280,29 @@ impl CardPool {
     pub fn delete_by_card_id(&mut self, card_id: i64, count: i64) {
         let target = crate::cards::base_id(card_id);
         if let Some(i) = self.entries.iter().position(|e| e.card_id == target) {
-            let e = &mut self.entries[i];
-            let mut removed = count.min(e.remaining);
-            if let Some(stock) = self.foreign_copies.get_mut(&i) {
-                removed = removed.min(*stock);
-                *stock -= removed;
-            }
-            e.remaining -= removed;
+            self.remove_first(i, count);
         }
     }
 
-    /// Draw a normal replacement or the career part of the natural draw.
-    /// A targeted career gift continues to use its explicit career filter.
-    fn draw_with_foreign(&mut self, candidates: Vec<usize>, realm_max: i64) -> Option<i64> {
-        let weight = |i: usize, stock: i64| {
-            if self.fitted_weights {
-                (stock as f64 * fitted_realm_weight(realm_max, self.entries[i].min_realm) * 1000.0)
-                    as i64
-            } else {
-                stock
-            }
-        };
-        let mut weights: Vec<_> = candidates
-            .into_iter()
-            .map(|i| (i, weight(i, self.entries[i].remaining)))
-            .collect();
-        for (&i, &stock) in &self.foreign_copies {
-            let e = &self.entries[i];
-            let count = stock.min(e.remaining);
-            if count > 0 && e.min_realm <= realm_max && self.exclude_realm != Some(e.min_realm) {
-                weights.push((i, weight(i, count)));
-            }
-        }
-        let i = self.pick_weighted(&weights)?;
-        self.entries[i].remaining -= 1;
-        if let Some(stock) = self.foreign_copies.get_mut(&i) {
-            *stock -= 1;
-        }
-        Some(self.entries[i].card_id)
+    pub(crate) fn job_slot(&mut self, sect: i64, career: i64, level: i64) -> i64 {
+        self.draw_natural_career(career, level)
+            .or_else(|| self.draw(Some(sect), None, level))
+            .unwrap_or(-1)
     }
 
     pub fn draw_natural_career(&mut self, career: i64, realm_max: i64) -> Option<i64> {
-        if self.foreign_copies.is_empty() {
-            return self.draw(None, Some(career), realm_max);
-        }
-        self.draw_with_foreign(self.candidates(None, Some(career), realm_max), realm_max)
+        self.start_if_needed(None, Some(career), realm_max);
+        self.top(1, realm_max, None)
     }
 
-    /// Sect-or-career draw used by normal replacement.
+    /// A failed ordinary draw fills one slot with Deviation Syndrome.
+    pub(crate) fn ordinary(&mut self, sect: i64, career: Option<i64>, level: i64) -> i64 {
+        self.draw_any(sect, career, level).unwrap_or(-1)
+    }
+
     pub fn draw_any(&mut self, sect: i64, career: Option<i64>, realm_max: i64) -> Option<i64> {
-        let mut candidates = self.candidates(Some(sect), None, realm_max);
-        if let Some(career) = career {
-            for i in self.candidates(None, Some(career), realm_max) {
-                if !candidates.contains(&i) {
-                    candidates.push(i);
-                }
-            }
-        }
-        self.draw_with_foreign(candidates, realm_max)
+        self.start_if_needed(Some(sect), career, realm_max);
+        self.mixed(realm_max)
     }
 
     /// Remaining personal-pool counts for cards belonging to `(sect, career)`.
@@ -512,12 +434,8 @@ impl CardPool {
             return Ok(());
         }
         let base = crate::cards::base_id(card_id);
-        if let Some(e) = self
-            .entries
-            .iter_mut()
-            .find(|e| e.card_id == card_id || e.card_id == base)
-        {
-            e.remaining += count;
+        if let Some(i) = self.entries.iter().position(|e| e.card_id == card_id || e.card_id == base) {
+            self.add_stock(i, count);
             return Ok(());
         }
         let Some(table) = table else {
@@ -536,9 +454,10 @@ impl CardPool {
             sect: info.sect,
             career: info.career,
             min_realm: info.realm,
-            remaining: count,
+            remaining: 0,
             owner: None,
         });
+        self.add_stock(self.entries.len() - 1, count);
         Ok(())
     }
 
@@ -550,7 +469,12 @@ impl CardPool {
         realm_max: i64,
         pred: impl Fn(i64) -> bool,
     ) -> Option<i64> {
-        self.draw_matching(sect, career, realm_max, |e| pred(e.card_id))
+        self.draw_matching(None, |e| {
+            e.min_realm <= realm_max
+                && (sect.is_none() || e.sect == sect)
+                && (career.is_none() || (e.career == career && e.sect == sect))
+                && pred(e.card_id)
+        })
     }
 
     /// A personal talent draw can cross realm boundaries, never the
@@ -560,39 +484,11 @@ impl CardPool {
         personal: Option<(i64, Option<i64>)>,
         pred: impl Fn(i64) -> bool,
     ) -> Option<i64> {
-        self.draw_matching(None, None, crate::levels::LEVEL_HUA_SHEN, |e| {
-            personal.is_none_or(|(sect, job)| e.belongs_to(sect, job)) && pred(e.card_id)
+        self.draw_matching(None, |e| {
+            e.min_realm <= crate::levels::LEVEL_HUA_SHEN
+                && personal.is_none_or(|(sect, job)| e.belongs_to(sect, job))
+                && pred(e.card_id)
         })
-    }
-
-    fn draw_matching(
-        &mut self,
-        sect: Option<i64>,
-        career: Option<i64>,
-        realm_max: i64,
-        pred: impl Fn(&PoolEntry) -> bool,
-    ) -> Option<i64> {
-        let candidates: Vec<usize> = self
-            .candidates(sect, career, realm_max)
-            .into_iter()
-            .filter(|&i| pred(&self.entries[i]))
-            .collect();
-        if candidates.is_empty() {
-            return None;
-        }
-        let total: i64 = candidates.iter().map(|&i| self.entries[i].remaining).sum();
-        self.rng_state = splitmix64(self.rng_state);
-        let mut pick = (self.rng_state % total.max(1) as u64) as i64;
-        for &i in &candidates {
-            pick -= self.entries[i].remaining;
-            if pick < 0 {
-                self.entries[i].remaining -= 1;
-                return Some(self.entries[i].card_id);
-            }
-        }
-        let last = *candidates.last().unwrap();
-        self.entries[last].remaining -= 1;
-        Some(self.entries[last].card_id)
     }
 }
 

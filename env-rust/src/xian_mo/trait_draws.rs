@@ -68,12 +68,8 @@
 //!   same-element preference. The element is the name token;
 //!   grid[0] with no element token yields no preference.
 //!
-//! Pool access: draws read `pool.entries` directly (name groups
-//! with `remaining` copies) with the trait predicate applied to
-//! the group's representative `CardTable` entry, so the
-//! neither-sect-nor-career exclusion baked into
-//! `CardPool::draw_filtered(None, None, …)` does not silently
-//! drop trait cards. `card_pool.rs` itself is untouched.
+//! Trait predicates operate on names, then sample a physical copy from
+//! the eligible portion of the active piles.
 
 use crate::cards::CardInfo;
 use crate::global_env::{GlobalError, GlobalResult};
@@ -263,7 +259,7 @@ pub fn trait_matches(id: i64, info: &CardInfo) -> bool {
 /// `prefer_yuanying` restricts to `min_realm >= 4` groups when
 /// any exist; `element` (15004) first restricts to that
 /// `五行` element when any exist. The pick is uniform among the
-/// final candidates via `rng` (mirroring the 15001 / 15014
+/// remaining eligible copies via `rng` (mirroring the 15001 / 15014
 /// preferred-entry picks); `None` when nothing matches.
 pub(crate) fn draw_matching(
     pool: &mut crate::card_pool::CardPool,
@@ -274,48 +270,24 @@ pub(crate) fn draw_matching(
     element: Option<usize>,
     rng: &mut crate::offers::OfferRng,
 ) -> Option<i64> {
-    let mut candidates: Vec<usize> = pool
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| {
-            e.remaining > 0
-                && sect_filter.map(|s| e.sect == Some(s)).unwrap_or(true)
-                && table.get(e.card_id).map(&pred).unwrap_or(false)
-        })
-        .map(|(i, _)| i)
-        .collect();
-    if candidates.is_empty() {
-        return None;
-    }
-    if let Some(elem) = element {
-        let same: Vec<usize> = candidates
-            .iter()
-            .copied()
-            .filter(|&i| {
-                table
-                    .get(pool.entries[i].card_id)
-                    .and_then(wuxing_element_index)
-                    == Some(elem)
-            })
-            .collect();
-        if !same.is_empty() {
-            candidates = same;
-        }
-    }
+    let eligible = |e: &crate::card_pool::PoolEntry| {
+        (sect_filter.is_none() || e.sect == sect_filter)
+            && table.get(e.card_id).is_some_and(&pred)
+    };
+    let same_element = |e: &crate::card_pool::PoolEntry| {
+        table.get(e.card_id).and_then(wuxing_element_index) == element
+    };
+    let prefer_element = element.is_some()
+        && pool.live_entries().any(|e| eligible(e) && same_element(e));
+    let matches = |e: &crate::card_pool::PoolEntry| {
+        eligible(e) && (!prefer_element || same_element(e))
+    };
     if prefer_yuanying {
-        let preferred: Vec<usize> = candidates
-            .iter()
-            .copied()
-            .filter(|&i| pool.entries[i].min_realm >= 4)
-            .collect();
-        if !preferred.is_empty() {
-            candidates = preferred;
+        if let Some(card) = pool.draw_matching(Some(rng), |e| e.min_realm >= 4 && matches(e)) {
+            return Some(card);
         }
     }
-    let pick = candidates[rng.below(candidates.len())];
-    pool.entries[pick].remaining -= 1;
-    Some(pool.entries[pick].card_id)
+    pool.draw_matching(Some(rng), matches)
 }
 
 fn pool_required(
@@ -392,14 +364,8 @@ pub(crate) fn apply_trait_active(
     if strategy_id == 7013 {
         let table = cards_required(cards, 7013)?;
         let pool = pool_required(pool, 7013)?;
-        let has_any = FOUR_WAY_TOKENS.iter().any(|token| {
-            pool.entries.iter().any(|e| {
-                e.remaining > 0
-                    && table
-                        .get(e.card_id)
-                        .map(|i| i.name.contains(token))
-                        .unwrap_or(false)
-            })
+        let has_any = pool.live_entries().any(|e| {
+            table.get(e.card_id).is_some_and(|info| trait_matches(7013, info))
         });
         if !has_any {
             return Err(GlobalError::IllegalAction(
@@ -408,18 +374,13 @@ pub(crate) fn apply_trait_active(
             ));
         }
         *exp -= 4;
+        // Sword Arts Practice makes four restricted draws. Each empty
+        // category gives Deviation Syndrome without spending a copy.
         for token in FOUR_WAY_TOKENS {
-            if let Some(c) = draw_matching(
-                pool,
-                table,
-                |i: &CardInfo| i.name.contains(token),
-                None,
-                false,
-                None,
-                rng,
-            ) {
-                hand.push(c);
-            }
+            let card = pool.draw_matching(Some(rng), |e| {
+                table.get(e.card_id).is_some_and(|i| i.name.contains(token))
+            });
+            hand.push(card.unwrap_or(-1));
         }
         state.counters.insert(strategy_id, used + 1);
         return Ok(());
@@ -543,7 +504,7 @@ pub(crate) fn apply_trait_cooldown(
 /// Realm-filtered trait draw (Fate `4007` `该境界的云剑`):
 /// pool entries whose representative card matches `pred` and whose
 /// `min_realm == realm` (the same current-realm group model as 2016).
-/// Uniform among candidates via `rng`; `None` when nothing matches.
+/// Uniform among eligible copies via `rng`; `None` when nothing matches.
 pub(crate) fn draw_matching_at_realm(
     pool: &mut crate::card_pool::CardPool,
     table: &crate::cards::CardTable,
@@ -552,24 +513,11 @@ pub(crate) fn draw_matching_at_realm(
     realm: i64,
     rng: &mut crate::offers::OfferRng,
 ) -> Option<i64> {
-    let candidates: Vec<usize> = pool
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| {
-            e.remaining > 0
-                && e.min_realm == realm
-                && sect_filter.map(|s| e.sect == Some(s)).unwrap_or(true)
-                && table.get(e.card_id).map(&pred).unwrap_or(false)
-        })
-        .map(|(i, _)| i)
-        .collect();
-    if candidates.is_empty() {
-        return None;
-    }
-    let pick = candidates[rng.below(candidates.len())];
-    pool.entries[pick].remaining -= 1;
-    Some(pool.entries[pick].card_id)
+    pool.draw_matching(Some(rng), |e| {
+        e.min_realm == realm
+            && (sect_filter.is_none() || e.sect == sect_filter)
+            && table.get(e.card_id).is_some_and(&pred)
+    })
 }
 
 /// Most frequent `五行` element among `grid` cards (`4004`/`4014`
