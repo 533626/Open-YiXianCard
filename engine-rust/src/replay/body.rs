@@ -738,11 +738,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             handled = true;
         }
-        if self
-            .actor(actor_side)
-            .identity
-            .character_id
-            .is_some_and(|id| id != 4_000_005)
+        // 对照排位战绩时跳过客户端架势切换异常，仍执行出牌后的清理。
+        if !self.ranked_server_rules
+            && self
+                .actor(actor_side)
+                .identity
+                .character_id
+                .is_some_and(|id| id != 4_000_005)
         {
             self.set_active_effect_phase(
                 super::effect_invocation::EffectInvocationPhase::CaughtBodyException,

@@ -91,6 +91,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         super::life_settle::settle_battle_life(&super::life_settle::LifeSettleInputs {
             round: self.battle_round,
             game_mode: fixture.source.as_ref().and_then(|s| s.game_mode),
+            ranked_server_rules: self.ranked_server_rules,
             winner_side,
             p1: side_inputs(0),
             p2: side_inputs(1),

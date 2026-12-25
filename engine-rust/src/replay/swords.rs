@@ -699,7 +699,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             inherit_parent_beng_quan: true,
             grid_number: invocation_slot as i64,
         };
-        if self.apply_temporary_card_effect_with_spec(actor_side, selected, spec) {
+        // In ranked settlement the copy does not consume the outer slot's
+        // first-use window (notably 13006). Restore each recursion level.
+        let used = self.actor(actor_side).deck.slots.get(physical_slot).map(|s| s.used);
+        let again = self.apply_temporary_card_effect_with_spec(actor_side, selected, spec);
+        if let Some(used) = used.filter(|_| self.ranked_server_rules) {
+            self.actor_mut(actor_side).deck.slots[physical_slot].used = used;
+        }
+        if again {
             self.modify_extra_actions(actor_side, 1);
         }
     }

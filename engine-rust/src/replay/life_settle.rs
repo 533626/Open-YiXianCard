@@ -43,6 +43,7 @@ pub struct LifeSettleSideInputs<'a> {
 pub struct LifeSettleInputs<'a> {
     pub round: Option<i64>,
     pub game_mode: Option<i64>,
+    pub ranked_server_rules: bool,
     pub winner_side: PlayerSide,
     pub p1: LifeSettleSideInputs<'a>,
     pub p2: LifeSettleSideInputs<'a>,
@@ -153,12 +154,15 @@ fn apply_death_damage(
             && loser.talent_temp_datas.contains_key(&id.to_string())
             && temp_count(loser.talent_temp_datas, id) > 0
     };
+    // Starting at zero still allows damage reduction, but cannot arm a
+    // survival effect. A positive start and negative temp life can still revive.
+    let can_survive = loser.pre_battle_life.is_some_and(|life| life > 0) && damage >= temp;
     let survival = [7, 65, 83, 154]
         .into_iter()
-        .find(|id| has(*id) && damage >= temp);
+        .find(|id| can_survive && has(*id));
     if survival.is_some()
         || (temp_count(loser.permanent_buff_temp_datas, BUFF_TIAN_YAN_HUA_SHEN) > 0
-            && damage >= temp)
+            && can_survive)
     {
         let id = survival.or(Some(354));
         return Some((temp - 1, 1, id, false));
@@ -183,14 +187,13 @@ pub fn settle_battle_life(inputs: &LifeSettleInputs<'_>) -> Option<LifeSettleOut
     {
         return None;
     }
-    if inputs.p1.pre_battle_life.is_none() || inputs.p2.pre_battle_life.is_none() {
-        return None;
-    }
     let (winner, loser) = match inputs.winner_side {
         PlayerSide::P1 => (&inputs.p1, &inputs.p2),
         PlayerSide::P2 => (&inputs.p2, &inputs.p1),
     };
-    if loser.pre_battle_life.is_some_and(|life| life <= 0) {
+    winner.pre_battle_life?;
+    let starting_life = loser.pre_battle_life?;
+    if starting_life < 0 || (starting_life == 0 && !inputs.ranked_server_rules) {
         return None;
     }
     let hp_gap = winner.battle_end_hp - loser.battle_end_hp;
@@ -278,6 +281,7 @@ mod tests {
         LifeSettleInputs {
             round: Some(round),
             game_mode: Some(game_mode),
+            ranked_server_rules: false,
             winner_side: PlayerSide::P1,
             p1,
             p2,
@@ -492,6 +496,28 @@ mod tests {
         p2.battle_end_hp = 0;
         p2.pre_battle_life = Some(0);
         assert!(settle_battle_life(&inputs(12, 2, p1, p2)).is_none());
+    }
+
+    #[test]
+    fn ranked_zero_start_still_reduces_damage_but_cannot_revive() {
+        let t = BTreeMap::new();
+        let charges = BTreeMap::from([("7".to_string(), 1)]);
+        let mut winner = side(&[], &t, &[], &[], &t, &t);
+        let mut loser = side(&[7, 45], &charges, &[], &[], &t, &t);
+        winner.battle_end_hp = 12;
+        loser.pre_battle_life = Some(0);
+        loser.battle_end_temp_life = 0;
+        let mut battle = inputs(12, 3, loser, winner);
+        battle.winner_side = PlayerSide::P2;
+        assert!(settle_battle_life(&battle).is_none());
+        battle.ranked_server_rules = true;
+        let result = settle_battle_life(&battle).unwrap();
+        assert_eq!(result.detail.base_damage, 16);
+        assert_eq!(result.dealt_signed, -8);
+        assert_eq!(result.final_life.p1, -8);
+        assert_eq!(result.detail.survival_talent, None);
+        battle.p1.pre_battle_life = None;
+        assert!(settle_battle_life(&battle).is_none());
     }
 
     #[test]

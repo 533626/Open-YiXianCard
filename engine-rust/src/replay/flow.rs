@@ -219,11 +219,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             actor_side,
                             &prepared_ref.drawn.card,
                             prepared_ref.drawn.source_slot,
-                            // CardActionBase.cs:2689 (build 27644787) runs after
-                            // ExecuteEffect (:1571) -> OnAfterExecuted (:3435) sets
-                            // cardItem.hadUsed = true (:6705), so 30014 reads the
-                            // live post-primary slot.used flag (matches d6befafb).
-                            self.actor(actor_side).deck.slots[prepared_ref.drawn.source_slot].used,
+                            // Ranked checks first use before the primary play.
+                            // Unity 27644787 reads the live flag after OnAfterExecuted.
+                            if self.ranked_server_rules {
+                                prepared_ref.was_slot_used
+                            } else {
+                                self.actor(actor_side).deck.slots[prepared_ref.drawn.source_slot].used
+                            },
                         )
                     {
                         let repetition_ctx = repetition_context(prepared_ref);

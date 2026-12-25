@@ -37,6 +37,7 @@ fn main() {
 
 struct Cli {
     input: PathBuf,
+    ranked_server: bool,
     round: Option<i64>,
     write_fixtures: Option<PathBuf>,
     help: bool,
@@ -51,7 +52,7 @@ fn run() -> Result<(), String> {
 
     let bytes = fs::read(&cli.input)
         .map_err(|error| format!("cannot read {}: {error}", cli.input.display()))?;
-    let records = decode_input(&bytes, &cli.input)?;
+    let records = decode_input(&bytes, &cli.input, cli.ranked_server)?;
     if records.is_empty() {
         return Err(format!("no records in {}", cli.input.display()));
     }
@@ -75,7 +76,7 @@ fn run() -> Result<(), String> {
             }
             matched += 1;
 
-            let fixture_value = match build_fixture(record, battle) {
+            let fixture_value = match build_fixture(record, battle, cli.ranked_server) {
                 Ok(value) => value,
                 Err(error) => {
                     failed = true;
@@ -122,7 +123,7 @@ fn run() -> Result<(), String> {
                     if !exact {
                         failed = true;
                     }
-                    rows.push(json!({
+                    let mut row = json!({
                         "record": record_index + 1,
                         "round": round,
                         "fixturePath": fixture_path.map(|path| path.display().to_string()),
@@ -137,7 +138,14 @@ fn run() -> Result<(), String> {
                             "hpDeltaP1MinusP2": summary.hp_delta_p1_minus_p2,
                         },
                         "exact": exact,
-                    }));
+                    });
+                    if cli.ranked_server {
+                        row["expected"]["lifeDamage"] = json!(fixture.expected.life_damage);
+                        row["expected"]["finalLife"] = json!(fixture.expected.final_life);
+                        row["actual"]["lifeDamage"] = json!(summary.life_damage);
+                        row["actual"]["finalLife"] = json!(summary.final_life);
+                    }
+                    rows.push(row);
                 }
                 Err(error) => {
                     failed = true;
@@ -204,6 +212,7 @@ where
     I: IntoIterator<Item = String>,
 {
     let mut input = None;
+    let mut ranked_server = false;
     let mut round = None;
     let mut write_fixtures = None;
     let mut help = false;
@@ -212,6 +221,7 @@ where
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "-h" | "--help" => help = true,
+            "--ranked-server" => ranked_server = true,
             "--round" => {
                 let value = args.next().ok_or("--round needs a value")?;
                 round = Some(
@@ -241,6 +251,7 @@ where
 
     Ok(Cli {
         input: input.unwrap_or_default(),
+        ranked_server,
         round,
         write_fixtures,
         help,
@@ -252,7 +263,7 @@ fn print_usage() {
         "Convert a local original-game record to an engine fixture and run it.\n\
 \n\
 Usage:\n\
-  replay_import <input> [--round N] [--write-fixtures DIR]\n\
+  replay_import <input> [--round N] [--ranked-server] [--write-fixtures DIR]\n\
 \n\
 Input:\n\
   .bin                      original client RecentBattleInfo record\n\
@@ -260,19 +271,37 @@ Input:\n\
 \n\
 Options:\n\
   --round N                 import only round N (default: every round)\n\
+  --ranked-server           use observed standard ranked settlement rules\n\
   --write-fixtures DIR      also write each fixture JSON under DIR\n\
   -h, --help                show this help"
     );
 }
 
-fn decode_input(bytes: &[u8], path: &Path) -> Result<Vec<Value>, String> {
+fn decode_input(bytes: &[u8], path: &Path, ranked_server: bool) -> Result<Vec<Value>, String> {
     let is_bin = path
         .extension()
         .and_then(|extension| extension.to_str())
         .map(|extension| extension.eq_ignore_ascii_case("bin"))
         .unwrap_or(false);
     if is_bin || !looks_like_json(bytes) {
-        return decode_recent_battle_bin(bytes).map(|record| vec![record]);
+        let mut record = decode_recent_battle_bin(bytes)?;
+        // Proto3 omits scalar zeroes. Only apply that convention to binary
+        // records, never to a JSON export whose life data may be incomplete.
+        if ranked_server {
+            if let Some(rounds) = record.get_mut("roundStats").and_then(Value::as_array_mut) {
+                for battle in rounds {
+                    if let Some(fields) = battle.as_object_mut() {
+                        fields.entry("lifeDamage").or_insert(json!(0));
+                    }
+                    for path in ["/p1/public/lastRound", "/p2/public/lastRound"] {
+                        if let Some(last) = battle.pointer_mut(path).and_then(Value::as_object_mut) {
+                            last.entry("life").or_insert(json!(0));
+                        }
+                    }
+                }
+            }
+        }
+        return Ok(vec![record]);
     }
 
     let text = std::str::from_utf8(bytes)
@@ -481,7 +510,7 @@ fn normalize_talent_map(holder: &mut Map<String, Value>) {
     holder.insert("talentDatas".to_string(), Value::Array(list));
 }
 
-fn build_fixture(record: &Value, battle: &Value) -> Result<Value, String> {
+fn build_fixture(record: &Value, battle: &Value, ranked_server: bool) -> Result<Value, String> {
     let p1 = battle.get("p1").ok_or("round is missing p1")?;
     let p2 = battle.get("p2").ok_or("round is missing p2")?;
     let p1_public = p1.get("public").ok_or("p1 is missing public state")?;
@@ -499,6 +528,22 @@ fn build_fixture(record: &Value, battle: &Value) -> Result<Value, String> {
     let season_mechanism = int_or(battle.get("seasonMechanism"), 0);
 
     let mut source = Map::new();
+    if ranked_server {
+        if int_value(battle.get("gameMode")) != Some(3)
+            || battle.get("subMode").is_some_and(|mode| mode.as_i64() != Some(0))
+        {
+            return Err("--ranked-server requires a standard ranked battle".to_string());
+        }
+        for player in [p1_public, p2_public] {
+            if !matches!(player["lastRound"]["life"].as_i64(), Some(0..)) {
+                return Err("--ranked-server requires both starting life values".to_string());
+            }
+        }
+        if int_value(battle.get("lifeDamage")).is_none() {
+            return Err("--ranked-server requires signed lifeDamage".to_string());
+        }
+        source.insert("rankedServerRules".to_string(), json!(true));
+    }
     source.insert("round".to_string(), json!(round));
     if let Some(game_mode) = int_value(battle.get("gameMode")) {
         source.insert("gameMode".to_string(), json!(game_mode));
@@ -533,7 +578,7 @@ fn build_fixture(record: &Value, battle: &Value) -> Result<Value, String> {
         .get("lastRound")
         .and_then(|round| round.get("life"))
         .and_then(|value| int_value(Some(value)));
-    if loser_pre.is_some_and(|life| life > 0) {
+    if loser_pre.is_some_and(|life| life > 0 || (ranked_server && life == 0)) {
         let p1_end = int_value(p1_public.get("life"));
         let p2_end = int_value(p2_public.get("life"));
         if let (Some(p1_life), Some(p2_life)) = (p1_end, p2_end) {
@@ -554,13 +599,13 @@ fn build_fixture(record: &Value, battle: &Value) -> Result<Value, String> {
         "decisionTape": int_list(battle.get("battleParams")),
         "expected": Value::Object(expected),
         "players": {
-            "p1": build_player(p1)?,
-            "p2": build_player(p2)?,
+            "p1": build_player(p1, ranked_server)?,
+            "p2": build_player(p2, ranked_server)?,
         },
     }))
 }
 
-fn build_player(player: &Value) -> Result<Value, String> {
+fn build_player(player: &Value, ranked_server: bool) -> Result<Value, String> {
     let public = player
         .get("public")
         .and_then(Value::as_object)
@@ -577,7 +622,14 @@ fn build_player(player: &Value) -> Result<Value, String> {
 
     let level = int_value(last_round.get("level")).ok_or("player.lastRound.level is missing")?;
     let base_max_hp = base_max_hp_for_level(level)?;
-    let mut card_ids = int_list(private.get("usedCards"));
+    // Binary records bypass adapt_player. Prefer the same opening deck as
+    // ranked JSON even if the private deck already contains later upgrades.
+    let last_used = int_list(last_round.get("usedCards"));
+    let mut card_ids = if ranked_server && !last_used.is_empty() {
+        last_used.clone()
+    } else {
+        int_list(private.get("usedCards"))
+    };
     if card_ids.len() > DECK_SLOTS {
         return Err(format!(
             "usedCards has {} slots, expected at most {DECK_SLOTS}",
@@ -585,7 +637,6 @@ fn build_player(player: &Value) -> Result<Value, String> {
         ));
     }
     card_ids.resize(DECK_SLOTS, 0);
-    let last_used = int_list(last_round.get("usedCards"));
     let base_ids = if last_used.is_empty() {
         &card_ids
     } else {
@@ -913,7 +964,7 @@ mod tests {
         assert_eq!(battle["winnerId"], "u1");
         assert_eq!(battle["actorTurnCount"], 5);
 
-        let fixture = build_fixture(&decoded, battle).expect("fixture builds");
+        let fixture = build_fixture(&decoded, battle, false).expect("fixture builds");
         assert_eq!(fixture["schemaVersion"], 1);
         assert_eq!(fixture["firstPlayerSide"], "p1");
         assert_eq!(fixture["expected"]["winnerSide"], "p1");
@@ -991,7 +1042,7 @@ mod tests {
         assert_eq!(battle["actorTurnCount"], 12);
         assert_eq!(battle["seasonMechanism"], 7);
 
-        let fixture = build_fixture(&records[0], battle).expect("mirror fixture builds");
+        let fixture = build_fixture(&records[0], battle, false).expect("mirror fixture builds");
         assert_eq!(fixture["expected"]["winnerSide"], "p2");
         assert_eq!(fixture["expected"]["actorTurnCount"], 12);
         assert_eq!(fixture["expected"]["hpDeltaP1MinusP2"], -8);
@@ -1026,11 +1077,61 @@ mod tests {
     }
 
     #[test]
+    fn ranked_binary_uses_opening_card_levels_and_falls_back_to_private_deck() {
+        let mut round = battle(12, "u2", &[15; DECK_SLOTS]);
+        field_varint(&mut round, 16, 3);
+        let mut bytes = Vec::new();
+        field_bytes(&mut bytes, 100, &round);
+        let records = decode_input(&bytes, Path::new("input.bin"), true).unwrap();
+        let record = &records[0];
+        let mut battle = record["roundStats"][0].clone();
+        battle["p1"]["private"]["usedCards"][5] = json!(10_015);
+        let card = |battle: &Value, ranked| {
+            let fixture = build_fixture(record, battle, ranked).unwrap();
+            fixture["players"]["p1"]["cards"][5]["id"].as_i64().unwrap()
+        };
+        assert_eq!(card(&battle, false), 10_015);
+        assert_eq!(card(&battle, true), 15);
+        battle["p1"]["public"]["lastRound"]["usedCards"] = json!([]);
+        assert_eq!(card(&battle, true), 10_015);
+    }
+
+    #[test]
+    fn ranked_import_checks_zero_life_and_preserves_signed_damage() {
+        let cli = parse_cli(["input.bin".into(), "--ranked-server".into()]).unwrap();
+        assert!(cli.ranked_server);
+        let mut round = battle(12, "u2", &[1_000_001; DECK_SLOTS]);
+        field_varint(&mut round, 16, 3);
+        let mut bytes = Vec::new();
+        field_bytes(&mut bytes, 100, &round);
+        let records = decode_input(&bytes, &cli.input, true).unwrap();
+        let record = &records[0];
+        let mut battle = record["roundStats"][0].clone();
+        let fixture = build_fixture(record, &battle, true).unwrap();
+        assert_eq!(fixture["expected"]["lifeDamage"], 0);
+        assert_eq!(fixture["players"]["p1"]["lastRoundLife"], 0);
+        battle["lifeDamage"] = json!(-8);
+        let fixture = build_fixture(record, &battle, true).unwrap();
+        let parsed: BattleFixture = serde_json::from_value(fixture).unwrap();
+        assert!(parsed.source.unwrap().ranked_server_rules);
+        assert_eq!(parsed.expected.life_damage, Some(-8));
+
+        let client = build_fixture(record, &battle, false).unwrap();
+        assert!(client["source"].get("rankedServerRules").is_none());
+        assert!(client["expected"].get("lifeDamage").is_none());
+        battle["subMode"] = json!(1);
+        assert!(build_fixture(record, &battle, true).is_err());
+        battle["subMode"] = json!(0);
+        battle["p1"]["public"]["lastRound"].as_object_mut().unwrap().remove("life");
+        assert!(build_fixture(record, &battle, true).is_err());
+    }
+
+    #[test]
     fn parses_jsonl_input() {
         let line = json!({"version": "v", "roundStats": []}).to_string();
         let bytes = format!("{line}\n{line}\n");
         let records =
-            decode_input(bytes.as_bytes(), Path::new("input.jsonl")).expect("jsonl parses");
+            decode_input(bytes.as_bytes(), Path::new("input.jsonl"), false).expect("jsonl parses");
         assert_eq!(records.len(), 2);
     }
 }

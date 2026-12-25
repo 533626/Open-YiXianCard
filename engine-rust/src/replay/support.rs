@@ -542,7 +542,11 @@ pub(super) fn is_spirit_sword_for_actor(actor: &ReplayPlayer, card: &CardDefinit
 }
 
 pub(super) fn is_sword_card(actor: &ReplayPlayer, card: &CardDefinition) -> bool {
-    card.name.contains("剑") && (card.id != 19 || !actor.identity.talents.contains(&30_096))
+    is_sword_identity(actor, card.id, &card.name)
+}
+
+pub(super) fn is_sword_identity(actor: &ReplayPlayer, id: i64, name: &str) -> bool {
+    name.contains("剑") && (id != 19 || !actor.identity.talents.contains(&30_096))
 }
 
 pub(super) fn has_base_card_in_deck(actor: &ReplayPlayer, base_id: i64) -> bool {
