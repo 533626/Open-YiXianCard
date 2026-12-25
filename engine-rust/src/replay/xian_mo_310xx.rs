@@ -19,7 +19,21 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             if let Some(round) = self.battle_round {
                 if round >= 6 {
                     let count = if round >= 99 { 4 } else { 2 };
-                    return actor.deck.slots.iter().take(count).any(|slot| {
+                    return actor.deck.slots.iter().take(count).enumerate().any(|(index, slot)| {
+                        // A temporary card can occupy its caller's grid during execution.
+                        // Read the outer physical identity even for nested copies.
+                        if self.ranked_server_rules {
+                            if let Some(frame) = self.effect_invocation_stack.iter().find(|frame| {
+                                frame.kind == super::effect_invocation::EffectInvocationKind::Temporary
+                                    && frame.physical.actor_side == side
+                                    && frame.physical.slot == index
+                            }) {
+                                let equipped = &frame.physical.card;
+                                return equipped.card_id != 0
+                                    && equipped.base_id == base
+                                    && super::support::is_sword_identity(actor, equipped.card_id, &equipped.name);
+                            }
+                        }
                         slot.card.id != 0
                             && super::support::normalized_base_id(&slot.card) == base
                             && super::support::is_sword_card(actor, &slot.card)

@@ -110,6 +110,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             p2,
             first_player: fixture.first_player_side,
             battle_round: fixture.source.as_ref().and_then(|source| source.round),
+            ranked_server_rules: fixture.source.as_ref().is_some_and(|source| {
+                source.ranked_server_rules && source.game_mode == Some(3)
+            }),
             current_actor: fixture.first_player_side,
             actor_turn: 0,
             max_actor_turns: fixture

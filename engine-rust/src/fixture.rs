@@ -176,6 +176,9 @@ impl<'a> BattleFixtureView<'a> {
 pub struct FixtureSource {
     pub round: Option<i64>,
     pub game_mode: Option<i64>,
+    /// Opt in to observed ranked settlement differences. Client replay stays the default.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub ranked_server_rules: bool,
     pub game_version: Option<String>,
     pub steam_build: Option<String>,
     pub recent_battle_file: Option<String>,

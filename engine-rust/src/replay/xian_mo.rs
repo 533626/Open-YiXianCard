@@ -1011,12 +1011,13 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.gain_defense(actor_side, 30);
         }
         if player.xian_mo_strategies.contains(&7149) {
-            let permanent_ti_po = player
-                .permanent_buff_temp_datas
-                .get("10023")
-                .copied()
-                .unwrap_or(0);
-            let anima = permanent_ti_po / 25;
+            // Ranked non-mirrors include opening talent gains before this switch.
+            let physique = if self.ranked_server_rules && !player.is_mirror {
+                self.actor(actor_side).core.physique
+            } else {
+                player.permanent_buff_temp_datas.get("10023").copied().unwrap_or(0)
+            };
+            let anima = physique / 25;
             if anima > 0 {
                 self.gain_anima(actor_side, anima);
             }

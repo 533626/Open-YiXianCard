@@ -13,6 +13,7 @@ pub(crate) struct ReplayState<const OBSERVE: bool = true> {
     pub(crate) p2: ReplayPlayer,
     pub(crate) first_player: PlayerSide,
     pub(crate) battle_round: Option<i64>,
+    pub(crate) ranked_server_rules: bool,
     pub(crate) current_actor: PlayerSide,
     pub(crate) actor_turn: i64,
     pub(crate) max_actor_turns: i64,

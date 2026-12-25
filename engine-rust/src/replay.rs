@@ -183,6 +183,9 @@ mod tests_hold;
 #[path = "replay/testkit/tests_life_settle.rs"]
 mod tests_life_settle;
 #[cfg(test)]
+#[path = "replay/testkit/tests_ranked_server.rs"]
+mod tests_ranked_server;
+#[cfg(test)]
 #[path = "replay/testkit/tests_original_grants.rs"]
 mod tests_original_grants;
 #[cfg(test)]

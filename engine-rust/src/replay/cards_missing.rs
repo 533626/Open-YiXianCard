@@ -1104,11 +1104,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let foe = opponent_side(actor_side);
                 let first = card.attack.unwrap_or(0)
                     + self.negative_status_stack_count(actor_side).max(0);
-                let second = card.attack.unwrap_or(0)
-                    + self.negative_status_stack_count(foe).max(0);
+                // Ranked records include status changes caused by the first hit.
+                // Client playback snapshots both counts before attacking.
+                let before = (!self.ranked_server_rules)
+                    .then(|| self.negative_status_stack_count(foe));
                 if first > 0 {
                     self.apply_attack(actor_side, first, slot);
                 }
+                let stacks = before.unwrap_or_else(|| self.negative_status_stack_count(foe));
+                let second = card.attack.unwrap_or(0) + stacks.max(0);
                 if second > 0 {
                     self.apply_attack(actor_side, second, slot);
                 }
