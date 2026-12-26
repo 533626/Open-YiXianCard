@@ -248,11 +248,39 @@ pub fn replace_chance_gain(table: &CardTable, card_id: i64) -> i64 {
     let Some(info) = table.get(card_id) else {
         return 0;
     };
-    let marker = "换牌机会+{otherParams[";
-    let Some(start) = info.desc.find(marker) else {
+    let Some(rpos) = info.desc.find("[置换]") else {
         return 0;
     };
-    let rest = &info.desc[start + marker.len()..];
+    let seg = &info.desc[rpos..];
+    let marker = "换牌机会+{otherParams[";
+    let Some(start) = seg.find(marker) else {
+        return 0;
+    };
+    let rest = &seg[start + marker.len()..];
+    let Some(end) = rest.find(']') else { return 0 };
+    let Ok(index) = rest[..end].parse::<usize>() else {
+        return 0;
+    };
+    info.other_params.get(index).copied().unwrap_or(0)
+}
+
+pub fn refine_chance_gain(table: &CardTable, card_id: i64) -> i64 {
+    let Some(info) = table.get(card_id) else {
+        return 0;
+    };
+    let Some(rpos) = info.desc.find("[炼化]") else {
+        return 0;
+    };
+    let tail = &info.desc[rpos..];
+    let seg = match tail.find("[置换]") {
+        Some(end) => &tail[..end],
+        None => tail,
+    };
+    let marker = "换牌机会+{otherParams[";
+    let Some(start) = seg.find(marker) else {
+        return 0;
+    };
+    let rest = &seg[start + marker.len()..];
     let Some(end) = rest.find(']') else { return 0 };
     let Ok(index) = rest[..end].parse::<usize>() else {
         return 0;
@@ -331,6 +359,38 @@ pub fn permanent_max_hp_gain(table: &CardTable, card_id: i64) -> i64 {
         .unwrap_or(0)
 }
 
+/// All additive max-HP grants on refine (permanent pills/fruits plus
+/// Card 33 小鱼干 `Card_33.cs:AddMaxHp` and Card 155 玄冥之水).
+pub fn refine_max_hp_gain(table: &CardTable, card_id: i64) -> i64 {
+    let perm = permanent_max_hp_gain(table, card_id);
+    if perm > 0 {
+        return perm;
+    }
+    desc_param(table, card_id, "[炼化]：生命上限+{otherParams[")
+        .or_else(|| desc_param(table, card_id, "[炼化]或[融汇]：生命上限+{otherParams["))
+        .unwrap_or(0)
+}
+
+/// Card 34/10034/20034 猫薄荷: `(count, target_star)` prioritizing names containing `"猫"`.
+pub fn catnip_upgrade_params(table: &CardTable, card_id: i64) -> Option<(i64, i64)> {
+    if base_id(card_id) != 34 {
+        return None;
+    }
+    let info = table.get(card_id)?;
+    Some((
+        info.other_params.first().copied().unwrap_or(1),
+        info.other_params.get(1).copied().unwrap_or(1),
+    ))
+}
+
+/// Card 421/10421 融汇宝珠: refine upgrades 1 `RongHui` (`subcategory == 10`) card at `target_star`.
+pub fn ronghui_orb_upgrade_star(table: &CardTable, card_id: i64) -> Option<i64> {
+    if base_id(card_id) != 421 {
+        return None;
+    }
+    table.get(card_id)?.other_params.first().copied()
+}
+
 /// 天降甘霖 259 refine params (threshold, bonus, base): all roles below
 /// other[0] life gain other[1], refiner gains extra other[2] (R5b-W2 ×5:
 /// +20 at 98, +25 ×4 below 90). Per-id rule (unique conditional shape).
@@ -403,6 +463,9 @@ pub fn daoyun_premonitions(table: &CardTable, card_id: i64) -> i64 {
     let Some(info) = table.get(card_id) else {
         return 0;
     };
+    if info.desc.contains("[炼化]：触发道韵预感") {
+        return 1;
+    }
     let marker = "[炼化]：触发";
     let Some(start) = info.desc.find(marker) else {
         return 0;
@@ -410,6 +473,13 @@ pub fn daoyun_premonitions(table: &CardTable, card_id: i64) -> i64 {
     let rest = &info.desc[start + marker.len()..];
     let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
     digits.parse().unwrap_or(0)
+}
+
+/// Card 46 道韵气息: grants the picked DaoYun card immediately regardless of realm.
+pub fn daoyun_is_immediate(table: &CardTable, card_id: i64) -> bool {
+    table
+        .get(card_id)
+        .is_some_and(|c| c.desc.contains("并立刻获得所选的牌"))
 }
 
 pub const SPACE_FIELD_BASE: i64 = 9_000_015;

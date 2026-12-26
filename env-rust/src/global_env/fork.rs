@@ -256,6 +256,9 @@ impl MatchState {
                 refine_count: 0,
                 product_upgrade_calls: 0,
                 wood_body_extra_hp: 0,
+                fire_body_extra_hp: 0,
+                talent_84_ready: false,
+                daoyun_immediate: false,
                 blood_damage_counter: 0,
                 blood_loss_counter: 0,
                 loss_chance_counter: 0,
@@ -266,6 +269,9 @@ impl MatchState {
                 survival_used: Vec::new(),
                 extra_draw_per_round: 0,
                 wujian_cards: [0; 3],
+                fzjx_careers: src.fzjx_careers,
+                pending_fzjx_levels: Vec::new(),
+                talent_27_upgraded: false,
                 perms,
                 xian_mo,
                 last_opponent_grid: Vec::new(),
@@ -298,6 +304,9 @@ impl MatchState {
                     }
                     pool.fitted_weights = was_fitted;
                     pool.unlock(opp_sect, opp_career, clean.level);
+                    for (&min_realm, &fz_career) in &clean.fzjx_careers {
+                        pool.add_fzjx_career(fz_career, min_realm, clean.level);
+                    }
                     if let Some(realm) = exclude_realm {
                         pool.remove_realm(realm);
                     }

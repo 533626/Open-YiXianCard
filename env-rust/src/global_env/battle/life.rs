@@ -121,6 +121,7 @@ impl MatchState {
             }
             None => self.eliminate_if_dead(seat),
         }
+        self.apply_talent_27_low_life_upgrade(seat);
         self.settle_match_end();
         Ok(())
     }
@@ -174,9 +175,60 @@ impl MatchState {
         } else {
             self.eliminate_if_dead(seat);
         }
+        self.apply_talent_27_low_life_upgrade(seat);
         self.apply_talent_result(seat, false);
         self.settle_match_end();
         Ok(actual_dealt)
+    }
+
+    /// Talent 27 (龙瑶金丹专属): after a battle ends, if own life is `<= 20`
+    /// for the first time, permanently upgrade 1 random 1-star card in the
+    /// deck (prioritizing character-exclusive cards).
+    fn apply_talent_27_low_life_upgrade(&mut self, seat: usize) {
+        let should_fire = {
+            let s = &self.seats[seat];
+            !s.eliminated
+                && !s.talent_27_upgraded
+                && self.talents.as_ref().is_some_and(|t| {
+                    t.find_by_talent_id(&s.talents, 27).is_some_and(|info| {
+                        let threshold = info.other_params.first().copied().unwrap_or(20);
+                        s.life <= threshold
+                    })
+                })
+        };
+        if !should_fire {
+            return;
+        }
+        self.seats[seat].talent_27_upgraded = true;
+        let Some(ct) = &self.cards else { return };
+        let char_id = self.seats[seat].profile.character_id;
+        let mut owned_slots = Vec::new();
+        let mut other_slots = Vec::new();
+        for (idx, &cid) in self.seats[seat].grid.iter().enumerate() {
+            if cid == 0
+                || crate::cards::card_star(cid) != 1
+                || !ct.contains(cid + 10_000)
+                || ct.get(cid).is_none_or(|c| c.no_upgrade)
+            {
+                continue;
+            }
+            if ct.get(cid).is_some_and(|c| c.owner == Some(char_id)) {
+                owned_slots.push(idx);
+            } else {
+                other_slots.push(idx);
+            }
+        }
+        let choices = if !owned_slots.is_empty() {
+            owned_slots
+        } else {
+            other_slots
+        };
+        if choices.is_empty() {
+            return;
+        }
+        let roll = super::stream_seed(self.config.seed, seat, self.round, "talent27");
+        let idx = choices[(roll % choices.len() as u64) as usize];
+        self.seats[seat].grid[idx] += 10_000;
     }
 
     pub(in crate::global_env) fn trigger_life_loss_since(&mut self, seat: usize, before: i64) {

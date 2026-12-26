@@ -894,7 +894,7 @@ pub fn apply_refine_active_bonuses_for_card(
     refined_name: Option<&str>,
     refined_realm: i64,
     refined_base: i64,
-    seat_level: i64,
+    _seat_level: i64,
 ) {
     if state.refine_chance_remaining > 0 && state.held().contains(&22002) {
         let per = tables.refine_bonus(22002).map(|b| b.amount).unwrap_or(2);
@@ -951,7 +951,7 @@ pub fn apply_refine_active_bonuses_for_card(
                 .unwrap_or(1);
             *extra_max_hp += gain;
         }
-        if state.held().contains(&38001) && seat_level >= 5 {
+        if state.held().contains(&38001) {
             let stored = state.temp_datas.get(&38001).copied().unwrap_or(0);
             if stored > 0 && crate::cards::base_id(stored) == refined_base {
                 let arr = state.temp_arr_datas.entry(38001).or_default();

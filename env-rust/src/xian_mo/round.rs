@@ -169,6 +169,9 @@ pub fn fire_round_start_in_context(
                 let pool = pool.as_deref_mut().expect("10001 pool validated");
                 pool.add_copies(card, 5, cards)?;
             }
+            if (40001..=40020).contains(&sid) {
+                state.temp_datas.insert(sid, 0);
+            }
             *exp -= 1;
             hand.push(card);
             state.note_card(card);

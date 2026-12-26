@@ -421,3 +421,471 @@ fn talent_190_grants_exp_once_in_season_ten() {
     m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
     assert_eq!(m.seats[0].exp, exp_before + 1, "190 must grant +1 exp once, not +2");
 }
+
+#[test]
+fn card_381_fuses_with_spirit_or_agility_card_for_talent_266_and_30024() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9306);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(4_000_006, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    let cards = m.cards.as_deref().unwrap();
+    let spirit_card = cards
+        .names_by_id()
+        .into_keys()
+        .find(|&id| {
+            crate::cards::card_star(id) == 1
+                && cards.contains(id + 10_000)
+                && cards.get(id).is_some_and(|c| {
+                    !c.hidden
+                        && !c.no_upgrade
+                        && c.sect == Some(4)
+                        && (c.desc.contains("灵气") || c.desc.contains("身法"))
+                })
+        })
+        .expect("must find 1-star sect-4 spirit/agility card");
+    m.seats[0].talents.push(266);
+    m.seats[0].hand = vec![10_381, spirit_card];
+    m.seats[0].grid = vec![0; 4];
+    m.phase = GamePhase::Arrange;
+    let exp_before = m.seats[0].exp;
+    // Feed 2-star 381 (hidden=true) into 1-star spirit/agility card in hand -> upgrades target to 2-star!
+    m.step(0, GlobalAction::Feed { hand_index: 0, grid_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, vec![spirit_card + 10_000]);
+    assert_eq!(m.seats[0].exp, exp_before + 1);
+    // Also verify strategy 30024 works without Talent 266.
+    m.seats[0].talents.clear();
+    hold_xianmo(&mut m, 0, 30024);
+    m.seats[0].hand = vec![10_381, spirit_card];
+    m.step(0, GlobalAction::Feed { hand_index: 0, grid_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, vec![spirit_card + 10_000]);
+}
+
+#[test]
+fn talent_27_low_life_upgrades_one_star_deck_card_once() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9307);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_003, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].talents.push(27);
+    m.seats[0].life = 25;
+    let own_card = m
+        .cards
+        .as_deref()
+        .unwrap()
+        .names_by_id()
+        .into_keys()
+        .find(|&id| {
+            crate::cards::card_star(id) == 1
+                && m.cards
+                    .as_deref()
+                    .unwrap()
+                    .get(id)
+                    .is_some_and(|c| c.owner == Some(1_000_003))
+        })
+        .expect("Long Yao must have an owner card");
+    let normal_card = 1_000_001;
+    m.seats[0].grid = vec![normal_card, own_card, 0];
+    // Drop life from 25 -> 18 (<= 20): upgrades owner card first, marks talent_27_upgraded = true.
+    m.apply_life_damage(0, 7).unwrap();
+    assert_eq!(m.seats[0].life, 18);
+    assert!(m.seats[0].talent_27_upgraded);
+    assert_eq!(m.seats[0].grid[1], own_card + 10_000);
+    assert_eq!(m.seats[0].grid[0], normal_card);
+    // Second damage below 20 must NOT trigger again.
+    m.apply_life_damage(0, 5).unwrap();
+    assert_eq!(m.seats[0].grid[0], normal_card);
+}
+
+#[test]
+fn talent_188_fzjx_unlocks_secondary_and_duplicate_primary_career_pools() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9308);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].career_id = Some(1); // primary Elixirist
+    m.seats[0].level = 2;
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(1, Some(1), 2);
+    }
+    let career1_before: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .live_entries()
+        .filter(|e| e.career == Some(1) && e.min_realm <= 3)
+        .map(|e| e.remaining)
+        .sum();
+    let career2_before: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .live_entries()
+        .filter(|e| e.career == Some(2) && e.min_realm <= 3)
+        .map(|e| e.remaining)
+        .sum();
+    assert_eq!(career2_before, 0);
+    // Pick Talent 10188 (L3 FZJX) during breakthrough to L3.
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![10_188, 10001, 10004, 10008];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].pending_fzjx_levels, vec![3]);
+    // In Arrange, SelectCareer is legal for FZJX! Pick secondary career 2 (Fuluist).
+    m.phase = GamePhase::Arrange;
+    assert!(m.legal_actions(0).unwrap().contains(&ActionKind::SelectCareer));
+    m.step(0, GlobalAction::SelectCareer { career_id: 2 }).unwrap();
+    assert_eq!(m.seats[0].career_id, Some(1), "primary career must stay 1");
+    assert_eq!(m.seats[0].fzjx_careers.get(&3), Some(&2));
+    assert!(m.seats[0].pending_fzjx_levels.is_empty());
+    let career2_after: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .live_entries()
+        .filter(|e| e.career == Some(2) && e.min_realm <= 3)
+        .map(|e| e.remaining)
+        .sum();
+    assert!(career2_after > 0, "FZJX career 2 stock must be live in pool");
+    // Breakthrough to L4 unlocks L4 cards of the secondary FZJX career 2!
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![68, 10001, 10004, 10008];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let career2_l4: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .live_entries()
+        .filter(|e| e.career == Some(2) && e.min_realm == 4)
+        .map(|e| e.remaining)
+        .sum();
+    assert!(career2_l4 > 0, "breakthrough to L4 must unlock L4 FZJX career 2 cards");
+    // Second FZJX pick (e.g. picking own career 1 again at L4) boosts primary career stock!
+    m.phase = GamePhase::Arrange;
+    m.seats[0].pending_fzjx_levels.push(4);
+    m.step(0, GlobalAction::SelectCareer { career_id: 1 }).unwrap();
+    let career1_after: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .live_entries()
+        .filter(|e| e.career == Some(1) && e.min_realm <= 4)
+        .map(|e| e.remaining)
+        .sum();
+    assert!(career1_after > career1_before, "duplicate primary FZJX must add stock");
+}
+
+#[test]
+fn npc40_active_pick_adds_special_copies_and_defers_grant_until_realm() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9309);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].level = 3; // JinDan: below L4/L5 card realm -> grant must defer!
+    m.seats[0].exp = 20;
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(1, Some(1), 3);
+    }
+    hold_xianmo(&mut m, 0, 40003); // Cloud Sword NPC#40 strategy
+    m.phase = GamePhase::Arrange;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 40003 }).unwrap();
+    let pick = m.seats[0]
+        .xian_mo
+        .pending_card_pick
+        .clone()
+        .expect("40003 opens 4-card pick");
+    assert_eq!(pick.candidates.len(), 4);
+    let chosen = pick.candidates[0]; // first 2 are special (hidden=true) L4/L5 cards
+    let cards = m.cards.as_deref().unwrap();
+    assert!(cards.get(chosen).unwrap().hidden);
+    let card_realm = cards.realm(chosen);
+    assert!(card_realm >= 4);
+    let hand_before = m.seats[0].hand.len();
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    // Deferred because seat level 3 < card_realm (4 or 5):
+    assert_eq!(m.seats[0].hand.len(), hand_before);
+    assert_eq!(m.seats[0].xian_mo.temp_arr_datas.get(&40003), Some(&vec![chosen]));
+    assert_eq!(m.seats[0].xian_mo.temp_datas.get(&40003), Some(&chosen));
+    // Pool must have gained 5 copies of the special hidden card!
+    let pool_copies: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .filter(|e| e.card_id == chosen)
+        .map(|e| e.remaining)
+        .sum();
+    assert_eq!(pool_copies, 5, "special NPC#40 pick must inject 5 copies into pool");
+    // Break through up to card_realm -> deferred card delivers immediately and temp_datas resets to 0!
+    while m.seats[0].level < card_realm {
+        m.phase = GamePhase::TalentSelect;
+        m.seats[0].talent_candidates = vec![68, 10001, 10004, 10008];
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    }
+    assert!(m.seats[0].hand.contains(&chosen), "deferred NPC#40 card must deliver on breakthrough");
+    assert_eq!(m.seats[0].xian_mo.temp_datas.get(&40003), Some(&0));
+}
+
+#[test]
+fn refine_product_fires_shared_hooks_and_special_cards_4_31_33_34_35_46_321() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9310);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(3_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].level = 3; // JinDan (< 5) to verify 38001 works below HuaShen!
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(3, Some(1), 4);
+    }
+    m.phase = GamePhase::Arrange;
+    hold_xianmo(&mut m, 0, 30007);
+    m.seats[0].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 2,
+        pendings: vec![33006, 24],
+        selected: 33006,
+    });
+    m.seats[0].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 3,
+        pendings: vec![38001, 24],
+        selected: 38001,
+    });
+    m.seats[0].xian_mo.temp_datas.insert(38001, 33); // 小鱼干 tracked by 38001
+    m.seats[0].life = 20;
+    let max_hp_0 = m.seats[0].extra_max_hp;
+    let chance_0 = m.seats[0].chance;
+    // Refine Card 33 (小鱼干: +1 maxHp, +2 life) -> ALSO triggers 38001 (+5 maxHp, +5 chance),
+    // 33006 (+1 maxHp because desc contains 生命), 30007 (+1 counter), and refine_count +1!
+    m.seats[0].hand = vec![33, 35, 4, 321, 31, 46];
+    let water_card = {
+        let cards = m.cards.as_deref().unwrap();
+        let mut ids: Vec<i64> = cards
+            .names_by_id()
+            .into_keys()
+            .filter(|&id| {
+                crate::cards::card_star(id) == 1
+                    && crate::cards::is_refinable_normal(cards, id)
+                    && cards.get(id).is_some_and(|c| !c.hidden && c.name.contains("水灵"))
+            })
+            .collect();
+        ids.sort_unstable();
+        ids[0]
+    };
+    m.seats[0].grid = vec![water_card + 10_000, 0, 0];
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].life, 22);
+    assert_eq!(m.seats[0].extra_max_hp, max_hp_0 + 1 + 5 + 1);
+    assert_eq!(m.seats[0].chance, chance_0 + 5);
+    assert_eq!(m.seats[0].refine_count, 1);
+    assert_eq!(m.seats[0].xian_mo.counters.get(&30007), Some(&1));
+
+    // Refine Card 35 (逗猫棒): +1 chance!
+    let chance_before_35 = m.seats[0].chance;
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].chance, chance_before_35 + 1);
+
+    // Refine Card 4 (七星灯): sets life to 50!
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].life, 50);
+
+    // Refine Card 321 (幻•镜像鲛珠): exp -1 (+1 base = net 0) and copies base_id(grid[0]) to hand!
+    let exp_before_321 = m.seats[0].exp;
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].exp, exp_before_321);
+    assert!(m.seats[0].hand.contains(&water_card));
+
+    // Refine Card 31 (五行传承): draws 2 JinDan+ water cards!
+    let hand_before_31 = m.seats[0].hand.len();
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    let drawn_31 = &m.seats[0].hand[hand_before_31 - 1..];
+    assert_eq!(drawn_31.len(), 2);
+    let cards = m.cards.as_deref().unwrap();
+    for &c in drawn_31 {
+        assert!(cards.realm(c) >= 3);
+        assert_eq!(
+            crate::xian_mo::wuxing_element_index(cards.get(c).unwrap()),
+            crate::xian_mo::wuxing_element_index(cards.get(water_card).unwrap())
+        );
+    }
+
+    // Refine Card 46 (道韵气息): triggers DaoYun AND grants chosen higher-realm card immediately!
+    let idx_46 = m.seats[0].hand.iter().position(|&c| c == 46).unwrap();
+    m.step(0, GlobalAction::RefineProduct { hand_index: idx_46 }).unwrap();
+    assert!(m.seats[0].daoyun_immediate);
+    assert!(!m.seats[0].daoyun_candidates.is_empty());
+    let l5_card = m
+        .cards
+        .as_deref()
+        .unwrap()
+        .names_by_id()
+        .into_keys()
+        .find(|&id| m.cards.as_deref().unwrap().realm(id) == 5 && crate::cards::card_star(id) == 1)
+        .unwrap();
+    m.seats[0].daoyun_candidates = vec![l5_card];
+    m.phase = GamePhase::DaoyunSelect;
+    m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
+    assert!(m.seats[0].hand.contains(&l5_card), "Card 46 must grant L5 DaoYun card immediately at L3");
+    assert!(m.seats[0].daoyun_owed.is_empty());
+    assert!(!m.seats[0].daoyun_immediate);
+}
+
+#[test]
+fn replace_7000109_prefers_grid0_wuxing_and_card_421_refines_ronghui() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9311);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(3_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    let cards = m.cards.as_deref().unwrap();
+    // replace_chance_gain must NOT fire on Card 35 (逗猫棒 refine-only) or Card 69 (battle-only).
+    assert_eq!(crate::cards::replace_chance_gain(cards, 35), 0);
+    assert_eq!(crate::cards::replace_chance_gain(cards, 69), 0);
+    assert_eq!(crate::cards::refine_chance_gain(cards, 35), 1);
+    assert_eq!(crate::cards::replace_chance_gain(cards, 421), 3);
+
+    m.seats[0].level = 4;
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(3, Some(1), 4);
+    }
+    let fire_card = {
+        let mut ids: Vec<i64> = cards
+            .names_by_id()
+            .into_keys()
+            .filter(|&id| {
+                crate::cards::card_star(id) == 1
+                    && crate::cards::is_refinable_normal(cards, id)
+                    && cards.get(id).is_some_and(|c| !c.hidden && c.name.contains("火灵"))
+            })
+            .collect();
+        ids.sort_unstable();
+        ids[0]
+    };
+    m.seats[0].grid = vec![fire_card, 0, 0];
+    m.seats[0].hand = vec![7_000_109];
+    m.seats[0].chance = 2;
+    m.phase = GamePhase::Arrange;
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    let replaced = m.seats[0].hand[0];
+    let cards = m.cards.as_deref().unwrap();
+    assert_eq!(
+        crate::xian_mo::wuxing_element_index(cards.get(replaced).unwrap()),
+        crate::xian_mo::wuxing_element_index(cards.get(fire_card).unwrap()),
+        "Card 7000109 must draw a WuXing card matching grid[0]'s element"
+    );
+
+    // Card 421 (融汇宝珠) refined upgrades a 1-star RongHui (subcategory == 10) card!
+    let ronghui = cards
+        .names_by_id()
+        .into_keys()
+        .find(|&id| {
+            crate::cards::card_star(id) == 1
+                && crate::cards::hand_fuse_valid(cards, id)
+                && cards.get(id).is_some_and(|c| c.subcategory == 10)
+        })
+        .expect("must find 1-star upgradeable RongHui card");
+    m.seats[0].hand = vec![421, ronghui];
+    m.step(0, GlobalAction::Refine { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, vec![ronghui + 10_000]);
+}
+
+#[test]
+fn talents_84_and_126_trigger_on_wuxing_and_fire_refines() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9312);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(3_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].level = 4;
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(3, Some(1), 4);
+    }
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![84];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert!(m.seats[0].talent_84_ready);
+    m.seats[0].talents.push(126);
+    let fire_card = {
+        let cards = m.cards.as_deref().unwrap();
+        let mut ids: Vec<i64> = cards
+            .names_by_id()
+            .into_keys()
+            .filter(|&id| {
+                crate::cards::card_star(id) == 1
+                    && crate::cards::is_refinable_normal(cards, id)
+                    && cards.get(id).is_some_and(|c| !c.hidden && c.name.contains("火灵"))
+            })
+            .collect();
+        ids.sort_unstable();
+        ids[0]
+    };
+    m.phase = GamePhase::Arrange;
+    m.seats[0].hand = vec![fire_card; 8];
+    let hp_before = m.seats[0].extra_max_hp;
+    // First fire refine triggers Talent 84 (+3 JinDan+ fire cards) AND Talent 126 (+1 maxHp).
+    m.step(0, GlobalAction::Refine { hand_index: 0 }).unwrap();
+    assert!(!m.seats[0].talent_84_ready);
+    assert_eq!(m.seats[0].hand.len(), 7 + 3);
+    assert_eq!(m.seats[0].extra_max_hp, hp_before + 1);
+    // Refine 7 more fire cards -> Talent 126 caps at +7 total!
+    for _ in 0..7 {
+        let pos = m.seats[0].hand.iter().position(|&c| c == fire_card).unwrap();
+        m.step(0, GlobalAction::Refine { hand_index: pos }).unwrap();
+    }
+    assert_eq!(m.seats[0].extra_max_hp, hp_before + 7, "Talent 126 must cap at 7 maxHp");
+}
+
+#[test]
+fn grid_and_memory_fusions_trigger_23046_and_never_upgrade_three_star() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9313);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    hold_xianmo(&mut m, 0, 23046);
+    m.seats[0].talents.push(29); // 勤学苦练
+    m.seats[0].talents.push(186); // memory fuse
+    m.seats[0].perms.insert("10023".into(), 10); // physique for memory fuse
+    m.phase = GamePhase::Arrange;
+
+    // 1. MoveToGrid same-card fuse increments refine_count under 23046.
+    m.seats[0].hand = vec![1_000_001];
+    m.seats[0].grid = vec![1_000_001, 0, 0];
+    m.step(0, GlobalAction::MoveToGrid { hand_index: 0, grid_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].grid[0], 1_010_001);
+    assert_eq!(m.seats[0].refine_count, 1);
+
+    // 2. SwapGrid same-card fuse increments refine_count under 23046.
+    m.seats[0].grid = vec![1_000_001, 1_000_001, 0];
+    m.step(0, GlobalAction::SwapGrid { first: 0, second: 1 }).unwrap();
+    assert_eq!(m.seats[0].grid[1], 1_010_001);
+    assert_eq!(m.seats[0].refine_count, 2);
+
+    // 3. FuseMemory increments refine_count under 23046.
+    m.seats[0].hand = vec![1_000_001, 1_010_001];
+    m.step(0, GlobalAction::FuseMemory { first: 0, second: 1 }).unwrap();
+    assert_eq!(m.seats[0].hand, vec![1_020_001]);
+    assert_eq!(m.seats[0].refine_count, 3);
+
+    // 4. Two identical 3-star cards must NEVER fuse into an invalid 4-star card!
+    m.seats[0].hand = vec![1_020_001];
+    m.seats[0].grid = vec![1_020_001, 1_020_001, 0];
+    m.step(0, GlobalAction::MoveToGrid { hand_index: 0, grid_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].grid[0], 1_020_001);
+    assert_eq!(m.seats[0].hand, vec![1_020_001]);
+    m.step(0, GlobalAction::SwapGrid { first: 0, second: 1 }).unwrap();
+    assert_eq!(m.seats[0].grid[0], 1_020_001);
+    assert_eq!(m.seats[0].grid[1], 1_020_001);
+    assert_eq!(m.seats[0].refine_count, 3);
+}

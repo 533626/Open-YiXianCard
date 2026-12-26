@@ -89,20 +89,33 @@ impl MatchState {
                     return Err(GlobalError::IllegalAction("career_id must be > 0".into()));
                 }
                 let s = &mut self.seats[seat];
-                if s.career_id.is_some() {
+                if s.career_id.is_none() {
+                    if self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
+                        return Err(GlobalError::Unmodeled(
+                            "career select needs an attached card pool".into(),
+                        ));
+                    }
+                    s.career_id = Some(career_id);
+                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                        let sect = s.profile.character_id / 1_000_000;
+                        pool.unlock(sect, s.career_id, s.level);
+                        pool.add_other_career_huashen(Some(career_id), 0);
+                        s.hand.push(pool.job_slot(sect, career_id, s.level));
+                    }
+                } else if let Some(&min_realm) = s.pending_fzjx_levels.first() {
+                    if self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
+                        return Err(GlobalError::Unmodeled(
+                            "fzjx career select needs an attached card pool".into(),
+                        ));
+                    }
+                    s.pending_fzjx_levels.remove(0);
+                    s.fzjx_careers.insert(min_realm, career_id);
+                    let cur_level = s.level;
+                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                        pool.add_fzjx_career(career_id, min_realm, cur_level);
+                    }
+                } else {
                     return Err(GlobalError::IllegalAction("career already selected".into()));
-                }
-                if self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
-                    return Err(GlobalError::Unmodeled(
-                        "career select needs an attached card pool".into(),
-                    ));
-                }
-                s.career_id = Some(career_id);
-                if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                    let sect = s.profile.character_id / 1_000_000;
-                    pool.unlock(sect, s.career_id, s.level);
-                    pool.add_other_career_huashen(Some(career_id), 0);
-                    s.hand.push(pool.job_slot(sect, career_id, s.level));
                 }
             }
             GlobalAction::SelectDaoyun { choice_index } => {
@@ -139,7 +152,8 @@ impl MatchState {
                         granted = Some(drawn);
                     }
                 } else if let Some(table) = &self.cards {
-                    if table.realm(picked) > self.seats[seat].level {
+                    let immediate = std::mem::take(&mut self.seats[seat].daoyun_immediate);
+                    if !immediate && table.realm(picked) > self.seats[seat].level {
                         self.seats[seat].daoyun_owed.push(picked);
                         granted_owed = true;
                     } else {
@@ -398,6 +412,13 @@ impl MatchState {
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
                             pool.remove_realm(1);
                         }
+                    }
+                    if table.held_has_talent_id(&[picked], 188) {
+                        let lvl = self.seats[seat].level;
+                        self.seats[seat].pending_fzjx_levels.push(lvl);
+                    }
+                    if table.held_has_talent_id(&[picked], 84) {
+                        self.seats[seat].talent_84_ready = true;
                     }
                     Self::init_innate(&mut self.seats[seat], picked, self.config.seed, seat, self.round);
                     if let Some(info) = table.find_by_talent_id(&[picked], 119) {
@@ -802,6 +823,23 @@ impl MatchState {
                         .partition(|&&c| ct.realm(c) <= level);
                     self.seats[seat].daoyun_owed = keep;
                     self.seats[seat].hand.extend(due);
+                    // Deliver any due NPC#40 (40001..=40020) deferred cards immediately on reaching realm.
+                    if !self.seats[seat].xian_mo.scroll_pending_grants.is_empty() {
+                        let pending = self.seats[seat].xian_mo.scroll_pending_grants.clone();
+                        let mut keep_grants = Vec::new();
+                        for (card, sid) in pending {
+                            if (40001..=40020).contains(&sid) && level >= ct.realm(card) {
+                                let s = &mut self.seats[seat];
+                                s.exp -= 1;
+                                s.hand.push(card);
+                                s.xian_mo.note_card(card);
+                                s.xian_mo.temp_datas.insert(sid, 0);
+                            } else {
+                                keep_grants.push((card, sid));
+                            }
+                        }
+                        self.seats[seat].xian_mo.scroll_pending_grants = keep_grants;
+                    }
                 }
                 if self.upgrades_dream_cards(seat) {
                     let tables = self.xianmo.clone().expect("dream tables pre-validated");
@@ -1008,6 +1046,7 @@ impl MatchState {
                 s.hand[second] = crate::cards::base_id(low) + 20_000;
                 s.hand.remove(first);
                 s.exp += 1;
+                self.fuse_study_hook(seat)?;
             }
             GlobalAction::PutInBottle { hand_index, slot } => {
                 let s = &mut self.seats[seat];
@@ -1091,8 +1130,100 @@ impl MatchState {
                 if let Some((key, value)) = crate::cards::herb_buff(table, card) {
                     *s.perms.entry(key).or_insert(0) += value;
                 }
-                s.extra_max_hp += crate::cards::permanent_max_hp_gain(table, card);
+                s.extra_max_hp += crate::cards::refine_max_hp_gain(table, card);
+                s.chance += crate::cards::refine_chance_gain(table, card);
                 s.life += crate::cards::refine_life_grant(table, card);
+                if crate::cards::base_id(card) == 4 {
+                    if let Some(target_life) = table.get(card).and_then(|c| c.other_params.first().copied()) {
+                        s.life = target_life;
+                    }
+                }
+                if let Some((count, target_star)) = crate::cards::catnip_upgrade_params(table, card) {
+                    let seed = stream_seed(self.config.seed, seat, self.round, "catnip-upgrades");
+                    let mut rng = crate::offers::OfferRng::new(seed ^ splitmix64(s.product_upgrade_calls as u64));
+                    s.product_upgrade_calls += 1;
+                    let eligible = |c: i64| {
+                        c != 0
+                            && crate::cards::card_star(c) == target_star
+                            && crate::cards::hand_fuse_valid(table, c)
+                    };
+                    let mut cats: Vec<_> = s
+                        .hand
+                        .iter_mut()
+                        .chain(&mut s.grid)
+                        .filter(|c| eligible(**c) && table.get(**c).is_some_and(|i| i.name.contains('猫')))
+                        .collect();
+                    let mut done = 0usize;
+                    let want = count.max(0) as usize;
+                    while done < want && !cats.is_empty() {
+                        let i = rng.below(cats.len());
+                        *cats.swap_remove(i) += 10_000;
+                        done += 1;
+                    }
+                    drop(cats);
+                    if done < want {
+                        let mut others: Vec<_> = s
+                            .hand
+                            .iter_mut()
+                            .chain(&mut s.grid)
+                            .filter(|c| eligible(**c))
+                            .collect();
+                        while done < want && !others.is_empty() {
+                            let i = rng.below(others.len());
+                            *others.swap_remove(i) += 10_000;
+                            done += 1;
+                        }
+                    }
+                }
+                if crate::cards::base_id(card) == 31 {
+                    let count = table
+                        .get(card)
+                        .and_then(|c| c.other_params.first().copied())
+                        .unwrap_or(2)
+                        .max(0);
+                    let pref_elem = s
+                        .grid
+                        .first()
+                        .copied()
+                        .filter(|&c| c != 0)
+                        .and_then(|c| table.get(c))
+                        .and_then(crate::xian_mo::wuxing_element_index);
+                    let personal = s.talent_pool(self.config.season_mechanism);
+                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                        for _ in 0..count {
+                            let drawn = pref_elem
+                                .and_then(|elem| {
+                                    pool.draw_talent(personal, |cid| {
+                                        table.realm(cid) >= 3
+                                            && table
+                                                .get(cid)
+                                                .and_then(crate::xian_mo::wuxing_element_index)
+                                                == Some(elem)
+                                    })
+                                })
+                                .or_else(|| {
+                                    pool.draw_talent(personal, |cid| {
+                                        table.realm(cid) >= 3
+                                            && table
+                                                .get(cid)
+                                                .and_then(crate::xian_mo::wuxing_element_index)
+                                                .is_some()
+                                    })
+                                });
+                            if let Some(c) = drawn {
+                                s.hand.push(c);
+                            }
+                        }
+                    }
+                }
+                if crate::cards::base_id(card) == 321 {
+                    s.exp -= 1;
+                    if let Some(&first) = s.grid.first() {
+                        if first != 0 {
+                            s.hand.push(crate::cards::base_id(first));
+                        }
+                    }
+                }
                 let upgrades = crate::cards::random_upgrade_count(table, card);
                 if upgrades > 0 {
                     // The client applies the server's resCards (CardPanel.cs:2434).
@@ -1153,6 +1284,7 @@ impl MatchState {
                 if crate::cards::daoyun_premonitions(table, card) > 0 {
                     s.dao_yun = 0;
                     s.daoyun_candidates.clear();
+                    s.daoyun_immediate = crate::cards::daoyun_is_immediate(table, card);
                     if let Some(Some(pool)) = self.pools.get_mut(seat) {
                         let sect = s.profile.character_id / 1_000_000;
                         let career = s.career_id;
@@ -1211,6 +1343,7 @@ impl MatchState {
                     let r = &mut self.seats[seat];
                     r.life += base + if r.life < thresh { bonus } else { 0 };
                 }
+                self.apply_shared_refine_hooks(seat, card);
             }
             GlobalAction::Refine { hand_index } => {
                 let Some(table) = &self.cards else {
@@ -1229,136 +1362,30 @@ impl MatchState {
                         "card {card} is not refinable"
                     )));
                 }
-                if table.get(card).is_some_and(|c| c.subcategory == 14 && c.sect.is_some())
-                    && s.xian_mo.held().contains(&37001)
-                {
-                    // Only 梦境门派牌, not career cards such as 梦•空间灵田.
-                    *s.xian_mo.temp_datas.entry(37001).or_default() += 1;
-                    s.xian_mo.dream_charge_round = self.round;
-                }
                 s.hand.remove(hand_index);
                 apply_refine_physique_hooks(s, table, card, self.talents.as_deref(), self.xianmo.as_deref());
-                if s.xian_mo.held().contains(&4001)
-                    && table.get(card).is_some_and(|c| matches!(
-                        c.subcategory,
-                        crate::cards::SUBCAT_JIYUAN | crate::cards::SUBCAT_ARTIFACT
-                            | crate::cards::SUBCAT_PET | crate::cards::SUBCAT_MISHU
-                    ))
-                {
-                    if let Some(row) = self.xianmo.as_ref().and_then(|t| t.strategy(4001)) {
-                        s.chance += row.other_params.get(1).copied().unwrap_or(5);
+                s.extra_max_hp += crate::cards::refine_max_hp_gain(table, card);
+                if let Some(target_star) = crate::cards::ronghui_orb_upgrade_star(table, card) {
+                    let seed = stream_seed(self.config.seed, seat, self.round, "ronghui-orb");
+                    let mut rng = crate::offers::OfferRng::new(seed ^ splitmix64(s.product_upgrade_calls as u64));
+                    s.product_upgrade_calls += 1;
+                    let mut targets: Vec<_> = s
+                        .hand
+                        .iter_mut()
+                        .chain(&mut s.grid)
+                        .filter(|c| {
+                            **c != 0
+                                && crate::cards::card_star(**c) == target_star
+                                && crate::cards::hand_fuse_valid(table, **c)
+                                && table.get(**c).is_some_and(|i| i.subcategory == 10)
+                        })
+                        .collect();
+                    if !targets.is_empty() {
+                        let i = rng.below(targets.len());
+                        *targets.swap_remove(i) += 10_000;
                     }
                 }
-                s.refine_count += 1;
-                if s.xian_mo.held().contains(&23044)
-                    && s.xian_mo.wujian_learned.contains(&crate::cards::base_id(card))
-                {
-                    s.chance += 1;
-                }
-                let mut draw_from_study = 0;
-                if let Some(table_t) = &self.talents {
-                    if let Some(info) = table_t.find_by_talent_id(&s.talents, 29) {
-                        let threshold = info.other_params.first().copied().unwrap_or(8);
-                        let count = info.other_params.get(1).copied().unwrap_or(1);
-                        if threshold > 0 && s.refine_count % threshold == 0 {
-                            draw_from_study = count;
-                        }
-                    }
-                    if let Some(info) = table_t.find_by_talent_id(&s.talents, 89) {
-                        let cap = info.other_params.first().copied().unwrap_or(8);
-                        let is_wood = table
-                            .get(card)
-                            .map(|c| c.name.contains("木灵"))
-                            .unwrap_or(false)
-                            || self
-                                .card_traits
-                                .get(&card)
-                                .map(|ts| ts.iter().any(|t| t == "element:wood"))
-                                .unwrap_or(false);
-                        if is_wood && s.wood_body_extra_hp < cap {
-                            let gain = 2.min(cap - s.wood_body_extra_hp);
-                            s.wood_body_extra_hp += gain;
-                            s.extra_max_hp += gain;
-                        }
-                    }
-                    if crate::cards::base_id(card) == 22 {
-                        if let Some(info) = table_t.find_by_talent_id(&s.talents, 104) {
-                            s.life += info.other_params.first().copied().unwrap_or_default();
-                        }
-                    }
-                }
-                if s.xian_mo.held().iter().any(|id| (9001..=9011).contains(id)) {
-                    let is_fanxu_ronghui = table
-                        .get(card)
-                        .map(|c| c.realm == 6 && c.subcategory == 10)
-                        .unwrap_or(false)
-                        || table
-                            .get(crate::cards::base_id(card))
-                            .map(|c| c.realm == 6 && c.subcategory == 10)
-                            .unwrap_or(false);
-                    if is_fanxu_ronghui {
-                        s.extra_max_hp += 8;
-                        s.chance += 8;
-                    }
-                }
-                if table
-                    .get(card)
-                    .map(|c| c.subcategory == 14 && c.realm == 5)
-                    .unwrap_or(false)
-                {
-                    let has_dream = self.xianmo.as_ref().map(|t| {
-                        s.xian_mo
-                            .held()
-                            .iter()
-                            .any(|id| crate::xian_mo::is_dream_instant(t, *id))
-                    }).unwrap_or(false);
-                    if has_dream {
-                        s.extra_max_hp += 5;
-                        s.chance += 5;
-                    }
-                }
-                if s.xian_mo.refine_heal_remaining > 0
-                    && s.xian_mo.held().contains(&22001)
-                {
-                    let per = self
-                        .xianmo
-                        .as_ref()
-                        .and_then(|t| t.refine_life_heal(22001))
-                        .map(|(_, amount)| amount);
-                    s.life += per.unwrap_or(4);
-                    s.xian_mo.refine_heal_remaining -= 1;
-                }
-                if let Some(xt) = &self.xianmo {
-                    let info = table.get(card);
-                    let refined_desc = info.map(|c| c.desc.as_str());
-                    let refined_name = info.map(|c| c.name.as_str());
-                    let refined_realm = info.map(|c| c.realm).unwrap_or(0);
-                    crate::xian_mo::apply_refine_active_bonuses_for_card(
-                        xt,
-                        &mut s.xian_mo,
-                        &mut s.chance,
-                        &mut s.extra_max_hp,
-                        refined_desc,
-                        refined_name,
-                        refined_realm,
-                        crate::cards::base_id(card),
-                        s.level,
-                    );
-                    if s.xian_mo.held().contains(&33015)
-                        && crate::xian_mo::picker::PICKER_33015_IDS
-                            .contains(&crate::cards::base_id(card))
-                    {
-                        s.xian_mo.temp_datas.insert(33015, 1);
-                    }
-                }
-                if s.xian_mo.held().contains(&26002)
-                    && s.xian_mo.refine_26002_round == self.round
-                    && crate::xian_mo::is_26002_qualifying_refine(table, card)
-                {
-                    let grid = &mut self.seats[seat].grid;
-                    crate::xian_mo::apply_26002_refine_upgrade(table, card, grid);
-                    self.seats[seat].xian_mo.refine_26002_round = 0;
-                }
+                self.apply_shared_refine_hooks(seat, card);
                 match self.talents.as_ref().and_then(|t| {
                     crate::talents::refine_physique_rewrite(t, &self.seats[seat].talents)
                 }) {
@@ -1367,16 +1394,6 @@ impl MatchState {
                         self.seats[seat].fanqu_skipped_exp += crate::cards::refine_exp_gain(card);
                     }
                     None => self.seats[seat].exp += crate::cards::refine_exp_gain(card),
-                }
-                if draw_from_study > 0 {
-                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                        let sect = self.seats[seat].profile.character_id / 1_000_000;
-                        let career = self.seats[seat].career_id;
-                        let level = self.seats[seat].level;
-                        for _ in 0..draw_from_study {
-                            self.seats[seat].hand.push(pool.ordinary(sect, career, level));
-                        }
-                    }
                 }
             }
             GlobalAction::Replace { hand_index } => {
@@ -1461,10 +1478,17 @@ impl MatchState {
                 }) {
                     return Err(GlobalError::IllegalAction("consume/sustain limit reached".into()));
                 }
+                let card = s.hand[hand_index];
+                let can_fuse = displaced == card
+                    && self
+                        .cards
+                        .as_ref()
+                        .is_none_or(|t| crate::cards::fuse_game_valid(t, card));
                 let s = &mut self.seats[seat];
-                let card = s.hand.remove(hand_index);
-                if displaced == card {
+                s.hand.remove(hand_index);
+                if can_fuse {
                     self.fuse_into_grid(seat, grid_index);
+                    self.fuse_study_hook(seat)?;
                 } else {
                     if displaced != 0 {
                         s.hand.push(displaced);
@@ -1501,9 +1525,15 @@ impl MatchState {
                 {
                     return Err(GlobalError::IllegalAction("swap-grid invalid slots".into()));
                 }
-                if s.grid[first] == s.grid[second] {
+                let can_fuse = s.grid[first] == s.grid[second]
+                    && self
+                        .cards
+                        .as_ref()
+                        .is_none_or(|t| crate::cards::fuse_game_valid(t, s.grid[first]));
+                if can_fuse {
                     s.grid[first] = 0;
                     self.fuse_into_grid(seat, second);
+                    self.fuse_study_hook(seat)?;
                 } else {
                     s.grid.swap(first, second);
                     self.check_deck_limit(seat);

@@ -84,6 +84,44 @@ pub fn is_picker_id(id: i64) -> bool {
         || PICKER_COOLDOWN_IDS.contains(&id)
         || PICKER_SELECT_IDS.contains(&id)
         || PICKER_EFFEFFECT_IDS.contains(&id)
+        || (40001..=40020).contains(&id)
+}
+
+fn npc40_trait_matches(id: i64, info: &crate::cards::CardInfo) -> bool {
+    match id {
+        40001 => info.anima > 0.0 || info.desc.contains("[灵气]") || info.desc.contains("灵气+"),
+        40002 => info.defense > 0.0 || info.desc.contains("[防]") || info.desc.contains("防+"),
+        40003 => info.name.contains("云剑"),
+        40004 => info.name.contains("狂剑"),
+        40005 => info.name.contains("剑阵"),
+        40006 => info.desc.contains("[剑意]") || info.desc.contains("剑意"),
+        40007 => {
+            info.name.contains("星弈")
+                || info.desc.contains("星力")
+                || info.desc.contains("[星力]")
+        }
+        40008 => info.desc.contains("[卦象]") || info.desc.contains("卦象"),
+        40009 => info.desc.contains("[后招]"),
+        40010 => info.desc.contains("生命"),
+        40011 => info.name.contains("金灵"),
+        40012 => info.name.contains("水灵"),
+        40013 => info.name.contains("木灵"),
+        40014 => info.name.contains("火灵"),
+        40015 => info.name.contains("土灵"),
+        40016 => info.name.contains("崩拳"),
+        40017 => info.physique > 0.0 || info.desc.contains("[体魄]") || info.desc.contains("体魄"),
+        40018 => info.desc.contains("[气势]") || info.desc.contains("气势"),
+        40019 => ["[内伤]", "[破绽]", "[虚弱]", "[外伤]", "[缚]", "[毒]", "负面状态"]
+            .iter()
+            .any(|tok| info.desc.contains(tok)),
+        40020 => {
+            info.desc.contains("[再次行动]")
+                || info.desc.contains("再次行动")
+                || info.desc.contains("[身法]")
+                || info.desc.contains("身法")
+        }
+        _ => false,
+    }
 }
 
 pub fn is_1900_id(id: i64) -> bool {
@@ -343,8 +381,11 @@ pub fn apply_picker_use(
     last_opponent_grid: &[i64],
 ) -> GlobalResult<()> {
     let row = tables.strategy(strategy_id).expect("picker caller validated the row");
-    if strategy_id != 37001 {
-        state.note_seen(hand, grid);
+    let mut seen = state.seen_base_cards.clone();
+    for &c in hand.iter().chain(grid.iter()) {
+        if c != 0 {
+            seen.insert(crate::cards::base_id(c));
+        }
     }
     let prev_realm = (level - 1).max(1);
     let mut candidates: Vec<i64> = Vec::new();
@@ -369,7 +410,6 @@ pub fn apply_picker_use(
             }
             // The server's sampling weights are not observed.
             candidates = rng.sample_without_replacement(&eligible, n as usize);
-            state.note_seen(hand, grid);
         }
         5003 => candidates = vec![280, 281, 322],
         33015 => {
@@ -422,7 +462,7 @@ pub fn apply_picker_use(
             candidates = sample_pool_pref(
                 pool,
                 |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
-                |e| !state.seen_base_cards.contains(&e.card_id),
+                |e| !seen.contains(&e.card_id),
                 3,
                 rng,
             );
@@ -570,7 +610,7 @@ pub fn apply_picker_use(
             candidates = sample_pool_pref(
                 pool,
                 |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
-                |e| e.min_realm >= 3 && !state.seen_base_cards.contains(&e.card_id),
+                |e| e.min_realm >= 3 && !seen.contains(&e.card_id),
                 3,
                 rng,
             );
@@ -737,6 +777,39 @@ pub fn apply_picker_use(
                 candidates = rng.sample_without_replacement(&all, n);
             }
         }
+        40001..=40020 => {
+            let table = cards_required(cards, strategy_id)?;
+            let _pool = pool_required(pool, strategy_id)?;
+            let target_sect = row.sect.unwrap_or(sect);
+            let n = row.other_params.first().copied().unwrap_or(2).max(1) as usize;
+            let special = sample_table_ids(
+                table,
+                |i| {
+                    i.hidden
+                        && i.owner.is_none()
+                        && i.sect == Some(target_sect)
+                        && matches!(i.realm, 4 | 5)
+                        && npc40_trait_matches(strategy_id, i)
+                },
+                n,
+                rng,
+            );
+            let normal = sample_table_ids(
+                table,
+                |i| {
+                    !i.hidden
+                        && i.owner.is_none()
+                        && i.sect == Some(target_sect)
+                        && matches!(i.realm, 4 | 5)
+                        && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+                        && npc40_trait_matches(strategy_id, i)
+                },
+                n,
+                rng,
+            );
+            candidates.extend(special);
+            candidates.extend(normal);
+        }
         _ => unreachable!(),
     }
     if candidates.is_empty() {
@@ -744,11 +817,16 @@ pub fn apply_picker_use(
             "xianmo {strategy_id} has no pick candidates"
         )));
     }
-    if strategy_id != 18005 && !matches!(strategy_id, 7029 | 10001 | 10003) {
+    state.note_seen(hand, grid);
+    if strategy_id != 18005
+        && !matches!(strategy_id, 7029 | 10001 | 10003)
+        && !(40001..=40020).contains(&strategy_id)
+    {
         *exp -= 1;
     }
     if let Some(pay) = life_pay {
-        if strategy_id != 18005 {
+        state.note_seen(hand, grid);
+    if strategy_id != 18005 {
             *life = (*life - pay).max(1);
         }
     }

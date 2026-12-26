@@ -203,6 +203,30 @@ impl CardPool {
         }
     }
 
+    /// Add `count` copies for `Talent 188` (`FZJXCareers`). Native entries
+    /// simply gain extra stock; non-native career entries already start with
+    /// an untouched catalog count in `entries[i].remaining` (`foreign_copies == 0`),
+    /// so we track exact accessible copies in `foreign_copies` and keep
+    /// `entries[i].remaining >= foreign_copies` without double-counting.
+    pub(crate) fn add_fzjx_stock(&mut self, i: usize, count: i64, current_level: i64) {
+        if self.native(i) {
+            self.add_stock(i, count);
+            return;
+        }
+        let new_foreign = {
+            let slot = self.foreign_copies.entry(i).or_default();
+            *slot += count;
+            *slot
+        };
+        if self.entries[i].remaining < new_foreign {
+            self.entries[i].remaining = new_foreign;
+        }
+        let active_level = self.order.level.max(current_level);
+        if self.order.level > 0 && self.entries[i].min_realm <= active_level {
+            self.introduce(i, count, false);
+        }
+    }
+
     fn debit(&mut self, i: usize, n: i64) {
         self.entries[i].remaining -= n;
         if let Some(extra) = self.foreign_copies.get_mut(&i) {

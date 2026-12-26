@@ -277,6 +277,33 @@ impl CardPool {
         }
     }
 
+    /// Talent 188 / 10188 / 20188 / 30188 (`副职兼修`, `FZJXCareers`):
+    /// add a full fresh set of career `career_id`'s cards at `min_realm >= min_realm`
+    /// into this seat's pool (respecting `SPECIAL_INITIAL_REDUCE`). Selecting the
+    /// seat's own primary career adds a second set on top (HF `deckCardCount` 9..17);
+    /// selecting a secondary career unlocks `min_realm..=current_level` now and
+    /// queues higher realms for subsequent `unlock` breakthroughs.
+    pub fn add_fzjx_career(&mut self, career_id: i64, min_realm: i64, current_level: i64) {
+        for i in 0..self.entries.len() {
+            let (entry_id, entry_sect, entry_career, entry_realm) = {
+                let e = &self.entries[i];
+                (e.card_id, e.sect, e.career, e.min_realm)
+            };
+            if entry_sect.is_some() || entry_career != Some(career_id) || entry_realm < min_realm {
+                continue;
+            }
+            let base_copies = if entry_realm == 5 { 6 } else { 8 };
+            let reduce = SPECIAL_INITIAL_REDUCE
+                .iter()
+                .find_map(|&(id, dec)| (id == entry_id).then_some(dec))
+                .unwrap_or(0);
+            let fresh = (base_copies - reduce).max(0);
+            if fresh > 0 {
+                self.add_fzjx_stock(i, fresh, current_level);
+            }
+        }
+    }
+
     /// Replace-side pool cleanup: remove up to `count` accessible copies.
     pub fn delete_by_card_id(&mut self, card_id: i64, count: i64) {
         let target = crate::cards::base_id(card_id);

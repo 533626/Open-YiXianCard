@@ -1273,17 +1273,6 @@ pub(crate) fn combat_strategies(
         let landing_paid = (recorded_board && matches!(id, 34001 | 39001))
             || (id == 34001 && state.transformed_34001)
             || (id == 39001 && state.wanxiang_rotated);
-        // NPC 40 has no passive effect. A used picker could be awaiting a
-        // later realm grant, which only a fully recorded board accounts for.
-        if !recorded_board && (40001..=40020).contains(&id)
-            && (state.counters.get(&id).copied().unwrap_or(0) != 0
-                || state.temp_datas.get(&id).copied().unwrap_or(0) != 0
-                || state.temp_arr_datas.get(&id).is_some_and(|v| !v.is_empty()))
-        {
-            return Err(GlobalError::Unmodeled(format!(
-                "xianmo strategy {id} active card pick is unmodeled"
-            )));
-        }
         if !landing_paid && UNMODELED_MATCH_EFFECT_STRATEGIES.contains(&id) {
             return Err(GlobalError::Unmodeled(format!(
                 "xianmo strategy {id} match effects are unmodeled"

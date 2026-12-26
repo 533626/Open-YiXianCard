@@ -871,6 +871,18 @@ impl MatchState {
         }
         self.select_xianmo_windows(plans, &mut invalid);
         self.talent_window(plans, &mut invalid, &mut talent_choices, true);
+        for seat in 0..SEAT_COUNT {
+            while !self.seats[seat].eliminated && !self.seats[seat].pending_fzjx_levels.is_empty() {
+                let career_id = plans[seat]
+                    .career_id
+                    .or(self.seats[seat].career_id)
+                    .unwrap_or(1);
+                if let Err(e) = self.step(seat, GlobalAction::SelectCareer { career_id }) {
+                    self.note_invalid(&mut invalid, seat, "fzjxCareerId", Some(career_id), e.to_string());
+                    break;
+                }
+            }
+        }
         self.pending_round_invalid = invalid;
         self.pending_round_talent_choices = talent_choices;
         Ok(pre_round_seats)

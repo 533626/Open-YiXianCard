@@ -513,8 +513,7 @@ pub(crate) fn check_selectable(tables: &XianMoTables, row: &XianMoStrategy) -> G
     }
     if row.category == "ActiveCountable" {
         // XianMoStrategyDesc_40001..40020 and SelectedXianMoStrategyItem:
-        // the card menu opens on use. Holding sets only the two zero counters.
-        // apply_use deliberately rejects the unaudited picker.
+        // the card menu opens on use (picker.rs samples 2 special + 2 normal).
         if row.npc == 40 && (40001..=40020).contains(&row.id)
             && !row.is_battle_effect && row.effect_round.is_none() && row.count_param == Some(1)
         {

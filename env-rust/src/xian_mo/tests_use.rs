@@ -770,6 +770,7 @@ fn npc40_holds_the_pick_until_an_explicit_activation() {
     ).unwrap();
     assert_eq!(state, expected);
     assert_eq!(fixture_strategies(&state).unwrap().0, vec![40001]);
+    let cards = card_table();
     let mut rng = crate::offers::OfferRng::new(1);
     for id in 40001..=40020 {
         let row = t.strategy(id).unwrap();
@@ -778,14 +779,25 @@ fn npc40_holds_the_pick_until_an_explicit_activation() {
         check_selectable(&t, row).unwrap();
         let mut held = held_state(id);
         let prev = held.clone();
+        // Without attached card table/pool, active use still fails closed atomically.
         let result = apply_use(
             &t, &mut held, 12, id, &mut chance, &mut life, &mut hp, &mut hand,
-            &mut exp, &mut [], None, None, Some(6), 5, 2, &mut rng,
+            &mut exp, &mut [], None, None, Some(6), 5, row.sect.unwrap_or(1), &mut rng,
         );
         assert!(matches!(result, Err(crate::global_env::GlobalError::Unmodeled(_))));
         assert_eq!(held, prev);
-        held.temp_arr_datas.insert(id, vec![4_000_006]);
-        assert!(fixture_strategies(&held).is_err());
+        // With attached pool + cards, active use opens a 4-card (2 special + 2 normal) picker.
+        let mut pool = pool_season10();
+        apply_use(
+            &t, &mut held, 12, id, &mut chance, &mut life, &mut hp, &mut hand,
+            &mut exp, &mut [], Some(&mut pool), Some(&cards), Some(6), 5, row.sect.unwrap_or(1), &mut rng,
+        ).unwrap();
+        let pick = held.pending_card_pick.as_ref().expect("npc40 opens card pick");
+        assert_eq!(pick.strategy_id, id);
+        assert_eq!(pick.candidates.len(), 4, "npc40 {id} offers 2 special + 2 normal");
+        assert_eq!(held.counters.get(&id), Some(&1));
+        held.temp_arr_datas.insert(id, vec![pick.candidates[0]]);
+        assert!(fixture_strategies(&held).is_ok());
     }
     assert_eq!((chance, life, hp, exp, hand), (3, 50, 0, 55, vec![4_000_006]));
 }

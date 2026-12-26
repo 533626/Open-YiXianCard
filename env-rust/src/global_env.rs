@@ -397,6 +397,15 @@ pub struct SeatState {
     product_upgrade_calls: u32,
     /// 木灵炼体 (89): 已累积获得的生命上限
     pub wood_body_extra_hp: i64,
+    /// 火灵炼体 (126): 已累积获得的生命上限
+    #[serde(default)]
+    pub fire_body_extra_hp: i64,
+    /// 五行凝炼 (84): 是否尚未触发首次五行牌炼化抽牌
+    #[serde(default)]
+    pub talent_84_ready: bool,
+    /// 道韵气息 (46): 下一次道韵选择是否无视境界立刻获得所选卡牌
+    #[serde(default)]
+    pub daoyun_immediate: bool,
     /// 血脉威能 (114): 命元伤害累积计数
     pub blood_damage_counter: i64,
     /// 血脉潜能 (19): 命元损失累积计数
@@ -418,6 +427,15 @@ pub struct SeatState {
     pub extra_draw_per_round: i64,
     /// 悟剑天赋 (189): 随机领悟的3张剑牌（金丹、元婴、化神）
     pub wujian_cards: [i64; 3],
+    /// 副职兼修 (188/10188/20188/30188): breakthrough level -> chosen career_id.
+    #[serde(default)]
+    pub fzjx_careers: std::collections::BTreeMap<i64, i64>,
+    /// Pending breakthrough levels awaiting a `SelectCareer` choice for 副职兼修.
+    #[serde(default)]
+    pub pending_fzjx_levels: Vec<i64>,
+    /// 龙瑶金丹仙命 (27): whether the first-time `life <= 20` deck upgrade has fired.
+    #[serde(default)]
+    pub talent_27_upgraded: bool,
     pub perms: std::collections::HashMap<String, i64>,
     /// XianMo match state (season 10 only; stays default otherwise).
     pub xian_mo: crate::xian_mo::XianMoState,
@@ -557,6 +575,9 @@ impl SeatState {
             refine_count: 0,
             product_upgrade_calls: 0,
             wood_body_extra_hp: 0,
+            fire_body_extra_hp: 0,
+            talent_84_ready: false,
+            daoyun_immediate: false,
             blood_damage_counter: 0,
             blood_loss_counter: 0,
             loss_chance_counter: 0,
@@ -567,6 +588,9 @@ impl SeatState {
             survival_used: Vec::new(),
             extra_draw_per_round: 0,
             wujian_cards: [0; 3],
+            fzjx_careers: std::collections::BTreeMap::new(),
+            pending_fzjx_levels: Vec::new(),
+            talent_27_upgraded: false,
             perms: std::collections::HashMap::new(),
             xian_mo: crate::xian_mo::XianMoState::default(),
             last_opponent_grid: Vec::new(),
@@ -828,7 +852,7 @@ impl MatchState {
                 {
                     kinds.push(ActionKind::PickXianMoCard);
                 }
-                if s.career_id.is_none() {
+                if s.career_id.is_none() || !s.pending_fzjx_levels.is_empty() {
                     kinds.push(ActionKind::SelectCareer);
                 }
                 kinds
