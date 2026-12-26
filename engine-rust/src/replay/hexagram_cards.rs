@@ -132,8 +132,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attack_count = card.attack_count.unwrap_or(1).max(0);
                 let mut attacked = false;
                 for _ in 0..attack_count {
-                    let had_hexagram = self.actor(actor_side).astrology.hexagram > 0;
-                    let attack = self.consume_random_range(
+                    let (attack, consumed_hexagram) = self.consume_random_range_with_hexagram(
                         actor_side,
                         card.attack.unwrap_or(0),
                         card.random_attack.unwrap_or(card.attack.unwrap_or(0)),
@@ -142,7 +141,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         self.apply_attack(actor_side, attack, slot);
                         attacked = true;
                     }
-                    if had_hexagram {
+                    if consumed_hexagram {
                         self.gain_anima(actor_side, 1);
                     }
                 }

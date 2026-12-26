@@ -637,3 +637,57 @@ fn build_27644787_xianmo_31003_31005_31010_31011_31025_31029_31034_31045_33007()
     s07.apply_turn_start_phases(PlayerSide::P1);
     assert_eq!((s07.p1.core.guard, s07.p1.core.temporary_guard), (0, 0));
 }
+
+#[test]
+fn build_27685464_cards_4000063_and_4000091_use_consume_guaxiang_for_random() {
+    // Card_4000063.cs (Build 27685464): gains +1 anima only when
+    // ConsumeGuaXiangForRandom() actually consumed hexagram (false under
+    // ZiMangXingBao spending star_power; true under 31014 converting anima).
+    let card_63 = original(4_000_063);
+    let hits = card_63.attack_count.unwrap_or(1).max(1);
+    let mut b_zm = fixture(deck(card_63.clone()), deck(basic_attack()));
+    b_zm.decision_tape = vec![card_63.attack.unwrap_or(1); hits as usize];
+    b_zm.players.p1.initial_anima = card_63.anima.unwrap_or(0).abs();
+    let mut s_zm = ReplayState::test_from_fixture(&b_zm);
+    s_zm.p1.astrology.zi_mang_xing_bao = 1;
+    s_zm.p1.astrology.star_power = hits;
+    s_zm.p1.astrology.hexagram = 1;
+    s_zm.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(s_zm.p1.astrology.star_power, 0);
+    assert_eq!(s_zm.p1.astrology.hexagram, 1);
+    assert_eq!(s_zm.p1.core.anima, 0);
+
+    let mut b_31014 = fixture(deck(card_63.clone()), deck(basic_attack()));
+    b_31014.decision_tape = vec![card_63.attack.unwrap_or(1); hits as usize];
+    b_31014.players.p1.xian_mo_strategies = vec![31014];
+    b_31014.players.p1.initial_anima = card_63.anima.unwrap_or(0).abs() + 1;
+    let mut s_31014 = ReplayState::test_from_fixture(&b_31014);
+    s_31014.battle_round = Some(10);
+    s_31014.test_execute_one_card(PlayerSide::P1);
+    // Each hit spends 1 anima via 31014, consumes hexagram, and refunds +1 anima.
+    assert_eq!(s_31014.p1.core.anima, 1);
+    assert_eq!(s_31014.p1.astrology.hexagram, 0);
+
+    // Card_4000091.cs (Build 27685464): returns +1 hexagram per roll only when
+    // ConsumeGuaXiangForRandom() returned true.
+    let card_91 = original(4_000_091);
+    let mut b91_zm = fixture(deck(card_91.clone()), deck(basic_attack()));
+    b91_zm.decision_tape = vec![card_91.attack.unwrap_or(1), 5];
+    let mut s91_zm = ReplayState::test_from_fixture(&b91_zm);
+    s91_zm.p1.astrology.zi_mang_xing_bao = 1;
+    s91_zm.p1.astrology.star_power = 2;
+    s91_zm.p1.astrology.hexagram = 1;
+    s91_zm.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(s91_zm.p1.astrology.star_power, 0);
+    assert_eq!(s91_zm.p1.astrology.hexagram, 1);
+
+    let mut b91_31014 = fixture(deck(card_91.clone()), deck(basic_attack()));
+    b91_31014.decision_tape = vec![card_91.attack.unwrap_or(1), 5];
+    b91_31014.players.p1.xian_mo_strategies = vec![31014];
+    b91_31014.players.p1.initial_anima = 2;
+    let mut s91_31014 = ReplayState::test_from_fixture(&b91_31014);
+    s91_31014.battle_round = Some(10);
+    s91_31014.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(s91_31014.p1.core.anima, 0);
+    assert_eq!(s91_31014.p1.astrology.hexagram, 2);
+}

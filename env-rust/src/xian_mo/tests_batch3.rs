@@ -266,7 +266,7 @@ fn fate_pick_draws_and_physique() {
         .unwrap();
         assert_eq!(exp, 5);
         assert!(hand.is_empty());
-        assert_eq!(s.physique_cap_bonus, 1);
+        assert_eq!(s.physique_cap_bonus, 0, "4015 physique cap +1 lands on select, not repeated on pick");
     }
     {
         let mut s = held_state(4007);

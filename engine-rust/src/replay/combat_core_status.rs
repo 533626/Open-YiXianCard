@@ -510,19 +510,34 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         min: i64,
         max: i64,
     ) -> i64 {
+        self.consume_random_range_with_hexagram(actor_side, min, max).0
+    }
+
+    /// Mirrors `BattleCharacter.ConsumeGuaXiangForRandom()` (Build 27685464)
+    /// paired with `GetNextParam()`/`Random.Range(min, max + 1)`: returns
+    /// `(value, consumed_hexagram)` where `consumed_hexagram` is true iff a
+    /// hexagram stack was actually consumed (false when `ZiMangXingBao` spent
+    /// `star_power` or `Talent 71` resonance spent `anima`, true when `31014`
+    /// converted `anima` into a consumed hexagram).
+    pub(super) fn consume_random_range_with_hexagram(
+        &mut self,
+        actor_side: crate::model::PlayerSide,
+        min: i64,
+        max: i64,
+    ) -> (i64, bool) {
         if min > max {
             self.missing_decision("random range invalid range");
-            return min;
+            return (min, false);
         }
         let used_hexagram = self.consume_original_random_hexagram_side_effects(actor_side);
         match self.resolve_random_range_decision(actor_side, min, max, used_hexagram, None) {
-            RandomRangeDecisionResolution::Selected(value) => return value,
-            RandomRangeDecisionResolution::Missing => return min,
+            RandomRangeDecisionResolution::Selected(value) => return (value, used_hexagram),
+            RandomRangeDecisionResolution::Missing => return (min, used_hexagram),
             RandomRangeDecisionResolution::Unscoped => {
                 if !self.decision_tape.is_empty() {
                     let value = self.decision_tape.remove(0);
                     if value >= 0 {
-                        return value;
+                        return (value, used_hexagram);
                     }
                 }
             }
@@ -532,10 +547,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             if fallback < min || fallback > max {
                 self.missing_decision("random range fallback out of range");
             }
-            return fallback;
+            return (fallback, used_hexagram);
         }
         self.missing_decision("random range");
-        min
+        (min, used_hexagram)
     }
 
     #[cfg(test)]

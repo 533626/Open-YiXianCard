@@ -864,6 +864,28 @@ pub(crate) fn apply_normal_landing(
                 .and_then(|r| r.count_param)
                 .unwrap_or(5);
         }
+        2013 => {
+            *extra_max_hp += op(1, 2);
+        }
+        3002 => {
+            *extra_max_hp += op(1, 4);
+        }
+        4015 => {
+            state.physique_cap_bonus += op(1, 1);
+        }
+        15015 => {
+            *extra_max_hp += op(1, 2);
+            *chance += op(2, 2);
+        }
+        23080 => {
+            *chance += op(0, 5);
+        }
+        35001 => {
+            *extra_max_hp += op(0, 10);
+        }
+        35002 | 35003 => {
+            *extra_max_hp += op(0, 30);
+        }
         _ => {}
     }
     grant_realm_gated_normal_effects(tables, state, level, chance, extra_max_hp);

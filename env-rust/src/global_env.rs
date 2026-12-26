@@ -1081,6 +1081,28 @@ impl MatchState {
             let extra = self.limited_deck_cap(seat) - 2;
             self.seats[seat].perms.insert("10049".to_string(), extra as i64);
         }
+        if picked_id == 4015 {
+            let gain = tables
+                .strategy(4015)
+                .and_then(|r| r.other_params.get(1).copied())
+                .unwrap_or(1);
+            self.seats[seat].apply_physique_gain(0, gain);
+        }
+        if picked_id == 7049 {
+            // XianMoStrategyDesc_7049: switch career to QinShi (3) and add countParam copies
+            // of otherParams[0..2] (1000035, 5000014) to the seat card pool.
+            let sect = character / 1_000_000;
+            self.seats[seat].career_id = Some(3);
+            if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                pool.unlock(sect, Some(3), level);
+                if let Some(row) = tables.strategy(7049) {
+                    let count = row.count_param.unwrap_or(4);
+                    for &cid in &row.other_params {
+                        let _ = pool.add_copies(cid, count, self.cards.as_deref());
+                    }
+                }
+            }
+        }
         if picked_id == 7102 {
             if let Some(&gain) = tables.strategy(7102).and_then(|r| r.other_params.first()) {
                 self.seats[seat].apply_physique_gain(gain, gain);

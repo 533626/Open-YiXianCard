@@ -286,14 +286,11 @@ pub fn apply_select(
         GlobalError::Unmodeled(format!("xianmo strategy {picked} has no config row"))
     })?;
     if picked == 39001 && round == 1 && !suan_ni_selection && !state.wanxiang_rotated {
-        // XianMoStrategyDesc_39001, WanXiangLunZhuan. The exported row
-        // omits addReplaceChance. Both paid R1 receipts show 3 -> 8.
         let p = pool.as_deref_mut().ok_or_else(|| {
             GlobalError::Unmodeled("39001 needs an attached personal pool".into())
         })?;
         state.temp_arr_datas.insert(picked, p.rotate_wanxiang()?);
         state.wanxiang_rotated = true;
-        *chance += 5;
     } else if picked != 34001 || !state.transformed_34001 {
         check_selectable(tables, row)?;
     }
@@ -384,18 +381,15 @@ pub fn apply_select(
         *extra_max_hp += row.other_params.first().copied().unwrap_or(0);
     }
     if picked == 4041 {
-        let cost = row.other_params.get(1).copied().unwrap_or(3);
-        *chance = (*chance - cost).max(0);
+        if let Some(&cost) = row.other_params.get(1) {
+            *chance = (*chance - cost).max(0);
+        }
     }
     if picked == 4044 {
         let gain = row.other_params.get(1).copied().unwrap_or(3);
         *chance += gain;
     }
-    if picked == 39002 {
-        // XianMoStrategyDesc_39002: exported row omits addReplaceChance.
-        // Verified on live R1 replay seats: 3 -> 8 (standard chars) and 4 -> 9 (4000003).
-        *chance += 5;
-    }
+    *chance += tables.effective_add_replace_chance(picked);
     if picked == 27005 {
         hand.push(19);
     }
@@ -418,7 +412,9 @@ pub fn apply_select(
         *exp -= 1;
     }
     if picked == 24002 && level >= 3 {
-        *chance += row.other_params.first().copied().unwrap_or(6);
+        let gain = row.other_params.first().copied().unwrap_or(6);
+        *chance += gain;
+        state.chance_cap_delta += gain;
         state.temp_datas.insert(picked, 1);
     }
     if picked == 4045 {
@@ -731,10 +727,26 @@ pub fn apply_fumo_grid(
             row.category
         )));
     }
-    if grid >= grid_cap.max(1) {
+    let cap = grid_cap.max(1);
+    if grid >= cap {
         return Err(GlobalError::IllegalAction(format!(
             "fumo grid {grid} out of range (cap {grid_cap})"
         )));
+    }
+    if let Some((start, len)) = tables.fumo_free_params(strategy_id) {
+        let g = grid as i64;
+        let total = cap as i64;
+        let (lo, hi) = if start >= 0 {
+            (start, start + len - 1)
+        } else {
+            let hi = total + start;
+            (hi - len + 1, hi)
+        };
+        if g < lo || g > hi {
+            return Err(GlobalError::IllegalAction(format!(
+                "fumo {strategy_id} grid {grid} outside allowed range [{lo}..={hi}] (cap {cap})"
+            )));
+        }
     }
     state.temp_datas.insert(strategy_id, grid as i64);
     Ok(())
@@ -1044,7 +1056,9 @@ pub fn apply_use(
                     } else {
                         *life -= pay;
                     }
-                    *chance += row.other_params.get(1).copied().unwrap_or(5);
+                    let gain = row.other_params.get(1).copied().unwrap_or(5);
+                    *chance += gain;
+                    state.chance_cap_delta += gain;
                     state.counters.insert(strategy_id, used + 1);
                 }
                 18003 => {

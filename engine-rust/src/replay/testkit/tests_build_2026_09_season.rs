@@ -779,9 +779,9 @@ fn xian_mo_13020_does_not_restore_life_when_target_turns_damage_into_healing() {
 
 #[test]
 fn xian_mo_13021_13022_13023_first_use_free_windows() {
-    // XianMoStrategyFunctions.cs:2106/:2112/:2117: FuMo first use gated by
-    // IsGridInFreeParams — 13021 [-1,4] last 4 unlocked grids; 13022/13023
-    // [0,6] grids 0..5 (unlockGrids = active_slot_count = 8 here).
+    // XianMoStrategyFunctions.cs:2030/:2036/:2041 (Build 27685464): FuMo first
+    // use gated by IsGridInFreeParams — 13021 [-1,2] last 2 unlocked grids
+    // (slots 6..=7 of 8); 13022/13023 [0,6] grids 0..=5.
     let card = basic_attack();
     let mut battle = fixture(deck(card.clone()), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies = vec![13021, 13022, 13023];
@@ -793,8 +793,8 @@ fn xian_mo_13021_13022_13023_first_use_free_windows() {
     state.test_configure_p1(|player| player.core.hp -= 5);
     let hp0 = state.p1.core.hp;
     state.apply_xian_mo_13021_13023_first_use(PlayerSide::P1, 5);
-    assert_eq!(state.p1.core.hp, hp0 + 4);
-    assert_eq!(state.p2.astrology.star_chess_break, 1);
+    assert_eq!(state.p1.core.hp, hp0);
+    assert_eq!(state.p2.astrology.star_chess_break, 0);
     assert_eq!(state.p1.elements.metal_iron_bone, 1);
     assert_eq!(state.p1.elements.water_stealth, 1);
     let mut battle2 = fixture(deck(card.clone()), deck(basic_attack()));

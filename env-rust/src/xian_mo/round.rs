@@ -365,11 +365,12 @@ pub fn fire_round_start_in_context(
                 *extra_max_hp += gain;
             }
             if picked == 4041 {
-                let cost = tables
+                if let Some(&cost) = tables
                     .strategy(picked)
-                    .and_then(|r| r.other_params.get(1).copied())
-                    .unwrap_or(3);
-                *chance = (*chance - cost).max(0);
+                    .and_then(|r| r.other_params.get(1))
+                {
+                    *chance = (*chance - cost).max(0);
+                }
             }
             if picked == 4044 {
                 let gain = tables
@@ -378,6 +379,7 @@ pub fn fire_round_start_in_context(
                     .unwrap_or(3);
                 *chance += gain;
             }
+            *chance += tables.effective_add_replace_chance(picked);
             if picked == 27005 {
                 hand.push(19);
             }
@@ -390,6 +392,7 @@ pub fn fire_round_start_in_context(
                     .and_then(|r| r.other_params.first().copied())
                     .unwrap_or(6);
                 *chance += gain;
+                state.chance_cap_delta += gain;
                 state.temp_datas.insert(picked, 1);
             }
             if picked == 4045 {

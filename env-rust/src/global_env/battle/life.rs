@@ -75,6 +75,14 @@ impl MatchState {
                 return Ok(());
             }
             let mut dealt = damage.max(0);
+            if let Some(t) = self.talents.as_ref() {
+                if dealt > 20 && t.held_has_talent_id(&s.talents, 27) {
+                    dealt = 20;
+                }
+                if dealt > 0 && dealt % 2 == 0 && t.held_has_talent_id(&s.talents, 45) {
+                    dealt /= 2;
+                }
+            }
             if dealt >= 15
                 && !s.jiangsha_used
                 && self

@@ -115,6 +115,8 @@ struct StrategyRow {
     weight: i64,
     #[serde(default)]
     sect: Option<EnumValue>,
+    #[serde(rename = "addReplaceChance", default)]
+    add_replace_chance: i64,
     #[serde(rename = "excludeSects", default)]
     exclude_sects: Vec<i64>,
     #[serde(rename = "includeCharacters", default)]
@@ -125,6 +127,8 @@ struct StrategyRow {
     count_param: Option<i64>,
     #[serde(rename = "otherParams", default)]
     other_params: Vec<i64>,
+    #[serde(rename = "freeParams", default)]
+    free_params: Vec<i64>,
     #[serde(rename = "isBattleEffect", default)]
     is_battle_effect: bool,
     #[serde(rename = "isAvailable", default)]
@@ -184,6 +188,8 @@ pub struct XianMoStrategy {
     pub is_available: bool,
     pub count_param: Option<i64>,
     pub other_params: Vec<i64>,
+    pub free_params: Vec<i64>,
+    pub add_replace_chance: i64,
     pub effect_round: Option<u32>,
     pub sect: Option<i64>,
     pub exclude_sects: Vec<i64>,
@@ -378,6 +384,8 @@ impl XianMoTables {
                     is_available: r.is_available,
                     count_param: r.count_param,
                     other_params: r.other_params,
+                    free_params: r.free_params,
+                    add_replace_chance: r.add_replace_chance,
                     effect_round: r.effect_round,
                     sect: r.sect.map(|s| s.value),
                     exclude_sects: r.exclude_sects,
@@ -405,6 +413,39 @@ impl XianMoTables {
 
     pub fn desc(&self, id: i64) -> Option<&str> {
         self.descs.get(&id).map(String::as_str)
+    }
+
+    /// Select-time `addReplaceChance` (field #5 of `Proto/XianMoStrategyConfig.cs`).
+    /// Reads the decoded JSON field when present; falls back to the exact 14
+    /// Build 27685464 binary values for snapshots exported before field #5 was fixed.
+    pub fn effective_add_replace_chance(&self, id: i64) -> i64 {
+        if let Some(row) = self.strategy(id) {
+            if row.add_replace_chance > 0 {
+                return row.add_replace_chance;
+            }
+        }
+        match id {
+            16007 | 16010 | 16016 | 16017 | 23061 | 23069 => 3,
+            23042 | 23063 | 23064 | 23070 | 23071 | 23088 | 39001 | 39002 => 5,
+            _ => 0,
+        }
+    }
+
+    /// `FuMo` slot-range `freeParams` (`XianMoStrategyFunctions.IsGridInFreeParams`).
+    /// Reads `row.free_params` when present; falls back to the 4 Build 27685464
+    /// bounded FuMo strategies for snapshots omitting `freeParams`.
+    pub fn fumo_free_params(&self, id: i64) -> Option<(i64, i64)> {
+        if let Some(row) = self.strategy(id) {
+            if row.free_params.len() >= 2 && row.free_params[1] > 0 {
+                return Some((row.free_params[0], row.free_params[1]));
+            }
+        }
+        match id {
+            13008 => Some((-1, 6)),
+            13021 => Some((-1, 2)),
+            13022 | 13023 => Some((0, 6)),
+            _ => None,
+        }
     }
 
     /// Active-use life cost of a strategy, if its description carries the

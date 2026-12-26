@@ -318,34 +318,41 @@ fn fate_strategy_ming_l3_tiered_miss_compensation_and_pick_effects() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
     let mut cfg = config(9302);
+    cfg.roster[0] = ProfileId::new(1_000_001, 1).unwrap();
     cfg.season_mechanism = 10;
     let mut m = MatchState::new(cfg).unwrap();
     m.attach(&mut tables).unwrap();
-    // 4002 (base 59, miss +1 chance) + 4015 (base 146, pick +1 physique_cap_bonus):
-    // Even after picking 59 at L2, breaking through to L3 offers 10059 and 10146.
+    // 4002 (base 59, miss +1 chance) + 4008 (base 16, pick -1 exp + draw sword-intent card):
+    // Even after picking 59 at L2, breaking through to L3 offers 10059 and 10016.
     hold_xianmo(&mut m, 0, 4002);
     m.seats[0].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
         id: 3,
-        pendings: vec![4015, 24],
-        selected: 4015,
+        pendings: vec![4008, 24],
+        selected: 4008,
     });
     m.seats[0].talents.push(59);
     m.seats[0].level = 2; // breaking through to L3
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(1, Some(1), 2);
+    }
     m.phase = GamePhase::TalentSelect;
     m.seats[0].talent_candidates = vec![68, 10001, 10004, 10008];
     m.apply_mandatory_talents(0);
     assert!(m.seats[0].talent_candidates.contains(&10059));
-    let idx_10146 = m.seats[0]
+    let idx_10016 = m.seats[0]
         .talent_candidates
         .iter()
-        .position(|&t| t == 10146)
-        .expect("4015 must inject tiered 10146 at L3");
+        .position(|&t| t == 10016)
+        .expect("4008 must inject tiered 10016 at L3");
     let chance_before = m.seats[0].chance;
-    let cap_before = m.seats[0].xian_mo.physique_cap_bonus;
-    // Picking 10146 triggers 4015's pick effect AND misses 4002's 10059 (+1 chance).
-    m.step(0, GlobalAction::SelectTalent { choice_index: idx_10146 })
+    let exp_before = m.seats[0].exp;
+    let hand_before = m.seats[0].hand.len();
+    // Picking 10016 (+1 exp itself) triggers 4008's pick effect (-1 exp + draw)
+    // AND misses 4002's 10059 (+1 chance).
+    m.step(0, GlobalAction::SelectTalent { choice_index: idx_10016 })
         .unwrap();
-    assert_eq!(m.seats[0].xian_mo.physique_cap_bonus, cap_before + 1);
+    assert_eq!(m.seats[0].exp, exp_before);
+    assert_eq!(m.seats[0].hand.len(), hand_before + 1);
     assert_eq!(m.seats[0].chance, chance_before + 1);
 }
 
@@ -888,4 +895,181 @@ fn grid_and_memory_fusions_trigger_23046_and_never_upgrade_three_star() {
     assert_eq!(m.seats[0].grid[0], 1_020_001);
     assert_eq!(m.seats[0].grid[1], 1_020_001);
     assert_eq!(m.seats[0].refine_count, 3);
+}
+
+#[test]
+fn xianmo_add_replace_chance_landing_grants_and_cap_deltas() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    // Verify addReplaceChance (Build 27685464 field #5) on 16007 (+3) and 23088 (+5),
+    // select-time landing grants (2013/3002/4015/15015/23080/35001/35002/35003),
+    // and chance_cap_delta on 18001 (+5) and 24002 (+6).
+    for (sid, d_chance, d_hp, d_life, d_cap) in [
+        (16007, 3, 0, 0, 0),
+        (23088, 5, 0, 0, 0),
+        (2013, 0, 2, 0, 0),
+        (3002, 0, 4, 0, 0),
+        (15015, 2, 2, 18, 0),
+        (23080, 5, 0, 0, 0),
+        (35001, 0, 10, 0, 0),
+        (35002, 0, 30, 0, 0),
+        (35003, 0, 30, 0, 0),
+        (24002, 6, 0, 0, 6),
+    ] {
+        let mut cfg = config(9320 + sid as u64);
+        cfg.season_mechanism = 10;
+        let mut m = MatchState::new(cfg).unwrap();
+        m.attach(&mut tables).unwrap();
+        m.seats[0].level = 3;
+        m.phase = GamePhase::Arrange;
+        m.seats[0].xian_mo.strategies = vec![crate::xian_mo::XianMoSelection {
+            id: 1,
+            pendings: vec![sid, 24],
+            selected: 0,
+        }];
+        let (ch0, hp0, life0, cap0) = (
+            m.seats[0].chance,
+            m.seats[0].extra_max_hp,
+            m.seats[0].life,
+            m.seats[0].xian_mo.chance_cap_delta,
+        );
+        m.step(0, GlobalAction::SelectXianMo { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].chance - ch0, d_chance, "strategy {sid} chance delta");
+        assert_eq!(m.seats[0].extra_max_hp - hp0, d_hp, "strategy {sid} maxHp delta");
+        assert_eq!(m.seats[0].life - life0, d_life, "strategy {sid} life delta");
+        assert_eq!(m.seats[0].xian_mo.chance_cap_delta - cap0, d_cap, "strategy {sid} cap delta");
+    }
+    // 18001 active use raises BOTH chance and chance_cap_delta by +5!
+    let mut cfg = config(9321);
+    cfg.season_mechanism = 10;
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    hold_xianmo(&mut m, 0, 18001);
+    m.phase = GamePhase::Arrange;
+    let cap0 = m.seats[0].xian_mo.chance_cap_delta;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 18001 }).unwrap();
+    assert_eq!(m.seats[0].xian_mo.chance_cap_delta, cap0 + 5);
+}
+
+#[test]
+fn xianmo_7049_switches_career_to_qinshi_and_adds_pool_copies() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9322);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].career_id = Some(1);
+    m.seats[0].level = 5;
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(1, Some(1), 5);
+    }
+    let before_1000035: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .filter(|e| e.card_id == 1_000_035)
+        .map(|e| e.remaining)
+        .sum();
+    m.phase = GamePhase::Arrange;
+    m.seats[0].xian_mo.strategies = vec![crate::xian_mo::XianMoSelection {
+        id: 1,
+        pendings: vec![7049, 24],
+        selected: 0,
+    }];
+    m.step(0, GlobalAction::SelectXianMo { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].career_id, Some(3), "7049 must switch career to QinShi (3)");
+    let after_1000035: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .filter(|e| e.card_id == 1_000_035)
+        .map(|e| e.remaining)
+        .sum();
+    assert_eq!(after_1000035, before_1000035 + 4);
+}
+
+#[test]
+fn fumo_free_params_enforces_slot_ranges_for_13008_13021_13022_13023() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9323);
+    cfg.season_mechanism = 10;
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].grid = vec![0; 8];
+    m.phase = GamePhase::Arrange;
+    for (sid, bad, good) in [
+        (13008, 1, 2),  // last 6 of 8: [2..=7]
+        (13021, 5, 6),  // last 2 of 8: [6..=7]
+        (13022, 6, 5),  // first 6 of 8: [0..=5]
+        (13023, 7, 0),  // first 6 of 8: [0..=5]
+    ] {
+        hold_xianmo(&mut m, 0, sid);
+        assert!(
+            m.step(0, GlobalAction::SelectFuMoGrid { strategy_id: sid, grid: bad, effect: None }).is_err(),
+            "FuMo {sid} must reject slot {bad} on 8-slot board"
+        );
+        m.step(0, GlobalAction::SelectFuMoGrid { strategy_id: sid, grid: good, effect: None }).unwrap();
+        assert_eq!(m.seats[0].xian_mo.temp_datas.get(&sid), Some(&(good as i64)));
+    }
+}
+
+#[test]
+fn talents_157_to_168_defer_card_until_realm_and_inject_pool_copies() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9324);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_001, 1).unwrap();
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].level = 2; // breaking through to L3 JinDan with 10158 (青龙剑阵: card 48, realm 4, +1 pool copy)
+    if let Some(Some(pool)) = m.pools.get_mut(0) {
+        pool.unlock(1, Some(1), 2);
+    }
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![10_158];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].level, 3);
+    assert!(!m.seats[0].hand.contains(&48), "10158 must defer L4 card 48 at L3");
+    assert!(m.seats[0].daoyun_owed.contains(&48));
+    let pool_copies_48: i64 = m.pools[0]
+        .as_ref()
+        .unwrap()
+        .entries
+        .iter()
+        .filter(|e| e.card_id == 48)
+        .map(|e| e.remaining)
+        .sum();
+    assert_eq!(pool_copies_48, 1, "10158 must add 1 copy of card 48 to pool");
+    // Break through to L4 -> card 48 delivers immediately!
+    m.seats[0].talent_candidates = vec![68];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].level, 4);
+    assert!(m.seats[0].hand.contains(&48), "deferred card 48 must deliver at L4");
+    assert!(!m.seats[0].daoyun_owed.contains(&48));
+}
+
+#[test]
+fn talent_27_cap_20_and_talent_45_halve_even_damage_in_fallback_life_damage() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut cfg = config(9325);
+    cfg.season_mechanism = 10;
+    let mut m = MatchState::new(cfg).unwrap();
+    m.attach(&mut tables).unwrap();
+    m.seats[0].talents.push(27);
+    m.seats[0].life = 100;
+    m.apply_life_damage(0, 26).unwrap();
+    assert_eq!(m.seats[0].life, 80, "Talent 27 caps defeat damage at 20");
+    m.seats[1].talents.push(45);
+    m.seats[1].life = 100;
+    m.apply_life_damage(1, 14).unwrap();
+    assert_eq!(m.seats[1].life, 93, "Talent 45 halves even damage 14 -> 7");
+    m.apply_life_damage(1, 13).unwrap();
+    assert_eq!(m.seats[1].life, 80, "Talent 45 leaves odd damage 13 unchanged");
 }

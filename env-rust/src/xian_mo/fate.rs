@@ -110,18 +110,6 @@ pub fn apply_fate_pick_effects(
             ));
         }
     }
-    if state.held().contains(&4015)
-        && tables
-            .strategy(4015)
-            .and_then(|r| r.other_params.first().copied())
-            .is_some_and(|base| matches_base_talent(picked, base))
-    {
-        let gain = tables
-            .strategy(4015)
-            .and_then(|r| r.other_params.get(1).copied())
-            .unwrap_or(1);
-        state.physique_cap_bonus += gain;
-    }
     for id in state.held() {
         if id == 4014 {
             if !tables

@@ -492,12 +492,16 @@ fn batch3_fate_pick_via_talent_step() {
         m.seats[0].xian_mo.strategies = vec![crate::xian_mo::XianMoSelection {
             id: 1,
             pendings: vec![4015, 4003, 4005, 4],
-            selected: 4015,
+            selected: 0,
         }];
+        m.phase = GamePhase::Arrange;
+        m.step(0, GlobalAction::SelectXianMo { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].xian_mo.physique_cap_bonus, 1);
         m.phase = GamePhase::TalentSelect;
         m.seats[0].talent_candidates = vec![100, 101, 102, 103];
         let exp0 = m.seats[0].exp;
         m.step(0, GlobalAction::SelectTalent { choice_index: 3 }).unwrap();
+        assert!(m.seats[0].talents.contains(&146));
         assert_eq!(m.seats[0].xian_mo.physique_cap_bonus, 1);
         assert_eq!(m.seats[0].exp, exp0);
     }

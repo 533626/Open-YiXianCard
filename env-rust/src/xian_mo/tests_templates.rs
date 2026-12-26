@@ -703,7 +703,7 @@ fn fate_strategy_ming_allowlist_and_landing_chances() {
             &mut hand, &[], &mut chance, &mut life, &mut extra, &mut exp, 1, None,
         )
         .unwrap();
-        assert_eq!(chance, 2);
+        assert_eq!(chance, 5);
         assert_eq!(state.strategies[0].selected, 4041);
     }
     {
@@ -750,7 +750,7 @@ fn fate_strategy_ming_allowlist_and_landing_chances() {
             &mut hand, &[], &mut chance, &mut life, &mut extra, &mut exp, 1, None,
         )
         .unwrap();
-        assert_eq!(chance, 0);
+        assert_eq!(chance, 2);
     }
 }
 

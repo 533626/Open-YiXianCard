@@ -401,7 +401,20 @@ impl MatchState {
                     }
                 }
                 if let Some(table) = &self.talents {
-                    if let Some((count, card_id)) =
+                    if let Some((card_id, target_realm, pool_copies)) =
+                        crate::talents::realm_gated_talent_card(table, picked)
+                    {
+                        if self.seats[seat].level >= target_realm {
+                            self.seats[seat].hand.push(card_id);
+                        } else {
+                            self.seats[seat].daoyun_owed.push(card_id);
+                        }
+                        if pool_copies > 0 {
+                            if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                                let _ = pool.add_copies(card_id, pool_copies, self.cards.as_deref());
+                            }
+                        }
+                    } else if let Some((count, card_id)) =
                         crate::talents::grant_card_on_select(table, picked)
                     {
                         for _ in 0..count {
@@ -867,6 +880,7 @@ impl MatchState {
                         .unwrap_or(6);
                     let s = &mut self.seats[seat];
                     s.chance += gain;
+                    s.xian_mo.chance_cap_delta += gain;
                     s.xian_mo.temp_datas.insert(24002, 1);
                 }
                 if self.seats[seat].level >= 5

@@ -289,9 +289,14 @@ pub fn refine_physique_rewrite(table: &TalentTable, talents: &[i64]) -> Option<i
 }
 
 /// Grant-card-on-select class: desc contains "获得…【{otherParams[i]}】".
-/// Returns (count, card_id).
+/// Returns (count, card_id). Skips `157..=168` sect secret-card talents
+/// handled by [`realm_gated_talent_card`] (which defer grants until
+/// `target_realm` and inject `otherParams[2]` copies into the card pool).
 pub fn grant_card_on_select(table: &TalentTable, talent_id: i64) -> Option<(i64, i64)> {
     let info = table.get(talent_id)?;
+    if (157..=168).contains(&info.talent_id) || info.desc.contains("到达") {
+        return None;
+    }
     if !info.desc.contains("获得") {
         return None;
     }
@@ -304,6 +309,20 @@ pub fn grant_card_on_select(table: &TalentTable, talent_id: i64) -> Option<(i64,
     // A parameterized count may use a different index than the granted card.
     let count = desc_number(&info.desc[..start], "获得", info).unwrap_or(1);
     Some((count.max(1), card_id))
+}
+
+/// Sect secret-card talents `157..=168` (`157..=168`, `10157..=10168`,
+/// `20157..=20168`, `30157..=30168`): `otherParams = [card_id, target_realm, pool_copies]`.
+/// Returns `(card_id, target_realm, pool_copies)`.
+pub fn realm_gated_talent_card(table: &TalentTable, talent_id: i64) -> Option<(i64, i64, i64)> {
+    let info = table.get(talent_id)?;
+    if !(157..=168).contains(&info.talent_id) || info.other_params.len() < 2 {
+        return None;
+    }
+    let card_id = info.other_params[0];
+    let target_realm = info.other_params[1];
+    let pool_copies = info.other_params.get(2).copied().unwrap_or(0).max(0);
+    Some((card_id, target_realm, pool_copies))
 }
 
 pub(crate) fn sword_offer_count(table: &TalentTable, picked: i64) -> Option<usize> {

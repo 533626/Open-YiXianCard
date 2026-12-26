@@ -628,7 +628,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             )
         };
         let unlock_grids = self.actor(actor_side).deck.active_slot_count as i64;
-        if fu_mo(13021, &active, &temps) && in_free_window(-1, 4, unlock_grids) {
+        if fu_mo(13021, &active, &temps) && in_free_window(-1, 2, unlock_grids) {
             self.modify_actor_hp(actor_side, 4, false, false);
             self.modify_star_chess_break(target, 1);
         }

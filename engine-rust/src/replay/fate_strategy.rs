@@ -253,26 +253,26 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_091 => {
                 let mut return_hexagram = 0;
-                if self.actor(actor_side).astrology.hexagram > 0 {
-                    return_hexagram += 1;
-                }
-                let attack = self.consume_random_range(
+                let (attack, consumed_first) = self.consume_random_range_with_hexagram(
                     actor_side,
                     card.attack.unwrap_or(0),
                     card.random_attack.unwrap_or(card.attack.unwrap_or(0)),
                 );
+                if consumed_first {
+                    return_hexagram += 1;
+                }
                 if attack > 0 {
                     self.apply_attack(actor_side, attack, slot);
                     attacked = true;
                 }
-                if self.actor(actor_side).astrology.hexagram > 0 {
-                    return_hexagram += 1;
-                }
-                let hp_gain = self.consume_random_range(
+                let (hp_gain, consumed_second) = self.consume_random_range_with_hexagram(
                     actor_side,
                     other_param(card, 0),
                     other_param(card, 1).max(other_param(card, 0)),
                 );
+                if consumed_second {
+                    return_hexagram += 1;
+                }
                 if hp_gain > 0 {
                     self.modify_actor_max_hp(actor_side, hp_gain);
                     self.modify_actor_hp(actor_side, hp_gain, false, false);
