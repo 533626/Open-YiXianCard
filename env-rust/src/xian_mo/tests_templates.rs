@@ -920,26 +920,49 @@ fn daoyun_grant_and_offer_injection() {
 #[test]
 fn mingtu_and_fate_talent_injection() {
     let t = tables();
-    let mut cands = vec![100, 101, 102, 103];
+    let root = crate::tables::fixed_config_dir();
+    let offers = crate::offers::TalentPools::load(
+        &root.join("CharacterConfig.json"),
+        &root.join("SectTalentConfig.json"),
+    )
+    .unwrap();
     let counters = std::collections::BTreeMap::new();
-    ensure_talent_candidates(&mut cands, &[27001], &[], &t, &counters);
+    // 27001 = [66 (L2), 14 (L3), 7 (L4), 17 (L5)]: realm-matched even when L2 was skipped.
+    let mut cands = vec![100, 101, 102, 103];
+    ensure_talent_candidates(&mut cands, &[27001], &[], &t, &counters, 2, Some(&offers));
     assert_eq!(cands.len(), 4);
     assert!(cands.contains(&66));
     let mut cands = vec![100, 101, 102, 103];
-    ensure_talent_candidates(&mut cands, &[27001], &[66], &t, &counters);
+    ensure_talent_candidates(&mut cands, &[27001], &[], &t, &counters, 3, Some(&offers));
     assert!(cands.contains(&14));
+    assert!(!cands.contains(&66));
+    // Partial MingTu 27006 = [191 (L2), 193 (L5)]: offers nothing at L3/L4, 193 at L5.
+    let mut cands = vec![100, 101, 102, 103];
+    ensure_talent_candidates(&mut cands, &[27006], &[], &t, &counters, 3, Some(&offers));
+    assert_eq!(cands, vec![100, 101, 102, 103]);
+    ensure_talent_candidates(&mut cands, &[27006], &[], &t, &counters, 5, Some(&offers));
+    assert!(cands.contains(&193));
+    // Sword-effect MingTu 27005 = [93..=96]: expands 95 into [10095, 20095, 30095] at L4.
+    let mut cands = vec![100, 101, 102, 103];
+    ensure_talent_candidates(&mut cands, &[27005], &[], &t, &counters, 4, Some(&offers));
+    assert!(cands.contains(&10095) && cands.contains(&20095) && cands.contains(&30095));
+    // Exhausted counter stops offering.
     let mut counters = std::collections::BTreeMap::new();
     counters.insert(27001, 2);
     let mut cands = vec![100, 101, 102, 103];
-    ensure_talent_candidates(&mut cands, &[27001], &[], &t, &counters);
+    ensure_talent_candidates(&mut cands, &[27001], &[], &t, &counters, 5, Some(&offers));
     assert_eq!(cands, vec![100, 101, 102, 103]);
+    // FateStrategyMing 4003 (base 9): offers tiered (level_to-2)*10000 + 9 even after picking L2.
     let counters = std::collections::BTreeMap::new();
     let mut cands = vec![100, 101, 102, 103];
-    ensure_talent_candidates(&mut cands, &[4003], &[], &t, &counters);
+    ensure_talent_candidates(&mut cands, &[4003], &[], &t, &counters, 2, Some(&offers));
     assert!(cands.contains(&9));
     let mut cands = vec![100, 101, 102, 103];
-    ensure_talent_candidates(&mut cands, &[4003], &[9], &t, &counters);
-    assert_eq!(cands, vec![100, 101, 102, 103]);
+    ensure_talent_candidates(&mut cands, &[4003], &[9], &t, &counters, 3, Some(&offers));
+    assert!(cands.contains(&10009));
+    let mut cands = vec![100, 101, 102, 103];
+    ensure_talent_candidates(&mut cands, &[4003], &[9, 10009], &t, &counters, 5, Some(&offers));
+    assert!(cands.contains(&30009));
     for id in 27001..=27024 {
         assert!(
             check_selectable(&t, t.strategy(id).unwrap()).is_ok(),

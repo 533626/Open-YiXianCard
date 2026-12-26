@@ -807,7 +807,7 @@ fn xiu_xing_grants_fire_once_at_next_round() {
 }
 
 #[test]
-fn xiu_xing_19001_counts_per_fresh_seat_others_stay_distinct() {
+fn xiu_xing_19001_to_19004_count_per_fresh_seat() {
     {
         let mut m = attached(8114);
         m.round = 2;
@@ -832,8 +832,8 @@ fn xiu_xing_19001_counts_per_fresh_seat_others_stay_distinct() {
         }
         let chance1 = m.seats[1].chance;
         m.xianmo_round_start().unwrap();
-        assert_eq!(m.seats[1].chance, chance1 + 1, "19002 op 1, deduplicated");
-        assert_eq!(m.seats[2].chance, chance1 + 1);
+        assert_eq!(m.seats[1].chance, chance1 + 2, "2 alive fresh picks * op 1");
+        assert_eq!(m.seats[2].chance, chance1 + 2);
     }
     {
         let mut m = attached(8116);
@@ -843,7 +843,7 @@ fn xiu_xing_19001_counts_per_fresh_seat_others_stay_distinct() {
         }
         let hp1 = m.seats[1].extra_max_hp;
         m.xianmo_round_start().unwrap();
-        assert_eq!(m.seats[1].extra_max_hp, hp1 + 1, "19003 op 1, deduplicated");
+        assert_eq!(m.seats[1].extra_max_hp, hp1 + 2, "2 alive fresh picks * op 1");
     }
     {
         let mut m = attached(8117);
@@ -853,8 +853,8 @@ fn xiu_xing_19001_counts_per_fresh_seat_others_stay_distinct() {
         }
         let (exp1, hand1) = (m.seats[1].exp, m.seats[1].hand.len());
         m.xianmo_round_start().unwrap();
-        assert_eq!(m.seats[1].exp, exp1 - 1, "19004 deduplicated exp cost");
-        assert_eq!(m.seats[1].hand.len(), hand1 + 1, "19004 deduplicated card");
-        assert_eq!(*m.seats[1].hand.last().unwrap(), 5020003);
+        assert_eq!(m.seats[1].exp, exp1 - 2, "2 alive fresh picks * -1 exp");
+        assert_eq!(m.seats[1].hand.len(), hand1 + 2, "2 alive fresh picks * 1 card");
+        assert_eq!(&m.seats[1].hand[hand1..], &[5020003, 5020003]);
     }
 }

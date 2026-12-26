@@ -113,6 +113,18 @@ impl TalentPools {
             .and_then(|t| t.first().copied())
             .filter(|&t| t != 0)
     }
+
+    /// Breakthrough realm (1..=5) at which a character-native talent appears
+    /// in `CharacterConfig.talents` (`talents[0]` = L1 opening, `talents[1..=4]`
+    /// = L2..=L5 breakthrough). Used by `MingTuGongMing` (`27001..=27024`).
+    pub fn character_talent_realm(&self, talent_id: i64) -> Option<i64> {
+        for talents in self.character_talents.values() {
+            if let Some(idx) = talents.iter().position(|&t| t == talent_id) {
+                return Some((idx + 1) as i64);
+            }
+        }
+        None
+    }
 }
 
 /// Small deterministic sampler for candidate generation; each call site

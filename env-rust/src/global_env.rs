@@ -205,6 +205,12 @@ pub enum GlobalAction {
     PickXianMoCard {
         choice_index: usize,
     },
+    /// XianMo single-slot strategy refresh, wire type 55 (Arrange only, season 10):
+    /// replaces `pendings[choice_index]` on the current round's pending offer
+    /// using an NPC free refresh charge (`XianMoNpcConfig.refreshCount`).
+    RefreshXianMoStrategy {
+        choice_index: usize,
+    },
     /// XianMo pending-talent offer refresh (TalentSelect, season 10):
     /// resamples talent candidates, consuming one refresh charge
     /// (4042 / 24011 / 25013).
@@ -235,6 +241,7 @@ pub enum ActionKind {
     SelectFuMoGrid,
     UseXianMo,
     PickXianMoCard,
+    RefreshXianMoStrategy,
     RefreshTalentOffer,
     RefreshDaoyunOffer,
     MoveToGrid,
@@ -266,6 +273,7 @@ impl GlobalAction {
             Self::SelectFuMoGrid { .. } => ActionKind::SelectFuMoGrid,
             Self::UseXianMo { .. } => ActionKind::UseXianMo,
             Self::PickXianMoCard { .. } => ActionKind::PickXianMoCard,
+            Self::RefreshXianMoStrategy { .. } => ActionKind::RefreshXianMoStrategy,
             Self::RefreshTalentOffer => ActionKind::RefreshTalentOffer,
             Self::RefreshDaoyunOffer => ActionKind::RefreshDaoyunOffer,
             Self::Ready => ActionKind::Ready,
@@ -809,6 +817,11 @@ impl MatchState {
                     kinds.push(ActionKind::SelectXianMo);
                     kinds.push(ActionKind::SelectFuMoGrid);
                     kinds.push(ActionKind::UseXianMo);
+                    if s.xian_mo.remaining_refresh_count > 0
+                        && s.xian_mo.pending_round(self.round).is_some()
+                    {
+                        kinds.push(ActionKind::RefreshXianMoStrategy);
+                    }
                 }
                 if self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM
                     || s.xian_mo.pending_card_pick.as_ref().is_some_and(|p| p.strategy_id == 136)
@@ -907,6 +920,7 @@ impl MatchState {
                 | ActionKind::SelectFuMoGrid
                 | ActionKind::UseXianMo
                 | ActionKind::PickXianMoCard
+                | ActionKind::RefreshXianMoStrategy
                 | ActionKind::SelectCareer,
             ) => true,
             (GamePhase::Lobby | GamePhase::Arrange, ActionKind::Ready) => true,
@@ -1295,220 +1309,6 @@ impl MatchState {
                 }
             }
         }
-        Ok(())
-    }
-
-    /// Season-10 round-start fire for every live seat (offers, suanNi
-    /// default, effectRound arms, counter keys). No-op for season 0.
-    pub(crate) fn xianmo_round_start(&mut self) -> GlobalResult<()> {
-        if self.config.season_mechanism != XIAN_MO_SEASON_MECHANISM {
-            return Ok(());
-        }
-        let Some(tables) = self.xianmo.clone() else {
-            return Err(GlobalError::Unmodeled(
-                "season 10 needs attached xianmo tables".into(),
-            ));
-        };
-        for seat in 0..SEAT_COUNT {
-            if self.seats[seat].eliminated {
-                continue;
-            }
-            if self.seats[seat].xian_mo.chance_zero_at_battle {
-                self.seats[seat].xian_mo.chance_zero_at_battle = false;
-                self.seats[seat].chance += 1;
-            }
-            let character = self.seats[seat].profile.character_id;
-            let level = self.seats[seat].level;
-            let career = self.seats[seat].career_id;
-            let round = self.round;
-            if self.seats[seat].xian_mo.held().contains(&7134)
-                && self.seats[seat].xian_mo.bonus7134_round != round
-            {
-                let gain = tables
-                    .strategy(7134)
-                    .and_then(|r| r.other_params.first().copied())
-                    .unwrap_or(1);
-                self.seats[seat].sword_forging_attack += gain;
-                self.seats[seat].xian_mo.bonus7134_round = round;
-            }
-            if round == 6
-                && self.seats[seat].xian_mo.held().contains(&23053)
-                && self.seats[seat].xian_mo.temp_datas.get(&23053) != Some(&1)
-            {
-                if let Some(element) = self.seats[seat].innate_element.clone() {
-                    if let Some(card) = crate::xian_mo::innate_lingzhen_card(&element) {
-                        self.seats[seat].exp -= 1;
-                        self.seats[seat].hand.push(card);
-                    }
-                }
-                self.seats[seat].xian_mo.temp_datas.insert(23053, 1);
-            }
-            if round >= 12
-                && self.seats[seat].xian_mo.held().contains(&30018)
-            {
-                self.seats[seat].exp -= 1;
-                if let Some(ct) = &self.cards {
-                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                        let lvl = self.seats[seat].level;
-                        if let Some(c) = pool.draw_filtered(None, Some(6), lvl, |cid| {
-                            crate::cards::card_star(cid) == 2
-                                && crate::cards::is_lingzhi_growing(ct, cid)
-                        }) {
-                            self.seats[seat].hand.push(c);
-                            self.seats[seat].xian_mo.note_card(c);
-                        }
-                    }
-                }
-            }
-            if self.seats[seat].xian_mo.held().contains(&7137)
-                && self.seats[seat].xian_mo.bottle7137_round != round
-            {
-                let from = tables
-                    .strategy(7137)
-                    .and_then(|r| r.effect_round)
-                    .unwrap_or(10);
-                if round >= from {
-                    let removed = self.seats[seat].bottle_cards[2];
-                    if removed != 0 {
-                        if self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
-                            return Err(GlobalError::Unmodeled(
-                                "xianmo 7137 pool removal needs an attached card pool".into(),
-                            ));
-                        }
-                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            pool.delete_by_card_id(removed, i64::MAX);
-                        }
-                        self.seats[seat].bottle_cards[2] = 0;
-                    }
-                }
-                self.seats[seat].xian_mo.bottle7137_round = round;
-            }
-            if self.seats[seat].xian_mo.held().contains(&7107)
-                && self.seats[seat].xian_mo.bonus7107_round != round
-            {
-                let Some(talents) = &self.talents else {
-                    return Err(GlobalError::Unmodeled(
-                        "xianmo 7107 needs an attached talent table".into(),
-                    ));
-                };
-                if talents.held_has_talent_id(&self.seats[seat].talents, 28) {
-                    self.seats[seat].exp -= 1;
-                    self.seats[seat].hand.push(46);
-                }
-                self.seats[seat].xian_mo.bonus7107_round = round;
-            }
-            if self.seats[seat].xian_mo.held().contains(&7086)
-                && self.seats[seat].xian_mo.bottle7086_round != round
-                && self.seats[seat].bottle_cards.contains(&0)
-            {
-                let Some(talents) = &self.talents else {
-                    return Err(GlobalError::Unmodeled(
-                        "xianmo 7086 needs an attached talent table".into(),
-                    ));
-                };
-                let Some(table) = &self.cards else {
-                    return Err(GlobalError::Unmodeled(
-                        "xianmo 7086 needs an attached card table".into(),
-                    ));
-                };
-                if talents.held_has_talent_id(&self.seats[seat].talents, 199) {
-                    let mut candidates: Vec<i64> = table
-                        .names_by_id()
-                        .into_iter()
-                        .filter(|(id, _)| {
-                            crate::cards::card_star(*id) == 1
-                                && table
-                                    .get(*id)
-                                    .map(|i| {
-                                        i.career == Some(6)
-                                            && !i.hidden
-                                            && i.desc.contains("[成长]")
-                                    })
-                                    .unwrap_or(false)
-                        })
-                        .map(|(id, _)| id)
-                        .collect();
-                    candidates.sort_unstable();
-                    if !candidates.is_empty() {
-                        let seed_rng = crate::offers::OfferRng::new(stream_seed(
-                            self.config.seed,
-                            seat,
-                            round,
-                            "bottle7086",
-                        ));
-                        let mut rng2 = seed_rng;
-                        let card = candidates[rng2.below(candidates.len())];
-                        let slot = self.seats[seat]
-                            .bottle_cards
-                            .iter()
-                            .position(|&c| c == 0)
-                            .expect("empty bottle slot checked");
-                        self.seats[seat].bottle_cards[slot] = card;
-                    }
-                }
-                self.seats[seat].xian_mo.bottle7086_round = round;
-            }
-            if self.seats[seat].xian_mo.held().contains(&26005) {
-                let last = self.seats[seat]
-                    .xian_mo
-                    .counters
-                    .get(&26005)
-                    .copied()
-                    .unwrap_or(0);
-                let stored = self.seats[seat].xian_mo.temp_datas.get(&26005).copied().unwrap_or(0);
-                if last != 0 && stored != 0 && round as i64 - last >= 2 {
-                    self.seats[seat].hand.push(stored + 10_000);
-                    self.seats[seat].xian_mo.temp_datas.insert(26005, 0);
-                }
-            }
-            if self.seats[seat].xian_mo.held().contains(&7075) {
-                let last = self.seats[seat]
-                    .xian_mo
-                    .counters
-                    .get(&7075)
-                    .copied()
-                    .unwrap_or(0);
-                let stored = self.seats[seat].xian_mo.temp_datas.get(&7075).copied().unwrap_or(0);
-                if last != 0 && stored != 0 && round == (last + 1) as u32 {
-                    self.seats[seat].hand.push(stored + 10_000);
-                    self.seats[seat].xian_mo.temp_datas.insert(7075, 0);
-                }
-            }
-            if round == 13
-                && !self.seats[seat].xian_mo.refresh_talent_converted
-            {
-                let held = self.seats[seat].xian_mo.held();
-                if held.contains(&4042) || held.contains(&24011) || held.contains(&25013) {
-                    self.seats[seat].chance +=
-                        self.seats[seat].xian_mo.refresh_talent_remaining;
-                    self.seats[seat].xian_mo.refresh_talent_remaining = 0;
-                }
-                self.seats[seat].xian_mo.refresh_talent_converted = true;
-            }
-            let mut rng =
-                crate::offers::OfferRng::new(stream_seed(self.config.seed, seat, round, "xianmo"));
-            let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
-            let cards = self.cards.as_deref();
-            let s = &mut self.seats[seat];
-            crate::xian_mo::fire_round_start(
-                &tables,
-                &mut s.xian_mo,
-                character,
-                round,
-                pool,
-                cards,
-                &mut s.hand,
-                &mut s.grid,
-                &mut s.life,
-                &mut s.extra_max_hp,
-                &mut s.exp,
-                &mut s.chance,
-                level,
-                career,
-                &mut rng,
-            )?;
-        }
-        self.fire_1900_grants()?;
         Ok(())
     }
 

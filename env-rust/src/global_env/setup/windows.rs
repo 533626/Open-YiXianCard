@@ -102,8 +102,8 @@ impl MatchState {
                 "xianmo-schedule",
             ));
             let shared_schedule = crate::xian_mo::sample_schedule(&xianmo, &mut rng)?;
-            for seat in 0..SEAT_COUNT {
-                self.seats[seat].xian_mo.npc_display = shared_schedule.clone();
+            for seat in &mut self.seats {
+                seat.xian_mo.npc_display = shared_schedule.clone();
             }
         }
         for seat in 0..SEAT_COUNT {
@@ -272,15 +272,18 @@ impl MatchState {
         }
     }
 
-    fn apply_mandatory_talents(&mut self, seat: usize) {
+    pub(in crate::global_env) fn apply_mandatory_talents(&mut self, seat: usize) {
         if let Some(tables) = &self.xianmo {
             let s = &mut self.seats[seat];
+            let level_to = s.level + 1;
             crate::xian_mo::ensure_talent_candidates(
                 &mut s.talent_candidates,
                 &s.xian_mo.held(),
                 &s.talents,
                 tables,
                 &s.xian_mo.counters,
+                level_to,
+                self.offers.as_deref(),
             );
         }
     }

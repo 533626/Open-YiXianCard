@@ -210,6 +210,17 @@ impl CardPool {
         }
     }
 
+    /// Return a just-drawn physical copy uniformly into its pile for an exchange
+    /// low-realm redraw without altering cumulative `order.added` weights.
+    fn put_back(&mut self, i: usize, side: usize) {
+        self.entries[i].remaining += 1;
+        if !self.native(i) {
+            *self.foreign_copies.entry(i).or_default() += 1;
+        }
+        let pos = self.below(self.order.piles[side].len() + 1);
+        self.order.piles[side].insert(pos, i);
+    }
+
     pub(super) fn remove_first(&mut self, i: usize, limit: i64) {
         let mut left = limit.min(self.available(i));
         if left <= 0 {
@@ -233,7 +244,7 @@ impl CardPool {
         self.debit(i, n as i64);
     }
 
-    pub(super) fn top(&mut self, side: usize, max: i64, job: Option<i64>) -> Option<i64> {
+    fn top_entry(&mut self, side: usize, max: i64, job: Option<i64>) -> Option<usize> {
         let eligible = |i: usize| {
             let e = &self.entries[i];
             self.exclude_realm != Some(e.min_realm)
@@ -272,7 +283,11 @@ impl CardPool {
         };
         let i = self.order.piles[side].remove(pos)?;
         self.debit(i, 1);
-        Some(self.entries[i].card_id)
+        Some(i)
+    }
+
+    pub(super) fn top(&mut self, side: usize, max: i64, job: Option<i64>) -> Option<i64> {
+        self.top_entry(side, max, job).map(|i| self.entries[i].card_id)
     }
 
     pub(super) fn mixed(&mut self, max: i64) -> Option<i64> {
@@ -283,6 +298,50 @@ impl CardPool {
         let side = usize::from(self.below(sect + job) >= sect);
         self.top(side, max, None)
             .or_else(|| self.top(1 - side, max, None))
+    }
+
+    /// Ordinary card-exchange draw with live-evidenced single-step low-realm
+    /// redraw (1,420 live server receipts, LR = 2.54e6 on first exchange):
+    /// - First exchange of the round: ZhuJi R1 or JinDan+ R1/R2 redraws 100%
+    ///   (re-picking pile); other below-level draws redraw in the same pile
+    ///   with probability `min(1, N / 1024)`.
+    /// - Subsequent exchanges: below-level draws redraw in the same pile with
+    ///   probability `min(1, N / 512)` (ZhuJi) or `min(1, N / 1024)` (JinDan+).
+    ///
+    /// Legacy opt-in `fitted_weights` callers keep `mixed()` untouched.
+    pub(super) fn mixed_exchange(&mut self, max: i64, first_exchange: bool) -> Option<i64> {
+        if self.fitted_weights || max <= 1 {
+            return self.mixed(max);
+        }
+        let [sect, job] = self.order.added;
+        if sect + job == 0 {
+            return None;
+        }
+        let chosen = usize::from(self.below(sect + job) >= sect);
+        let (drawn_side, i) = if let Some(i) = self.top_entry(chosen, max, None) {
+            (chosen, i)
+        } else {
+            (1 - chosen, self.top_entry(1 - chosen, max, None)?)
+        };
+        let card_realm = self.entries[i].min_realm;
+        if card_realm >= max {
+            return Some(self.entries[i].card_id);
+        }
+        let guaranteed_repick = first_exchange
+            && ((max == 2 && card_realm == 1) || (max >= 3 && card_realm <= 2));
+        if guaranteed_repick {
+            self.put_back(i, drawn_side);
+            return self.mixed(max);
+        }
+        let n_pile = self.order.piles[drawn_side].len() + 1;
+        let denom = if !first_exchange && max == 2 { 512 } else { 1024 };
+        if self.below(denom) < n_pile.min(denom) {
+            self.put_back(i, drawn_side);
+            return self
+                .top(drawn_side, max, None)
+                .or_else(|| self.top(1 - drawn_side, max, None));
+        }
+        Some(self.entries[i].card_id)
     }
 
     // Remove exactly the selected physical copy, leaving all other cards in order.

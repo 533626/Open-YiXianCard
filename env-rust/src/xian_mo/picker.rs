@@ -489,6 +489,8 @@ pub fn apply_picker_use(
                             .get(c)
                             .map(|i| {
                                 !i.hidden
+                                    && i.owner.is_none()
+                                    && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
                                     && (table.card_type(c) == crate::cards::CARD_TYPE_REFINE
                                         || i.desc.contains("[炼化]"))
                             })
@@ -525,10 +527,15 @@ pub fn apply_picker_use(
                     c != lost
                         && crate::cards::card_star(c) == crate::cards::card_star(lost)
                         && table.realm(c) == table.realm(lost)
-                        && table.get(c).map(|i| {
+                        && table.get(crate::cards::base_id(c)).is_some_and(|b| {
+                            !b.hidden
+                                && b.owner.is_none()
+                                && b.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+                        })
+                        && table.get(c).is_some_and(|i| {
                             (lost_info.sect.is_some() && i.sect == lost_info.sect)
                                 || (lost_info.career.is_some() && i.career == lost_info.career)
-                        }).unwrap_or(false)
+                        })
                 })
                 .collect();
             candidates = rng.sample_without_replacement(&all, 3);
@@ -596,7 +603,13 @@ pub fn apply_picker_use(
             let n = row.other_params.first().copied().unwrap_or(4).max(1) as usize;
             candidates = sample_table_ids(
                 table,
-                |i| i.name.contains('剑') && (i.realm == level || i.realm == prev_realm),
+                |i| {
+                    !i.hidden
+                        && i.owner.is_none()
+                        && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+                        && i.name.contains('剑')
+                        && (i.realm == level || i.realm == prev_realm)
+                },
                 n,
                 rng,
             );
@@ -625,6 +638,13 @@ pub fn apply_picker_use(
                         crate::cards::card_star(c) == 1
                             && table
                                 .get(c)
+                                .filter(|i| {
+                                    !i.hidden
+                                        && i.owner.is_none()
+                                        && i.available_in_season(
+                                            crate::global_env::XIAN_MO_SEASON_MECHANISM,
+                                        )
+                                })
                                 .and_then(|i| {
                                     super::trait_draws::wuxing_element_index(i)
                                 })
@@ -640,7 +660,11 @@ pub fn apply_picker_use(
             let n = row.other_params.first().copied().unwrap_or(3).max(1) as usize;
             candidates = sample_table_ids(
                 table,
-                |i| i.sect == Some(sect) && i.subcategory == 6,
+                |i| {
+                    i.sect == Some(sect)
+                        && i.subcategory == 6
+                        && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+                },
                 n,
                 rng,
             );
@@ -653,7 +677,16 @@ pub fn apply_picker_use(
                 .filter(|&c| {
                     crate::cards::card_star(c) == 2
                         && (table.realm(c) == 4 || table.realm(c) == 5)
-                        && table.get(c).map(|i| i.sect == Some(sect)).unwrap_or(false)
+                        && table.get(crate::cards::base_id(c)).is_some_and(|b| {
+                            !b.hidden
+                                && b.owner.is_none()
+                                && b.available_in_season(
+                                    crate::global_env::XIAN_MO_SEASON_MECHANISM,
+                                )
+                        })
+                        && table
+                            .get(c)
+                            .is_some_and(|i| i.sect == Some(sect))
                 })
                 .collect();
             candidates = rng.sample_without_replacement(&all, n);
@@ -688,7 +721,17 @@ pub fn apply_picker_use(
                         crate::cards::card_star(c) == 1
                             && table.realm(c) >= prev_realm
                             && table.realm(c) <= level
-                            && table.get(c).map(|i| i.sect == Some(grant_sect)).unwrap_or(false)
+                            && table
+                                .get(c)
+                                .map(|i| {
+                                    !i.hidden
+                                        && i.owner.is_none()
+                                        && i.available_in_season(
+                                            crate::global_env::XIAN_MO_SEASON_MECHANISM,
+                                        )
+                                        && i.sect == Some(grant_sect)
+                                })
+                                .unwrap_or(false)
                     })
                     .collect();
                 candidates = rng.sample_without_replacement(&all, n);

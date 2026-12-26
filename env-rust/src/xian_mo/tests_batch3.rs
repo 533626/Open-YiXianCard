@@ -112,20 +112,21 @@ fn fate_21_of_21_config_and_allowlist() {
     assert_eq!(t.strategy(4016).unwrap().other_params, vec![145, 1]);
     for (id, talent) in want {
         let mut cands = vec![100, 101, 102];
-        ensure_talent_candidates(&mut cands, &[id], &[], &t, &std::collections::BTreeMap::new());
-        assert!(cands.contains(&talent), "fate {id} must inject {talent}");
+        ensure_talent_candidates(&mut cands, &[id], &[], &t, &std::collections::BTreeMap::new(), 2, None);
+        assert!(cands.contains(&talent), "fate {id} must inject {talent} at L2");
+        let mut cands_l3 = vec![100, 101, 102];
+        ensure_talent_candidates(&mut cands_l3, &[id], &[talent], &t, &std::collections::BTreeMap::new(), 3, None);
+        assert!(cands_l3.contains(&(10_000 + talent)), "fate {id} must inject tiered {} at L3 even after L2 pick", 10_000 + talent);
     }
-    let mut cands = vec![100, 101, 102];
-    ensure_talent_candidates(&mut cands, &[4007], &[69], &t, &std::collections::BTreeMap::new());
-    assert_eq!(cands, vec![100, 101, 102]);
 }
 
 #[test]
 fn fate_4004_cap_pin_and_per_round_bonus() {
     let t = tables();
     let mut s = held_state(4004);
-    s.chance_cap_delta = 10;
     assert_eq!(effective_chance_cap(&s), 1);
+    s.chance_cap_delta = 6;
+    assert_eq!(effective_chance_cap(&s), 7);
     let plain = held_state(4001);
     assert_eq!(effective_chance_cap(&plain), 25);
     let cards = card_table();

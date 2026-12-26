@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use crate::card_pool::CardPool;
 use crate::offers::OfferRng;
 use crate::xian_mo::{
-    is_skip_strategy, sample_offer, sample_schedule, XianMoSelection, XianMoState, XianMoTables,
-    MAX_VISIT_ROUND, SUAN_NI_NPC_ID, VISITS_PER_MATCH,
+    is_skip_strategy, sample_offer_in_context, sample_schedule, sample_shared_single_pending,
+    OfferContext, XianMoSelection, XianMoState, XianMoTables, MAX_VISIT_ROUND, SUAN_NI_NPC_ID,
+    VISITS_PER_MATCH,
 };
 
 use super::{stream_seed, GlobalError, GlobalResult, MatchState, SeatState, SEAT_COUNT};
@@ -109,6 +110,15 @@ impl MatchState {
         let season = self.config.season_mechanism;
         let xianmo_tables = self.xianmo.as_deref().cloned();
         let talent_table = self.talents.as_deref().cloned();
+        let table_characters: Vec<i64> = self.seats.iter().map(|s| s.profile.character_id).collect();
+        let seat_schedule = self.seats[seat].xian_mo.npc_display.clone();
+        // For isSinglePendingNpc visits, all 8 seats observe the same strategy.
+        let seat_shared_single = self.seats[seat]
+            .xian_mo
+            .strategies
+            .iter()
+            .find(|s| s.id == i64::from(round))
+            .and_then(|s| s.pendings.iter().copied().find(|&id| !is_skip_strategy(id)));
 
         for opp in 0..SEAT_COUNT {
             if opp == seat {
@@ -134,7 +144,15 @@ impl MatchState {
                 perms.insert(super::PHYSIQUE_LIMIT.into(), cap);
             }
             let resampled_schedule = if let Some(xm) = xianmo_tables.as_ref() {
-                resample_opp_schedule(xm, &public_strategies, round, mid_round, branch_seed, opp)?
+                shared_or_resampled_schedule(
+                    xm,
+                    &seat_schedule,
+                    &public_strategies,
+                    round,
+                    mid_round,
+                    branch_seed,
+                    opp,
+                )?
             } else {
                 Vec::new()
             };
@@ -151,7 +169,48 @@ impl MatchState {
                         if !xian_mo.strategies.iter().any(|s| s.id == i64::from(round)) {
                             let mut xrng =
                                 OfferRng::new(stream_seed(branch_seed, opp, round, "xianmo"));
-                            let pendings = sample_offer(xm, *npc, character_id, false, &mut xrng)?;
+                            let careers: Vec<i64> = src.career_id.into_iter().collect();
+                            let held_strategies = xian_mo.held();
+                            let held_talents: Vec<i64> = match talent_table.as_ref() {
+                                Some(tt) => src
+                                    .talents
+                                    .iter()
+                                    .filter_map(|&id| tt.get(id).map(|t| t.talent_id))
+                                    .collect(),
+                                None => src.talents.clone(),
+                            };
+                            let ctx = OfferContext {
+                                round,
+                                level: src.level,
+                                table_characters: &table_characters,
+                                careers: &careers,
+                                held_strategies: &held_strategies,
+                                held_talents: &held_talents,
+                                cards: self.cards.as_deref(),
+                                owned_cards: &src.grid,
+                            };
+                            let single = if xm.npc(*npc).is_some_and(|n| n.is_single_pending_npc) {
+                                seat_shared_single.or(sample_shared_single_pending(
+                                    xm,
+                                    *npc,
+                                    round,
+                                    &table_characters,
+                                    &mut xrng,
+                                )?)
+                            } else {
+                                None
+                            };
+                            let pendings = sample_offer_in_context(
+                                xm,
+                                *npc,
+                                character_id,
+                                false,
+                                &ctx,
+                                single,
+                                &mut xrng,
+                            )?;
+                            xian_mo.remaining_refresh_count =
+                                xm.npc(*npc).map_or(0, |n| n.refresh_count);
                             xian_mo.strategies.push(XianMoSelection {
                                 id: i64::from(round),
                                 pendings,
@@ -282,6 +341,59 @@ impl MatchState {
     }
 }
 
+fn shared_or_resampled_schedule(
+    xm: &XianMoTables,
+    seat_schedule: &[(i64, u32)],
+    public_strategies: &[XianMoSelection],
+    current_round: u32,
+    mid_round: bool,
+    branch_seed: u64,
+    opp: usize,
+) -> GlobalResult<Vec<(i64, u32)>> {
+    if !seat_schedule.is_empty() {
+        let mut rng = OfferRng::new(stream_seed(branch_seed, opp, current_round, "fork-npc-display"));
+        let mut schedule = seat_schedule.to_vec();
+        let mut used: Vec<i64> = schedule
+            .iter()
+            .map(|&(npc, _)| npc)
+            .filter(|&n| !xm.is_suan_ni_skip(n))
+            .collect();
+        for (npc, r) in &mut schedule {
+            if xm.is_suan_ni_skip(*npc) {
+                if let Some(pub_npc) = public_strategies.iter().find_map(|sel| {
+                    (sel.id == i64::from(*r))
+                        .then(|| xm.strategy(sel.selected).map(|row| row.npc))
+                        .flatten()
+                        .filter(|&n| !xm.is_suan_ni_skip(n))
+                }) {
+                    *npc = pub_npc;
+                    used.push(pub_npc);
+                } else {
+                    let eligible: Vec<i64> = xm
+                        .npcs
+                        .iter()
+                        .filter(|n| {
+                            n.weight > 0
+                                && n.id != SUAN_NI_NPC_ID
+                                && n.min_round <= *r
+                                && *r <= n.max_round
+                                && !used.contains(&n.id)
+                        })
+                        .map(|n| n.id)
+                        .collect();
+                    if !eligible.is_empty() {
+                        let pick = eligible[rng.below(eligible.len())];
+                        *npc = pick;
+                        used.push(pick);
+                    }
+                }
+            }
+        }
+        return Ok(schedule);
+    }
+    resample_opp_schedule(xm, public_strategies, current_round, mid_round, branch_seed, opp)
+}
+
 fn resample_opp_schedule(
     xm: &XianMoTables,
     public_strategies: &[XianMoSelection],
@@ -332,7 +444,8 @@ fn resample_opp_schedule(
                 .npcs
                 .iter()
                 .filter(|n| {
-                    n.id != SUAN_NI_NPC_ID
+                    n.weight > 0
+                        && n.id != SUAN_NI_NPC_ID
                         && n.min_round <= round
                         && round <= n.max_round
                         && !used_npcs.contains(&n.id)
@@ -342,7 +455,7 @@ fn resample_opp_schedule(
             let fallback: Vec<i64> = if eligible.is_empty() {
                 xm.npcs
                     .iter()
-                    .filter(|n| n.id != SUAN_NI_NPC_ID && !used_npcs.contains(&n.id))
+                    .filter(|n| n.weight > 0 && n.id != SUAN_NI_NPC_ID && !used_npcs.contains(&n.id))
                     .map(|n| n.id)
                     .collect()
             } else {

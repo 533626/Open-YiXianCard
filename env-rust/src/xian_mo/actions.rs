@@ -129,22 +129,31 @@ pub(crate) fn foreseen_daoyun(held: &[i64], tables: &XianMoTables) -> Vec<i64> {
     mandatory
 }
 
-/// Breakthrough talent foresee: for every held modeled
-/// `FateStrategyMing` whose `other_params[0]` is not yet in `talents_held`,
-/// and for every held `MingTuGongMing` still active
-/// (`counters[id] < count_param`, missing counter = 0) that has at least
-/// one unheld talent in `other_params`, ensure the mandatory talent (or
-/// one unheld talent for MingTu) is in `candidates`. Existing candidates
-/// keep their order; a missing mandatory replaces the last slot so the
-/// offer size is preserved when possible.
+/// Breakthrough talent foresee (evidenced across 2,183 S10 ranked games +
+/// Build 27685464 live practice):
+/// - Every held modeled `FateStrategyMing` guarantees its tiered talent
+///   `(level_to - 2) * 10_000 + other_params[0]` at every breakthrough
+///   `level_to` (`2..=5`), even if earlier tiers were already picked.
+/// - Every held `MingTuGongMing` (`27001..=27024`) still active
+///   (`counters[id] < count_param`) guarantees the character-native talent
+///   from `other_params` whose breakthrough realm equals `level_to` (skipping
+///   realms absent from partial lists like `27006`/`27008`/`27014`/`27023`,
+///   and expanding `27005` sword-effect parents `93..=96` into their
+///   `SelectTalentReq` child IDs).
+///
+/// Existing candidates keep their order; injected entries replace trailing
+/// non-mandatory slots so offer size is preserved (plus extra sword children).
 pub fn ensure_talent_candidates(
     candidates: &mut Vec<i64>,
     held: &[i64],
     talents_held: &[i64],
     tables: &XianMoTables,
     counters: &BTreeMap<i64, i64>,
+    level_to: i64,
+    offers: Option<&crate::offers::TalentPools>,
 ) {
-    let mut mandatory: Vec<i64> = Vec::new();
+    let tier_prefix = (level_to - 2).max(0) * 10_000;
+    let mut mandatory_slots: Vec<Vec<i64>> = Vec::new();
     for &id in held {
         let Some(row) = tables.strategy(id) else {
             continue;
@@ -154,14 +163,12 @@ pub fn ensure_talent_candidates(
                 if !FATE_MODELED_IDS.contains(&id) {
                     continue;
                 }
-                let Some(&t) = row.other_params.first() else {
+                let Some(&base) = row.other_params.first() else {
                     continue;
                 };
-                if talents_held.contains(&t) {
-                    continue;
-                }
-                if !mandatory.contains(&t) {
-                    mandatory.push(t);
+                let tiered = tier_prefix + base;
+                if !mandatory_slots.iter().any(|g| g.contains(&tiered)) {
+                    mandatory_slots.push(vec![tiered]);
                 }
             }
             "MingTuGongMing" => {
@@ -170,37 +177,61 @@ pub fn ensure_talent_candidates(
                 if used >= limit {
                     continue;
                 }
-                let Some(&t) = row
-                    .other_params
-                    .iter()
-                    .find(|t| !talents_held.contains(t))
-                else {
+                let matched = match offers {
+                    Some(pools) => row
+                        .other_params
+                        .iter()
+                        .copied()
+                        .find(|&t| pools.character_talent_realm(t) == Some(level_to)),
+                    None => {
+                        if row.other_params.len() == 4 && (2..=5).contains(&level_to) {
+                            row.other_params.get((level_to - 2) as usize).copied()
+                        } else {
+                            row.other_params
+                                .iter()
+                                .copied()
+                                .find(|t| !talents_held.iter().any(|&h| h == *t || h % 10_000 == *t))
+                        }
+                    }
+                };
+                let Some(t) = matched else {
                     continue;
                 };
-                if !mandatory.contains(&t) {
-                    mandatory.push(t);
+                if talents_held.iter().any(|&h| h == t || h % 10_000 == t) {
+                    continue;
+                }
+                let sword = crate::offers::sword_effects(t);
+                let group = if !sword.is_empty() {
+                    sword.to_vec()
+                } else {
+                    vec![t]
+                };
+                if !mandatory_slots.iter().any(|g| g == &group) {
+                    mandatory_slots.push(group);
                 }
             }
             _ => {}
         }
     }
-    if mandatory.is_empty() {
+    if mandatory_slots.is_empty() {
         return;
     }
-    if mandatory.iter().all(|t| candidates.contains(t)) {
+    let flat_mandatory: Vec<i64> = mandatory_slots.iter().flatten().copied().collect();
+    if flat_mandatory.iter().all(|t| candidates.contains(t)) {
         return;
     }
-    if candidates.len() >= mandatory.len() {
+    let slots_needed = mandatory_slots.len();
+    if candidates.len() >= slots_needed {
         let mut kept: Vec<i64> = candidates
             .iter()
             .copied()
-            .filter(|c| !mandatory.contains(c))
-            .take(candidates.len() - mandatory.len())
+            .filter(|c| !flat_mandatory.contains(c))
+            .take(candidates.len() - slots_needed)
             .collect();
-        kept.extend(mandatory.iter().copied());
+        kept.extend(flat_mandatory);
         *candidates = kept;
     } else {
-        for &t in &mandatory {
+        for t in flat_mandatory {
             if !candidates.contains(&t) {
                 candidates.push(t);
             }
@@ -339,6 +370,7 @@ pub fn apply_select(
         .pending_round_mut(round)
         .expect("pending offer reborrow");
     entry.selected = picked;
+    state.remaining_refresh_count = 0;
     state.temp_datas.insert(picked, 0);
     if picked == 30005 {
         state.temp_arr_datas.insert(picked, vec![0]);
@@ -620,6 +652,7 @@ fn apply_skip(
         .expect("pending offer reborrow");
     let pendings = entry.pendings.clone();
     entry.selected = skip_id;
+    state.remaining_refresh_count = 0;
     if tables.is_suan_ni_skip(skip_id) && !state.suan_ni_used {
         state.suan_ni_used = true;
         state.suan_ni = Some(XianMoSelection {
@@ -664,15 +697,16 @@ pub fn replace_with_suan_ni_offer(
         .iter_mut()
         .find(|s| s.id == round as i64 && s.selected == summoned_npc)
         .ok_or_else(|| GlobalError::IllegalAction(format!("no unresolved suanNi summon at round {round}")))?;
-    let eligible: Vec<i64> = tables
+    let eligible: Vec<(i64, i64)> = tables
         .strategies
         .iter()
         .filter(|s| s.visit_eligible(summoned_npc, character_id) && s.suan_ni_eligible(round, level))
-        .map(|s| s.id)
+        .map(|s| (s.id, s.weight))
         .collect();
-    let offer = rng.sample_without_replacement(&eligible, 3);
+    let offer = weighted_sample_without_replacement(eligible, 3, rng);
     entry.pendings = offer.clone();
     entry.selected = 0;
+    state.remaining_refresh_count = 0;
     Ok(offer)
 }
 

@@ -241,3 +241,51 @@ fn breakthrough_shuffles_both_existing_piles() {
     }
     check(&p);
 }
+
+#[test]
+fn first_exchange_redraw_conserves_stock_and_boosts_high_realm_draws() {
+    let entries: Vec<PoolEntry> = (1..=5i64)
+        .flat_map(|realm| {
+            let copies = if realm == 5 { 6 } else { 8 };
+            (0..8i64).map(move |k| entry(realm * 100 + k, None, realm, copies))
+        })
+        .collect();
+    let mut first_low = 0usize;
+    let mut later_low = 0usize;
+    let trials = 2000u64;
+    for seed in 0..trials {
+        let mut p1 = CardPool::from_entries(entries.clone(), seed + 1);
+        p1.unlock(1, None, 5);
+        let added_before = p1.order.added;
+        let total_before = p1.remaining_total();
+        let c1 = p1.exchange_ordinary(1, None, 5, true);
+        assert_eq!(p1.order.added, added_before, "redraw must not inflate added weights");
+        assert_eq!(p1.remaining_total(), total_before - 1);
+        check(&p1);
+        if c1 / 100 <= 2 {
+            first_low += 1;
+        }
+
+        let mut p2 = CardPool::from_entries(entries.clone(), seed + 1);
+        p2.unlock(1, None, 5);
+        let c2 = p2.exchange_ordinary(1, None, 5, false);
+        assert_eq!(p2.order.added, added_before);
+        assert_eq!(p2.remaining_total(), total_before - 1);
+        check(&p2);
+        if c2 / 100 <= 2 {
+            later_low += 1;
+        }
+    }
+    // Exact analytic rates for N=304 (R1-R4: 8x8 each, R5: 8x6; p_low = 128/304 = 42.1%):
+    // - first_exchange=true:  p_low^2 + p_r34*(304/1024)*p_low = 23.0% (~460 / 2000)
+    // - first_exchange=false: p_low*(1 - 304/1024) + (p_low+p_r34)*(304/1024)*p_low = 40.1% (~802 / 2000)
+    assert!(
+        (400..=520).contains(&first_low),
+        "first-exchange R1+R2 ({first_low}/2000) outside analytic band around 460"
+    );
+    assert!(
+        (730..=870).contains(&later_low),
+        "later-exchange R1+R2 ({later_low}/2000) outside analytic band around 802"
+    );
+    assert!(first_low + 200 < later_low);
+}

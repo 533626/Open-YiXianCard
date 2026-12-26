@@ -205,12 +205,15 @@ impl MatchState {
                     let held = self.seats[seat].xian_mo.held();
                     let talents_held = self.seats[seat].talents.clone();
                     let counters = self.seats[seat].xian_mo.counters.clone();
+                    let level_to = self.seats[seat].level + 1;
                     crate::xian_mo::ensure_talent_candidates(
                         &mut self.seats[seat].talent_candidates,
                         &held,
                         &talents_held,
                         &tables,
                         &counters,
+                        level_to,
+                        self.offers.as_deref(),
                     );
                 }
                 let offered = self.seats[seat].talent_candidates.clone();
@@ -295,7 +298,9 @@ impl MatchState {
                         };
                         match row.category.as_str() {
                             "MingTuGongMing" => {
-                                if !row.other_params.contains(&picked) {
+                                if !row.other_params.contains(&picked)
+                                    && !row.other_params.contains(&(picked % 10_000))
+                                {
                                     continue;
                                 }
                                 let used =
@@ -312,7 +317,11 @@ impl MatchState {
                                 let Some(&t0) = row.other_params.first() else {
                                     continue;
                                 };
-                                if offered.contains(&t0) && picked != t0 {
+                                let tiered = (s.level - 2).max(0) * 10_000 + t0;
+                                let offered_match =
+                                    offered.contains(&tiered) || offered.contains(&t0);
+                                let picked_match = picked == tiered || picked == t0;
+                                if offered_match && !picked_match {
                                     if id == 4006 {
                                         let cost =
                                             row.other_params.get(1).copied().unwrap_or(3);
@@ -392,21 +401,28 @@ impl MatchState {
                     }
                     Self::init_innate(&mut self.seats[seat], picked, self.config.seed, seat, self.round);
                     if let Some(info) = table.find_by_talent_id(&[picked], 119) {
-                        let cost = info.other_params.first().copied().unwrap_or(0);
+                        // Life cost (`命元减{otherParams[0]}`) is already paid by `immediate_life_delta`.
                         let count = info.other_params.get(1).copied().unwrap_or(0);
-                        self.pay_life_cost(seat, cost);
+                        let min_realm = if info.desc.contains("金丹期以上") {
+                            3
+                        } else if info.desc.contains("筑基期以上") {
+                            2
+                        } else {
+                            1
+                        };
                         if let Some(ct) = &self.cards {
                             let names = ct.names_by_id();
                             if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                 for _ in 0..count {
                                     if let Some(drawn) = pool.draw_talent(personal, |cid| {
-                                        crate::cards::card_star(cid) == 2
+                                        ct.realm(cid) >= min_realm
+                                            && ct.contains(cid + 10_000)
                                             && names
                                                 .get(&cid)
                                                 .map(|n| n.contains('剑'))
                                                 .unwrap_or(false)
                                     }) {
-                                        self.seats[seat].hand.push(drawn);
+                                        self.seats[seat].hand.push(drawn + 10_000);
                                     }
                                 }
                             }
@@ -463,7 +479,7 @@ impl MatchState {
                         // TalentDesc_190's +1 is already in immediate_gains.
                         self.offer_sword(seat, count);
                     } else if table.held_has_talent_id(&[picked], 190) {
-                        self.seats[seat].exp += 1;
+                        // TalentDesc_190's +1 exp is already applied by `immediate_gains_with_physique_cap`.
                         if let Some(ct) = &self.cards {
                             let names = ct.names_by_id();
                             if let Some(Some(pool)) = self.pools.get_mut(seat) {
@@ -548,12 +564,10 @@ impl MatchState {
                             crate::talents::DrawEffectOnSelect::Named {
                                 count,
                                 fragment,
-                                life_cost,
+                                life_cost: _,
                                 min_realm,
                             } => {
-                                if life_cost > 0 {
-                                    self.pay_life_cost(seat, life_cost);
-                                }
+                                // Any `命元减` cost is already paid by `immediate_life_delta`.
                                 if let Some(ct) = &self.cards {
                                     let names = ct.names_by_id();
                                     if let Some(Some(pool)) = self.pools.get_mut(seat) {
@@ -1411,6 +1425,9 @@ impl MatchState {
             }
             GlobalAction::PickXianMoCard { choice_index } => {
                 self.step_pick_xian_mo_card(seat, choice_index)?;
+            }
+            GlobalAction::RefreshXianMoStrategy { choice_index } => {
+                self.step_refresh_xian_mo_strategy(seat, choice_index)?;
             }
             GlobalAction::RefreshTalentOffer => {
                 self.step_refresh_talent_offer(seat)?;

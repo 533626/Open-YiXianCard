@@ -1735,6 +1735,7 @@ mod extra {
 mod xianmo {
     use super::*;
     include!("tests_xianmo.rs");
+    include!("tests_xianmo_audit.rs");
 }
 
 mod wave11 {

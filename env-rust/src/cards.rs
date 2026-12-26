@@ -10,14 +10,13 @@ use crate::global_env::{GlobalError, GlobalResult};
 pub const HEART_BLOOD_SWORD_ID: i64 = 19;
 pub const TRANSFER: i64 = 7;
 
-/// DeckCardCountItem.GetCountKey normalizes both the grade and the face.
-pub fn pool_key(table: &CardTable, card: i64, season: i64) -> i64 {
+/// DeckCardCountItem.GetCountKey / MergeTransferCardKey normalizes both the
+/// grade and the face unconditionally across all seasons (build 27685464).
+pub fn pool_key(table: &CardTable, card: i64, _season: i64) -> i64 {
     let base = base_id(card);
-    if season == crate::global_env::NO_SEASON_MECHANISM {
-        if let Some(c) = table.get(base).filter(|c| c.subcategory == TRANSFER) {
-            if let Some(other) = c.linkage_id.filter(|&c| c > 0 && table.contains(c)) {
-                return base.min(base_id(other));
-            }
+    if let Some(c) = table.get(base).filter(|c| c.subcategory == TRANSFER) {
+        if let Some(other) = c.linkage_id.filter(|&c| c > 0 && table.contains(c)) {
+            return base.min(base_id(other));
         }
     }
     base
@@ -51,6 +50,18 @@ pub struct CardInfo {
     pub career: Option<i64>,
     /// Exclusive owner character (`owner` in CardConfig).
     pub owner: Option<i64>,
+    /// Seasonal rotation gate (`seasonMechanics` in CardConfig); `None` = all seasons.
+    pub season_mechanics: Option<Vec<i64>>,
+}
+
+impl CardInfo {
+    /// Whether this card is active in `season` (matches `CardPool::template`).
+    pub fn available_in_season(&self, season: i64) -> bool {
+        match &self.season_mechanics {
+            None => true,
+            Some(seasons) => seasons.contains(&season),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -91,6 +102,8 @@ struct CardRow {
     career: Option<EnumValue>,
     #[serde(default)]
     owner: Option<i64>,
+    #[serde(rename = "seasonMechanics", default)]
+    season_mechanics: Option<Vec<i64>>,
 }
 
 #[derive(Deserialize)]
@@ -137,6 +150,7 @@ impl CardTable {
                         physique: r.physique.unwrap_or(0.0),
                         career: r.career.as_ref().map(|c| c.value),
                         owner: r.owner,
+                        season_mechanics: r.season_mechanics,
                     },
                 )
             })

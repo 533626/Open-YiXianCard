@@ -210,6 +210,9 @@ fn representative(kind: ActionKind) -> GlobalAction {
         },
         ActionKind::UseXianMo => GlobalAction::UseXianMo { strategy_id: 1001 },
         ActionKind::PickXianMoCard => GlobalAction::PickXianMoCard { choice_index: 0 },
+        ActionKind::RefreshXianMoStrategy => {
+            GlobalAction::RefreshXianMoStrategy { choice_index: 0 }
+        }
         ActionKind::RefreshTalentOffer => GlobalAction::RefreshTalentOffer,
         ActionKind::RefreshDaoyunOffer => GlobalAction::RefreshDaoyunOffer,
         ActionKind::Ready => GlobalAction::Ready,

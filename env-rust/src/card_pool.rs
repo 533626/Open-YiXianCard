@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::global_env::{splitmix64, GlobalError, GlobalResult};
 
-const PILL4_NAMES: [&str; 5] = ["悟道丹", "洗髓丹", "锻体玄丹", "锻体丹", "还魂丹"];
+/// `DeckCardCountItem.cs:29-31, 934` (build 27685464): initial pool reduction
+/// for the three top Alchemist pills (`2000012` 洗髓丹 8-5=3, `2000014` 锻体玄丹
+/// 6-3=3, `2000015` 悟道丹 6-3=3). Other pills keep the standard 8/6 copies.
+const SPECIAL_INITIAL_REDUCE: [(i64, i64); 3] = [(2_000_012, 5), (2_000_014, 3), (2_000_015, 3)];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PoolEntry {
@@ -144,10 +147,9 @@ impl CardPool {
             if row.hidden && row.owner != Some(character_id) {
                 continue;
             }
-            // DeckCardCountItem.MergeTransferCardKey and YuanGuManager:
-            // only the lower face contributes copies to a transfer family.
-            if season_mechanism == crate::global_env::NO_SEASON_MECHANISM
-                && row.subcategory.as_ref().is_some_and(|v| v.value == crate::cards::TRANSFER)
+            // DeckCardCountItem.MergeTransferCardKey (build 27685464):
+            // only the lower face contributes copies to a transfer family in all seasons.
+            if row.subcategory.as_ref().is_some_and(|v| v.value == crate::cards::TRANSFER)
                 && row.linkage_id.is_some_and(|other| other > 0 && other < row.id)
             {
                 continue;
@@ -167,13 +169,12 @@ impl CardPool {
                 .iter()
                 .filter_map(|r| r.level.as_ref().map(|l| l.value))
                 .collect();
-            let remaining = if PILL4_NAMES.contains(&name.as_str()) {
-                4
-            } else if realms.contains(&5) {
-                6
-            } else {
-                8
-            };
+            let base_copies = if realms.contains(&5) { 6 } else { 8 };
+            let reduce = SPECIAL_INITIAL_REDUCE
+                .iter()
+                .find_map(|&(id, dec)| (id == first.id).then_some(dec))
+                .unwrap_or(0);
+            let remaining = (base_copies - reduce).max(0);
             entries.push(PoolEntry {
                 name,
                 card_id: first.id,
@@ -298,6 +299,18 @@ impl CardPool {
     /// A failed ordinary draw fills one slot with Deviation Syndrome.
     pub(crate) fn ordinary(&mut self, sect: i64, career: Option<i64>, level: i64) -> i64 {
         self.draw_any(sect, career, level).unwrap_or(-1)
+    }
+
+    /// Ordinary card-exchange draw (with first-exchange & low-realm redraw).
+    pub(crate) fn exchange_ordinary(
+        &mut self,
+        sect: i64,
+        career: Option<i64>,
+        level: i64,
+        first_exchange: bool,
+    ) -> i64 {
+        self.start_if_needed(Some(sect), career, level);
+        self.mixed_exchange(level, first_exchange).unwrap_or(-1)
     }
 
     pub fn draw_any(&mut self, sect: i64, career: Option<i64>, realm_max: i64) -> Option<i64> {
@@ -525,15 +538,25 @@ mod tests {
         let p0 = CardPool::from_card_configs(&path, 2_000_004, 42).unwrap();
         // The five transfer families have two faces but only 8+8+8+8+6 copies.
         assert_eq!(p0.entries.len(), 317);
-        assert_eq!(p0.remaining_total(), 2412);
+        assert_eq!(p0.remaining_total(), 2417);
         let stock = p0.remaining_for_seat(2, Some(7));
         for (front, copies) in [(3, 8), (7, 8), (11, 8), (25, 8), (19, 6)] {
             assert_eq!(stock.get(&(11_000_000 + front)), Some(&copies));
             assert!(!stock.contains_key(&(11_000_001 + front)));
         }
+        // DeckCardCountItem.cs SPECIAL_INITIAL_REDUCE: 2000012/2000014/2000015 = 3; 2000006/2000009 = 8.
+        let alch = p0.remaining_for_seat(2, Some(1));
+        for (id, copies) in [(2_000_012, 3), (2_000_014, 3), (2_000_015, 3), (2_000_006, 8), (2_000_009, 8)] {
+            assert_eq!(alch.get(&id), Some(&copies), "alchemist pill {id}");
+        }
         let p10 = CardPool::from_card_configs_for_season(&path, 2_000_004, 42, 10).unwrap();
-        assert_eq!(p10.entries.len(), 354);
-        assert_eq!(p10.remaining_total(), 2672);
+        assert_eq!(p10.entries.len(), 349);
+        assert_eq!(p10.remaining_total(), 2639);
+        let stock10 = p10.remaining_for_seat(2, Some(7));
+        for (front, copies) in [(3, 8), (7, 8), (11, 8), (25, 8), (19, 6)] {
+            assert_eq!(stock10.get(&(11_000_000 + front)), Some(&copies));
+            assert!(!stock10.contains_key(&(11_000_001 + front)));
+        }
         let p9 = CardPool::from_card_configs_for_season(&path, 2_000_004, 42, 9).unwrap();
         let has = |p: &CardPool, name: &str| p.entries.iter().any(|e| e.name == name);
         assert!(!has(&p0, "御灵心法") && !has(&p0, "飞燕灵剑"));

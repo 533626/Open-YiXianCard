@@ -44,21 +44,26 @@ impl MatchState {
     }
 
     /// Storage cap on leftover chances, before next round's income.
+    /// Matches live/HF `replaceCardChanceLimit`: `23037` → unlimited,
+    /// otherwise `(base + xianmo.chance_cap_delta + talent_bonus).max(1)`
+    /// where `base` is `1` when holding `4004` else `25`.
     pub fn effective_chance_cap_for_seat(&self, seat: usize) -> i64 {
         let s = &self.seats[seat];
-        let held = s.xian_mo.held();
-        if held.contains(&4004) {
-            return 1;
+        if s.xian_mo.held().contains(&23037) {
+            return i64::MAX;
         }
-        let cap = crate::xian_mo::effective_chance_cap(&s.xian_mo);
-        if held.contains(&23037) {
-            return cap;
-        }
+        let base: i64 = if s.xian_mo.held().contains(&4004) {
+            1
+        } else {
+            25
+        };
         let bonus = self
             .talents
             .as_ref()
             .map_or(0, |t| crate::talents::chance_cap_bonus(t, &s.talents));
-        cap.saturating_add(bonus)
+        base.saturating_add(s.xian_mo.chance_cap_delta)
+            .saturating_add(bonus)
+            .max(1)
     }
 
     /// Issue the next deal and report either legal breakthrough path.

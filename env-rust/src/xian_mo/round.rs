@@ -70,10 +70,51 @@ pub fn grant_realm_gated_cards(
     Ok(())
 }
 
-/// Round-start fire for one seat: suanNi default, visit offers, effectRound
-/// effects, JiCard tick, and select+1 counter keys. Idempotent per round
-/// (every arm is guarded by already-applied state).
+/// Round-start fire for one seat without full table context (legacy/unit-test entry).
+#[allow(clippy::too_many_arguments)]
 pub fn fire_round_start(
+    tables: &XianMoTables,
+    state: &mut XianMoState,
+    character_id: i64,
+    round: u32,
+    pool: Option<&mut crate::card_pool::CardPool>,
+    cards: Option<&crate::cards::CardTable>,
+    hand: &mut Vec<i64>,
+    grid: &mut [i64],
+    life: &mut i64,
+    extra_max_hp: &mut i64,
+    exp: &mut i64,
+    chance: &mut i64,
+    level: i64,
+    career: Option<i64>,
+    rng: &mut crate::offers::OfferRng,
+) -> GlobalResult<()> {
+    fire_round_start_in_context(
+        tables,
+        state,
+        character_id,
+        round,
+        pool,
+        cards,
+        hand,
+        grid,
+        life,
+        extra_max_hp,
+        exp,
+        chance,
+        level,
+        career,
+        None,
+        None,
+        rng,
+    )
+}
+
+/// Round-start fire for one seat using full table/seat context for visit
+/// offer gating (`exprs`), room-wide single-pending offers, and NPC refresh
+/// charges. Idempotent per round.
+#[allow(clippy::too_many_arguments)]
+pub fn fire_round_start_in_context(
     tables: &XianMoTables,
     state: &mut XianMoState,
     character_id: i64,
@@ -88,6 +129,8 @@ pub fn fire_round_start(
     chance: &mut i64,
     level: i64,
     career: Option<i64>,
+    offer_ctx: Option<&OfferContext<'_>>,
+    shared_single: Option<i64>,
     rng: &mut crate::offers::OfferRng,
 ) -> GlobalResult<()> {
     state.note_seen(hand, grid);
@@ -446,11 +489,26 @@ pub fn fire_round_start(
         .filter(|(_, r)| *r == round)
         .map(|(n, _)| *n)
         .collect();
+    if visits.is_empty() && state.pending_round(round).is_none() {
+        state.remaining_refresh_count = 0;
+    }
     for npc in visits {
         if state.strategies.iter().any(|s| s.id == round as i64) {
             continue;
         }
-        let pendings = sample_offer(tables, npc, character_id, state.suan_ni_used, rng)?;
+        let pendings = match offer_ctx {
+            Some(ctx) => sample_offer_in_context(
+                tables,
+                npc,
+                character_id,
+                state.suan_ni_used,
+                ctx,
+                shared_single,
+                rng,
+            )?,
+            None => sample_offer(tables, npc, character_id, state.suan_ni_used, rng)?,
+        };
+        state.remaining_refresh_count = tables.npc(npc).map_or(0, |n| n.refresh_count);
         state.strategies.push(XianMoSelection {
             id: round as i64,
             pendings,

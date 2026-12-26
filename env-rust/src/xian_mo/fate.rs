@@ -54,6 +54,10 @@ fn fate_trait_id(fate: i64) -> Option<i64> {
     }
 }
 
+fn matches_base_talent(picked: i64, base: i64) -> bool {
+    picked == base || picked % 10_000 == base
+}
+
 /// Whether the breakthrough pick `picked` at `new_level` needs pool +
 /// card-table infra for a fate draw (used for pre-mutation
 /// validation in `global_env/step.rs`).
@@ -65,11 +69,11 @@ pub fn fate_pick_needs_infra(
 ) -> bool {
     let _ = new_level;
     state.held().iter().any(|&id| {
-        fate_trait_id(id).is_some()
+        (id == 4014 || fate_trait_id(id).is_some())
             && tables
                 .strategy(id)
                 .and_then(|r| r.other_params.first().copied())
-                == Some(picked)
+                .is_some_and(|base| matches_base_talent(picked, base))
     })
 }
 
@@ -110,7 +114,7 @@ pub fn apply_fate_pick_effects(
         && tables
             .strategy(4015)
             .and_then(|r| r.other_params.first().copied())
-            == Some(picked)
+            .is_some_and(|base| matches_base_talent(picked, base))
     {
         let gain = tables
             .strategy(4015)
@@ -120,10 +124,10 @@ pub fn apply_fate_pick_effects(
     }
     for id in state.held() {
         if id == 4014 {
-            if tables
+            if !tables
                 .strategy(4014)
                 .and_then(|r| r.other_params.first().copied())
-                != Some(picked)
+                .is_some_and(|base| matches_base_talent(picked, base))
             {
                 continue;
             }
@@ -147,10 +151,10 @@ pub fn apply_fate_pick_effects(
         let Some(trait_id) = fate_trait_id(id) else {
             continue;
         };
-        if tables
+        if !tables
             .strategy(id)
             .and_then(|r| r.other_params.first().copied())
-            != Some(picked)
+            .is_some_and(|base| matches_base_talent(picked, base))
         {
             continue;
         }

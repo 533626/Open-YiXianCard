@@ -1765,7 +1765,7 @@ fn talent_19_pick_filters_realm_stock_sect_and_pool_career() {
 }
 
 #[test]
-fn talent_6_extends_storage_before_income_but_not_fixed_caps() {
+fn talent_6_extends_storage_before_income_including_4004_base_1() {
     let mut cfg = config(6);
     cfg.season_mechanism = 10;
     let mut m = attached_economy_match(cfg);
@@ -1774,15 +1774,21 @@ fn talent_6_extends_storage_before_income_but_not_fixed_caps() {
         m.seats[seat].chance = 50;
     }
     m.seats[3].xian_mo.strategies = vec![strategy_pick(4004)];
-    m.seats[4].xian_mo.strategies = vec![strategy_pick(23037)];
-    assert_eq!(m.effective_chance_cap_for_seat(3), 1);
+    m.seats[4].xian_mo.strategies = vec![strategy_pick(23037), strategy_pick(4004)];
+    m.seats[5].xian_mo.strategies = vec![strategy_pick(4004)];
+    m.seats[5].chance = 50;
+    // 4004 lowers base storage cap from 25 -> 1; Talent 6 (+6) stacks on top -> 7;
+    // 4004 alone stays 1; 23037 overrides both to unlimited.
+    assert_eq!(m.effective_chance_cap_for_seat(3), 7);
     assert_eq!(m.effective_chance_cap_for_seat(4), i64::MAX);
+    assert_eq!(m.effective_chance_cap_for_seat(5), 1);
     m.phase = GamePhase::RoundSettle;
     m.settle_round().unwrap();
     assert_eq!(
         m.seats[..4].iter().map(|s| s.chance).collect::<Vec<_>>(),
-        [34, 36, 38, 5]
+        [34, 36, 38, 11]
     );
+    assert_eq!(m.seats[5].chance, 5);
 }
 
 #[test]
