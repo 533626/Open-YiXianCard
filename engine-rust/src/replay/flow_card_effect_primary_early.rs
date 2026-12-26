@@ -59,7 +59,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             428 => {
                 // 极•水灵春雨 Card_428.cs: ModifyBuffValue(ShuiShi, otherParams[0])
                 // → ModifyBuffValue(HaiChao, otherParams[1])。
-                // 24589371 起行为类型变更（BUILD_24589371_RULE_DELTA §3-a）。
                 // 旧「生命及上限+otherParams[0]」（与卡 17 同构）→ 新「水势+
                 // otherParams[0]、海潮+otherParams[1]」。卡 17 保持旧行为
                 // （Card_17.cs: ModifyMaxHp/ModifyHp + HaiChao）。10428/20428

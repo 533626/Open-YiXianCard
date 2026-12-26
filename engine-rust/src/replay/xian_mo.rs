@@ -515,7 +515,6 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
     // / cardInfo.id 换成 GetBaseCardId 后 InitData 再 ExecuteEffect
     // / ，rarity == 0
     // / 时沿用原牌。境界门仍按替换前判定（`fu_mo_grid_repeats_card` 不变）。
-    // / 取证：BUILD_26477585-to-26609075_RULE_DELTA.md §2.5 +
     // / XianMoStrategyDesc_5009“重复一次这张牌的1级效果”。base 定义缺失时
     // / fail closed（不按原牌重复，避免静默高值）。
     pub(super) fn fu_mo_grid_5009_repeat_definition(
@@ -1055,6 +1054,9 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                     self.missing_card_effect(0, 0, "xianMo strategy 30010 missing original round");
                 }
             }
+        }
+        if self.is_xian_mo_effective(actor_side, 30014, 8) {
+            self.actor_mut(actor_side).formations.xian_mo_30014_echo += 1;
         }
         if self.is_xian_mo_effective(actor_side, 30015, 8) {
             self.gain_water_momentum(actor_side, 2);

@@ -1,9 +1,6 @@
 //! `replay_slice` 对外 JSON 的线协议类型：事件流、扩展事件流与准入报告。
 //!
-//! 这些结构体是三条线合同的唯一事实来源；`export_contracts` bin 从它们
-//! 生成 JSON Schema（入库 `battle-evaluator/generated/contracts/`），
-//! Python/JS 消费方只按 Schema 校验，不重声明字段清单。
-//! 字段名与可省略性由 serde 属性决定，Schema 随 serde 同源生成。
+//! 字段名与可省略性由 serde 属性决定，JSON Schema 由 `schemars::JsonSchema` 同源派生。
 
 use super::{
     ReplayAttackSegment, ReplayDecisionEvent, ReplayPlayerSnapshot, ReplayQueuedCard,

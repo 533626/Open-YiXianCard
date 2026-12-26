@@ -305,14 +305,15 @@ fn decode_input(bytes: &[u8], path: &Path, ranked_server: bool) -> Result<Vec<Va
     }
 
     let text = std::str::from_utf8(bytes)
-        .map_err(|error| format!("input is not valid UTF-8 JSON: {error}"))?;
+        .map_err(|error| format!("input is not valid UTF-8 JSON: {error}"))?
+        .trim_start_matches('\u{feff}');
     if let Ok(value) = serde_json::from_str::<Value>(text) {
         return normalize_json_records(value);
     }
 
     let mut records = Vec::new();
     for (line_index, line) in text.lines().enumerate() {
-        let line = line.trim();
+        let line = line.trim_start_matches('\u{feff}').trim();
         if line.is_empty() {
             continue;
         }
@@ -324,6 +325,7 @@ fn decode_input(bytes: &[u8], path: &Path, ranked_server: bool) -> Result<Vec<Va
 }
 
 fn looks_like_json(bytes: &[u8]) -> bool {
+    let bytes = bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(bytes);
     bytes
         .iter()
         .find(|byte| !byte.is_ascii_whitespace())
@@ -1129,7 +1131,7 @@ mod tests {
     #[test]
     fn parses_jsonl_input() {
         let line = json!({"version": "v", "roundStats": []}).to_string();
-        let bytes = format!("{line}\n{line}\n");
+        let bytes = format!("\u{feff}{line}\r\n{line}\r\n");
         let records =
             decode_input(bytes.as_bytes(), Path::new("input.jsonl"), false).expect("jsonl parses");
         assert_eq!(records.len(), 2);

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "steamBuild": "27644787",
+  "steamBuild": "27685464",
   "strategies": [
     {
       "id": 1001,
@@ -1279,7 +1279,8 @@
       "id": 30014,
       "sources": [
         "CardActionBase.cs",
-        "XianMoStrategyConfig.isBattleEffect"
+        "XianMoStrategyConfig.isBattleEffect",
+        "XianMoStrategyFunctions.cs"
       ]
     },
     {

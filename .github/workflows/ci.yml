@@ -16,8 +16,12 @@ concurrency:
 
 jobs:
   test:
-    name: Build and test Rust crates
-    runs-on: ubuntu-latest
+    name: Build and test Rust crates (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Check out repository
         uses: actions/checkout@v6
@@ -28,6 +32,5 @@ jobs:
       - name: Test whole-match environment (env-rust)
         run: cargo test --locked --manifest-path env-rust/Cargo.toml
 
-      - name: Smoke test global_env JSON server
-        run: |
-          echo '{"cmd":"ping"}' | cargo run --locked --manifest-path env-rust/Cargo.toml --bin global_env -- serve . | jq -e '.ok and .pong'
+      - name: Smoke test global_env
+        run: cargo run --locked --manifest-path env-rust/Cargo.toml --bin global_env -- smoke

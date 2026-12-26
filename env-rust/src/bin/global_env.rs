@@ -478,10 +478,11 @@ fn serve(root: &str) -> Result<(), String> {
     let mut stdout = std::io::stdout().lock();
     for line in stdin.lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
-        if line.trim().is_empty() {
+        let trimmed = line.trim_start_matches('\u{feff}').trim();
+        if trimmed.is_empty() {
             continue;
         }
-        let req: serde_json::Value = match serde_json::from_str(&line) {
+        let req: serde_json::Value = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(e) => {
                 writeln!(

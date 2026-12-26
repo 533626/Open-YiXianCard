@@ -193,12 +193,7 @@ fn extreme_night_ghost_howl_attacks_ignoring_defense_and_weakens_both_sides() {
     assert_eq!(state.p2.status.weakness, 1);
 }
 
-// ---- 第三批 build 24610558 新卡（HF 语料 mirror-32219000-human-01）----
-// 423 水灵•劲浪 / 429 阴符绝阵 / 7000107 极•五行灵击。证据：
-// build-24610558 反编译 Card_429.cs / Card_7000107.cs /
-// BattleCharacter.cs:8644-8648（YinFuJueZhen 反伤）/ :10819-10824
-// （423 水灵激活）/ CardActionBase.cs:5026（7000107 灵气减免），
-// 与 BUILD_24589371_RULE_DELTA.md §3-b。
+// 423 水灵•劲浪 / 429 阴符绝阵 / 7000107 极•五行灵击回归测试。
 
 #[test]
 fn water_spirit_surging_wave_config_matches_build_24610558() {

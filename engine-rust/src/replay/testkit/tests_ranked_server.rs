@@ -126,13 +126,13 @@ fn borrowed_stance_switch_finishes_post_attack_cleanup() {
 }
 
 #[test]
-fn strategy_30014_checks_first_use_before_execution_only_in_ranked() {
-    for (ranked, round, grid, used, echo) in [
-        (false, 8, 0, false, false),
-        (true, 7, 0, false, false),
-        (true, 8, 1, false, false),
-        (true, 8, 0, true, false),
-        (true, 8, 0, false, true),
+fn strategy_30014_consumes_echo_buff_in_both_modes() {
+    for (ranked, round, grid, echo_stacks, echo) in [
+        (false, 8, 0, 1, true),
+        (true, 7, 0, 1, false),
+        (true, 8, 1, 1, false),
+        (true, 8, 0, 0, false),
+        (true, 8, 0, 1, true),
     ] {
         let mut battle = fixture(ranked);
         battle.players.p1.cards[0] = original_card(10_023);
@@ -146,10 +146,14 @@ fn strategy_30014_checks_first_use_before_execution_only_in_ranked() {
         let mut state = ReplayState::test_from_fixture(&battle);
         state.battle_round = Some(round);
         state.p1.astrology.star_power = 1;
-        state.p1.deck.slots[0].used = used;
+        state.p1.formations.xian_mo_30014_echo = echo_stacks;
         let before = state.p1.core.hp;
         state.test_execute_one_card(P1);
         assert_eq!(before - state.p1.core.hp, if echo { 10 } else { 0 });
         assert_eq!(state.p1.astrology.star_power, if echo { 4 } else { 3 });
+        assert_eq!(
+            state.p1.formations.xian_mo_30014_echo,
+            echo_stacks - i64::from(echo)
+        );
     }
 }

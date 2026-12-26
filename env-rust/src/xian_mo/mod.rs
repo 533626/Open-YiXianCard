@@ -275,8 +275,7 @@ pub struct RefineBonus {
     pub kind: RefineBonusKind,
 }
 
-/// Loaded XianMo configuration (git-ignored build artifact, same as the
-/// other `extracted/current` tables `EnvTables` already depends on).
+/// Loaded XianMo configuration from `env-rust/data`.
 #[derive(Debug, Clone, Default)]
 pub struct XianMoTables {
     pub npcs: Vec<XianMoNpc>,

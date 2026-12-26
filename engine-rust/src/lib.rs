@@ -2,13 +2,16 @@
 //!
 //! This crate is the canonical battle implementation used by native tooling.
 
+#[cfg(feature = "private-tools")]
 pub mod contracts;
 pub mod data;
 pub mod fixture;
 pub(crate) mod id_hash;
 pub mod identity;
 pub mod model;
+#[cfg(feature = "private-tools")]
 pub mod oracle;
+#[cfg(feature = "private-tools")]
 pub mod oracle_trace;
 #[cfg(feature = "perf-ceiling")]
 pub mod performance;

@@ -203,9 +203,7 @@ fn card_422_pre_random_star_loss_does_not_overlap_hexagram_loss() {
     state.p1.astrology.hexagram = 3;
     state.p1.astrology.star_power = 3;
     state.p1.astrology.dream_thunder_hexagram = 1;
-    // 24589371/24610558 起（BUILD_24589371_RULE_DELTA §2，synthetic
-    // batch-027 转正）：卦象消耗先扣星力的触发条件从 HasCardInDeck(422)
-    // 改写为 HasBuff(ZiMangXingBao)——卡组含 422 本身不再生效。
+    // 卦象消耗先扣星力的触发条件为 HasBuff(ZiMangXingBao)（卡组含 422 本身不生效）。
     state.p1.astrology.zi_mang_xing_bao = 1;
 
     // build 24646245 起 GetNextRandomValue 的星力/卦象/共鸣71 改为互斥的

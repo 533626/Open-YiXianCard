@@ -1,23 +1,6 @@
-// Build 24610558 新卡（synthetic oracle batch-027 转正）：403 云剑•猫影、
-// 407 雷闪二度、422 紫芒星爆、7000108 极•金灵阵。
-//
-// 证据链：四卡在 HF 最新 shard 32219000 与 yiwen 批次 0 出现，由
-// synthetic-original-oracle（batch-027，客户端真实执行，forward/reverse 全
-// passed，14 case 全 stable）提供 witness；源码证据见
-// battle-evaluator/oracle/synthetic-batch-027-build-24610558-new-cards.ts
-// （private）与 build-24610558 反编译：
-//   Card_422.cs（星力+otherParams[0]、ZiMangXingBao+1）、
-//   Card_403.cs（生命及上限+otherParams[0]、YunJianMaoYing+otherParams[1]）、
-//   Card_407.cs（卦象+guaXiang、LeiShanErDu+1）、
-//   Card_7000108.cs（JiHuoJinLing+1、JinLingZhen+otherParams[0]），
-// 以及共享结算 hook（BattleCharacter.cs:8811-8816/:9332-9337、
-// CardActionBase.cs:1506-1519/:4413-4427/:5127-5142/:2741-2743）。
-//
-// 422 同时是 capability hexagramLossDoesNotSpendCard422StarPower 的
-// reverify 关键：三处共享结算触发点（CheckAnima 星力代替、星力流失→加攻、
-// 卦象消耗先扣星力）从 HasCardInDeck(422) 改写为 HasBuff(ZiMangXingBao)
-// （BUILD_24589371_RULE_DELTA §2，§3-b）。本文件测试全部锚定 batch-027
-// 各 pair 的 witness 数值。
+// 403 云剑•猫影、407 雷闪二度、422 紫芒星爆、7000108 极•金灵阵回归测试。
+// 422 的三处共享结算触发点（灵气不足以星力代替、星力流失加攻、卦象消耗先扣星力）
+// 均按 ZiMangXingBao buff 判定。
 //
 // 注：test_execute_one_card 返回「本牌是否触发再次行动」而非「是否出牌」；
 // 出牌结果一律以状态断言。

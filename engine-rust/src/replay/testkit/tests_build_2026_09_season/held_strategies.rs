@@ -251,50 +251,31 @@ fn xian_mo_7114_held_runs_with_exact_triple_and_no_battle_effect() {
 }
 
 #[test]
-fn xian_mo_30014_fumo_grid_loses_hp_and_repeats_base_rank_sustain() {
-    let ring2 = original_card_definition_by_id(10_038).unwrap();
-    for (round, grid, triggered) in [(7, 0, false), (8, 1, false), (8, 0, true)] {
-        let mut battle = fixture(deck(ring2.clone()), deck(basic_attack()));
-        battle.players.p1.xian_mo_strategies = vec![30014];
-        battle
-            .players
-            .p1
-            .xian_mo_temp_datas
-            .insert("30014".into(), grid);
-        let mut state = ReplayState::test_from_fixture(&battle);
-        state.battle_round = Some(round);
-        assert!(!state.apply_xian_mo_30014_echo_setup(PlayerSide::P1, &basic_attack(), 0, false));
-        assert!(!state.apply_xian_mo_30014_echo_setup(PlayerSide::P1, &ring2, 0, true));
-        assert_eq!(
-            state.apply_xian_mo_30014_echo_setup(PlayerSide::P1, &ring2, 0, false),
-            triggered
-        );
-        assert_eq!(state.p1.core.max_hp, 30);
-        assert_eq!(state.p1.core.hp, if triggered { 20 } else { 30 });
-    }
-}
-
-#[test]
-fn xian_mo_30014_post_execute_reads_live_had_used_matching_unity_27644787() {
-    // CardActionBase.cs:2689 (build 27644787) checks !cardItem.hadUsed after
-    // ExecuteEffect (:1571) -> OnAfterExecuted (:3435) sets hadUsed = true
-    // (:6705), so 30014 does not fire on primary Sustain plays (verified on
-    // Unity 27644787 oracle xm-30014-fumo-sustain).
+fn xian_mo_30014_fumo_grid_consumes_echo_buff_and_repeats_base_rank_sustain() {
     let fan2 = original_card_definition_by_id(10_023).unwrap();
-    for echo in [false, true] {
+    for (round, grid, triggered) in [(7, 0, false), (8, 1, false), (8, 0, true)] {
         let mut battle = fixture(deck(fan2.clone()), deck(basic_attack()));
         battle.players.p1.initial_anima = 2;
-        if echo {
-            battle.players.p1.xian_mo_strategies = vec![30014];
-            battle.players.p1.xian_mo_temp_datas.insert("30014".into(), 0);
-        }
+        battle.players.p1.xian_mo_strategies = vec![30014];
+        battle.players.p1.xian_mo_temp_datas.insert("30014".into(), grid);
         let mut state = ReplayState::test_from_fixture(&battle);
-        state.battle_round = Some(8);
+        state.battle_round = Some(round);
+        state.apply_verified_xian_mo_battle_start_effects(
+            PlayerSide::P1,
+            &crate::fixture::FixturePlayerView::from(&battle.players.p1),
+        );
+        assert_eq!(state.p1.formations.xian_mo_30014_echo, i64::from(round >= 8));
+        assert!(!state.apply_xian_mo_30014_echo_setup(PlayerSide::P1, &basic_attack(), 0));
         state.p1.astrology.star_power = 1;
         state.execute_card_transaction(PlayerSide::P1);
         assert_eq!(state.p1.status.cannot_act, 0);
-        assert_eq!(state.p1.core.hp, 30);
-        assert_eq!(state.p1.astrology.star_power, 3);
+        assert_eq!(state.p1.core.hp, if triggered { 20 } else { 30 });
+        assert_eq!(state.p1.astrology.star_power, if triggered { 4 } else { 3 });
+        assert_eq!(
+            state.p1.formations.xian_mo_30014_echo,
+            if round >= 8 && !triggered { 1 } else { 0 }
+        );
+        assert!(!state.apply_xian_mo_30014_echo_setup(PlayerSide::P1, &fan2, 0));
     }
 }
 

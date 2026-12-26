@@ -751,9 +751,7 @@ fn star_loss_uses_the_clamped_actual_delta_for_card_422() {
     let card_422 = card(422, 422, "Card 422 probe");
     let mut state = ReplayState::test_from_fixture(&fixture(deck(card_422), deck(basic_attack())));
     state.p1.astrology.star_power = 2;
-    // 24589371/24610558 起（BUILD_24589371_RULE_DELTA §2，synthetic
-    // batch-027 转正）：星力流失→加攻的触发条件从 HasCardInDeck(422)
-    // 改写为 HasBuff(ZiMangXingBao)——卡组含 422 不再生效，预置 buff 773。
+    // 星力流失→加攻的触发条件为 HasBuff(ZiMangXingBao)（卡组含 422 本身不生效），预置 buff 773。
     state.p1.astrology.zi_mang_xing_bao = 1;
 
     assert_eq!(state.modify_star_power(PlayerSide::P1, -5), -2);

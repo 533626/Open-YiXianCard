@@ -346,10 +346,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: PlayerSide,
         card: &CardDefinition,
         slot: usize,
-        was_slot_used: bool,
     ) -> bool {
         let kind = card.card_type.as_ref().map_or(0, |kind| kind.value);
-        if was_slot_used
+        if self.actor(actor_side).formations.xian_mo_30014_echo <= 0
             || kind != super::CARD_TYPE_SUSTAIN
             || !self.is_xian_mo_effective(actor_side, 30014, 8)
             || self
@@ -363,8 +362,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             return false;
         }
-        // CardActionBase.cs:2689-2699 (build 27644787): FuMo grid first use of a
-        // sustain card loses otherParams[0] (10) HP and repeats its 1-star effect.
+        // CardActionBase.cs:2689-2694 (build 27685464)
+        self.actor_mut(actor_side).formations.xian_mo_30014_echo -= 1;
         let amount = 10; // XianMoStrategyConfig[30014].otherParams[0]
         self.modify_actor_hp(actor_side, -amount, false, false);
         true
