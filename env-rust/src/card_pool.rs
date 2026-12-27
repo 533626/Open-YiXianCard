@@ -12,6 +12,15 @@ use crate::global_env::{splitmix64, GlobalError, GlobalResult};
 /// 6-3=3, `2000015` 悟道丹 6-3=3). Other pills keep the standard 8/6 copies.
 const SPECIAL_INITIAL_REDUCE: [(i64, i64); 3] = [(2_000_012, 5), (2_000_014, 3), (2_000_015, 3)];
 
+fn initial_copies(card_id: i64, is_huashen: bool) -> i64 {
+    let base = if is_huashen { 6 } else { 8 };
+    let reduce = SPECIAL_INITIAL_REDUCE
+        .iter()
+        .find_map(|&(id, dec)| (id == card_id).then_some(dec))
+        .unwrap_or(0);
+    (base - reduce).max(0)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PoolEntry {
     pub name: String,
@@ -169,12 +178,7 @@ impl CardPool {
                 .iter()
                 .filter_map(|r| r.level.as_ref().map(|l| l.value))
                 .collect();
-            let base_copies = if realms.contains(&5) { 6 } else { 8 };
-            let reduce = SPECIAL_INITIAL_REDUCE
-                .iter()
-                .find_map(|&(id, dec)| (id == first.id).then_some(dec))
-                .unwrap_or(0);
-            let remaining = (base_copies - reduce).max(0);
+            let remaining = initial_copies(first.id, realms.contains(&5));
             entries.push(PoolEntry {
                 name,
                 card_id: first.id,
@@ -285,19 +289,11 @@ impl CardPool {
     /// queues higher realms for subsequent `unlock` breakthroughs.
     pub fn add_fzjx_career(&mut self, career_id: i64, min_realm: i64, current_level: i64) {
         for i in 0..self.entries.len() {
-            let (entry_id, entry_sect, entry_career, entry_realm) = {
-                let e = &self.entries[i];
-                (e.card_id, e.sect, e.career, e.min_realm)
-            };
-            if entry_sect.is_some() || entry_career != Some(career_id) || entry_realm < min_realm {
+            let e = &self.entries[i];
+            if e.sect.is_some() || e.career != Some(career_id) || e.min_realm < min_realm {
                 continue;
             }
-            let base_copies = if entry_realm == 5 { 6 } else { 8 };
-            let reduce = SPECIAL_INITIAL_REDUCE
-                .iter()
-                .find_map(|&(id, dec)| (id == entry_id).then_some(dec))
-                .unwrap_or(0);
-            let fresh = (base_copies - reduce).max(0);
+            let fresh = initial_copies(e.card_id, e.min_realm == 5);
             if fresh > 0 {
                 self.add_fzjx_stock(i, fresh, current_level);
             }

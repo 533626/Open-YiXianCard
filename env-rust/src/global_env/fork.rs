@@ -6,8 +6,7 @@ use crate::card_pool::CardPool;
 use crate::offers::OfferRng;
 use crate::xian_mo::{
     is_skip_strategy, sample_offer_in_context, sample_schedule, sample_shared_single_pending,
-    OfferContext, XianMoSelection, XianMoState, XianMoTables, MAX_VISIT_ROUND, SUAN_NI_NPC_ID,
-    VISITS_PER_MATCH,
+    XianMoSelection, XianMoState, XianMoTables, MAX_VISIT_ROUND, SUAN_NI_NPC_ID, VISITS_PER_MATCH,
 };
 
 use super::{stream_seed, GlobalError, GlobalResult, MatchState, SeatState, SEAT_COUNT};
@@ -169,26 +168,13 @@ impl MatchState {
                         if !xian_mo.strategies.iter().any(|s| s.id == i64::from(round)) {
                             let mut xrng =
                                 OfferRng::new(stream_seed(branch_seed, opp, round, "xianmo"));
-                            let careers: Vec<i64> = src.career_id.into_iter().collect();
-                            let held_strategies = xian_mo.held();
-                            let held_talents: Vec<i64> = match talent_table.as_ref() {
-                                Some(tt) => src
-                                    .talents
-                                    .iter()
-                                    .filter_map(|&id| tt.get(id).map(|t| t.talent_id))
-                                    .collect(),
-                                None => src.talents.clone(),
-                            };
-                            let ctx = OfferContext {
-                                round,
-                                level: src.level,
-                                table_characters: &table_characters,
-                                careers: &careers,
-                                held_strategies: &held_strategies,
-                                held_talents: &held_talents,
-                                cards: self.cards.as_deref(),
-                                owned_cards: &src.grid,
-                            };
+                            let inputs = super::xianmo_hooks::SeatOfferInputs::from_parts(
+                                &src,
+                                &xian_mo,
+                                talent_table.as_ref(),
+                                false,
+                            );
+                            let ctx = inputs.ctx(round, src.level, &table_characters, self.cards.as_deref());
                             let single = if xm.npc(*npc).is_some_and(|n| n.is_single_pending_npc) {
                                 seat_shared_single.or(sample_shared_single_pending(
                                     xm,
@@ -350,6 +336,19 @@ impl MatchState {
     }
 }
 
+fn eligible_npc_ids(xm: &XianMoTables, round: Option<u32>, used: &[i64]) -> Vec<i64> {
+    xm.npcs
+        .iter()
+        .filter(|n| {
+            n.weight > 0
+                && n.id != SUAN_NI_NPC_ID
+                && round.is_none_or(|r| n.min_round <= r && r <= n.max_round)
+                && !used.contains(&n.id)
+        })
+        .map(|n| n.id)
+        .collect()
+}
+
 fn shared_or_resampled_schedule(
     xm: &XianMoTables,
     seat_schedule: &[(i64, u32)],
@@ -378,18 +377,7 @@ fn shared_or_resampled_schedule(
                     *npc = pub_npc;
                     used.push(pub_npc);
                 } else {
-                    let eligible: Vec<i64> = xm
-                        .npcs
-                        .iter()
-                        .filter(|n| {
-                            n.weight > 0
-                                && n.id != SUAN_NI_NPC_ID
-                                && n.min_round <= *r
-                                && *r <= n.max_round
-                                && !used.contains(&n.id)
-                        })
-                        .map(|n| n.id)
-                        .collect();
+                    let eligible = eligible_npc_ids(xm, Some(*r), &used);
                     if !eligible.is_empty() {
                         let pick = eligible[rng.below(eligible.len())];
                         *npc = pick;
@@ -449,24 +437,9 @@ fn resample_opp_schedule(
         }
         chosen_rounds.sort_unstable();
         for round in chosen_rounds {
-            let eligible: Vec<i64> = xm
-                .npcs
-                .iter()
-                .filter(|n| {
-                    n.weight > 0
-                        && n.id != SUAN_NI_NPC_ID
-                        && n.min_round <= round
-                        && round <= n.max_round
-                        && !used_npcs.contains(&n.id)
-                })
-                .map(|n| n.id)
-                .collect();
-            let fallback: Vec<i64> = if eligible.is_empty() {
-                xm.npcs
-                    .iter()
-                    .filter(|n| n.weight > 0 && n.id != SUAN_NI_NPC_ID && !used_npcs.contains(&n.id))
-                    .map(|n| n.id)
-                    .collect()
+            let eligible = eligible_npc_ids(xm, Some(round), &used_npcs);
+            let fallback = if eligible.is_empty() {
+                eligible_npc_ids(xm, None, &used_npcs)
             } else {
                 eligible
             };

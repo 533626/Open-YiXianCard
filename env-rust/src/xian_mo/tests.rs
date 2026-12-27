@@ -1348,12 +1348,12 @@ fn build27200831_hook_rows_smoke() {
     let (mut chance, mut extra) = (1i64, 0i64);
     crate::xian_mo::apply_refine_active_bonuses_for_card(
         &t, &mut st, &mut chance, &mut extra,
-        Some(""), Some("青木灵"), 4, 215, 4,
+        Some(""), Some("青木灵"), 4, 215,
     );
     assert_eq!(extra, 1);
     crate::xian_mo::apply_refine_active_bonuses_for_card(
         &t, &mut st, &mut chance, &mut extra,
-        Some(""), Some("青木灵"), 3, 215, 4,
+        Some(""), Some("青木灵"), 3, 215,
     );
     assert_eq!(extra, 1, "realm-3 refine must not grant");
     let levels = crate::levels::load_levels(

@@ -258,9 +258,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     card.attack.unwrap_or(0),
                     card.random_attack.unwrap_or(card.attack.unwrap_or(0)),
                 );
-                if consumed_first {
-                    return_hexagram += 1;
-                }
+                return_hexagram += i64::from(consumed_first);
                 if attack > 0 {
                     self.apply_attack(actor_side, attack, slot);
                     attacked = true;
@@ -270,9 +268,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     other_param(card, 0),
                     other_param(card, 1).max(other_param(card, 0)),
                 );
-                if consumed_second {
-                    return_hexagram += 1;
-                }
+                return_hexagram += i64::from(consumed_second);
                 if hp_gain > 0 {
                     self.modify_actor_max_hp(actor_side, hp_gain);
                     self.modify_actor_hp(actor_side, hp_gain, false, false);

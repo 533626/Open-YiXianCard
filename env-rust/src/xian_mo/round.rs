@@ -90,23 +90,8 @@ pub fn fire_round_start(
     rng: &mut crate::offers::OfferRng,
 ) -> GlobalResult<()> {
     fire_round_start_in_context(
-        tables,
-        state,
-        character_id,
-        round,
-        pool,
-        cards,
-        hand,
-        grid,
-        life,
-        extra_max_hp,
-        exp,
-        chance,
-        level,
-        career,
-        None,
-        None,
-        rng,
+        tables, state, character_id, round, pool, cards, hand, grid, life,
+        extra_max_hp, exp, chance, level, career, None, None, rng,
     )
 }
 
@@ -502,18 +487,9 @@ pub fn fire_round_start_in_context(
         if state.strategies.iter().any(|s| s.id == round as i64) {
             continue;
         }
-        let pendings = match offer_ctx {
-            Some(ctx) => sample_offer_in_context(
-                tables,
-                npc,
-                character_id,
-                state.suan_ni_used,
-                ctx,
-                shared_single,
-                rng,
-            )?,
-            None => sample_offer(tables, npc, character_id, state.suan_ni_used, rng)?,
-        };
+        let pendings = sample_offer_inner(
+            tables, npc, character_id, state.suan_ni_used, offer_ctx, shared_single, rng,
+        )?;
         state.remaining_refresh_count = tables.npc(npc).map_or(0, |n| n.refresh_count);
         state.strategies.push(XianMoSelection {
             id: round as i64,

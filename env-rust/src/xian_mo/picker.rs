@@ -87,6 +87,12 @@ pub fn is_picker_id(id: i64) -> bool {
         || (40001..=40020).contains(&id)
 }
 
+fn is_public_s10_card(info: &crate::cards::CardInfo) -> bool {
+    !info.hidden
+        && info.owner.is_none()
+        && info.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+}
+
 fn npc40_trait_matches(id: i64, info: &crate::cards::CardInfo) -> bool {
     match id {
         40001 => info.anima > 0.0 || info.desc.contains("[灵气]") || info.desc.contains("灵气+"),
@@ -94,13 +100,9 @@ fn npc40_trait_matches(id: i64, info: &crate::cards::CardInfo) -> bool {
         40003 => info.name.contains("云剑"),
         40004 => info.name.contains("狂剑"),
         40005 => info.name.contains("剑阵"),
-        40006 => info.desc.contains("[剑意]") || info.desc.contains("剑意"),
-        40007 => {
-            info.name.contains("星弈")
-                || info.desc.contains("星力")
-                || info.desc.contains("[星力]")
-        }
-        40008 => info.desc.contains("[卦象]") || info.desc.contains("卦象"),
+        40006 => info.desc.contains("剑意"),
+        40007 => info.name.contains("星弈") || info.desc.contains("星力"),
+        40008 => info.desc.contains("卦象"),
         40009 => info.desc.contains("[后招]"),
         40010 => info.desc.contains("生命"),
         40011 => info.name.contains("金灵"),
@@ -109,17 +111,12 @@ fn npc40_trait_matches(id: i64, info: &crate::cards::CardInfo) -> bool {
         40014 => info.name.contains("火灵"),
         40015 => info.name.contains("土灵"),
         40016 => info.name.contains("崩拳"),
-        40017 => info.physique > 0.0 || info.desc.contains("[体魄]") || info.desc.contains("体魄"),
-        40018 => info.desc.contains("[气势]") || info.desc.contains("气势"),
+        40017 => info.physique > 0.0 || info.desc.contains("体魄"),
+        40018 => info.desc.contains("气势"),
         40019 => ["[内伤]", "[破绽]", "[虚弱]", "[外伤]", "[缚]", "[毒]", "负面状态"]
             .iter()
             .any(|tok| info.desc.contains(tok)),
-        40020 => {
-            info.desc.contains("[再次行动]")
-                || info.desc.contains("再次行动")
-                || info.desc.contains("[身法]")
-                || info.desc.contains("身法")
-        }
+        40020 => info.desc.contains("再次行动") || info.desc.contains("身法"),
         _ => false,
     }
 }
@@ -525,16 +522,11 @@ pub fn apply_picker_use(
                 .into_iter()
                 .filter(|&c| {
                     crate::cards::card_star(c) == 1
-                        && table
-                            .get(c)
-                            .map(|i| {
-                                !i.hidden
-                                    && i.owner.is_none()
-                                    && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
-                                    && (table.card_type(c) == crate::cards::CARD_TYPE_REFINE
-                                        || i.desc.contains("[炼化]"))
-                            })
-                            .unwrap_or(false)
+                        && table.get(c).is_some_and(|i| {
+                            is_public_s10_card(i)
+                                && (table.card_type(c) == crate::cards::CARD_TYPE_REFINE
+                                    || i.desc.contains("[炼化]"))
+                        })
                 })
                 .collect();
             candidates = rng.sample_without_replacement(&all, 3);
@@ -567,11 +559,7 @@ pub fn apply_picker_use(
                     c != lost
                         && crate::cards::card_star(c) == crate::cards::card_star(lost)
                         && table.realm(c) == table.realm(lost)
-                        && table.get(crate::cards::base_id(c)).is_some_and(|b| {
-                            !b.hidden
-                                && b.owner.is_none()
-                                && b.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
-                        })
+                        && table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
                         && table.get(c).is_some_and(|i| {
                             (lost_info.sect.is_some() && i.sect == lost_info.sect)
                                 || (lost_info.career.is_some() && i.career == lost_info.career)
@@ -643,13 +631,7 @@ pub fn apply_picker_use(
             let n = row.other_params.first().copied().unwrap_or(4).max(1) as usize;
             candidates = sample_table_ids(
                 table,
-                |i| {
-                    !i.hidden
-                        && i.owner.is_none()
-                        && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
-                        && i.name.contains('剑')
-                        && (i.realm == level || i.realm == prev_realm)
-                },
+                |i| is_public_s10_card(i) && i.name.contains('剑') && (i.realm == level || i.realm == prev_realm),
                 n,
                 rng,
             );
@@ -678,18 +660,9 @@ pub fn apply_picker_use(
                         crate::cards::card_star(c) == 1
                             && table
                                 .get(c)
-                                .filter(|i| {
-                                    !i.hidden
-                                        && i.owner.is_none()
-                                        && i.available_in_season(
-                                            crate::global_env::XIAN_MO_SEASON_MECHANISM,
-                                        )
-                                })
-                                .and_then(|i| {
-                                    super::trait_draws::wuxing_element_index(i)
-                                })
-                                .map(|e| e == idx)
-                                .unwrap_or(false)
+                                .filter(|i| is_public_s10_card(i))
+                                .and_then(super::trait_draws::wuxing_element_index)
+                                == Some(idx)
                     })
                     .collect();
                 candidates.extend(rng.sample_without_replacement(&pool_, 1));
@@ -717,16 +690,8 @@ pub fn apply_picker_use(
                 .filter(|&c| {
                     crate::cards::card_star(c) == 2
                         && (table.realm(c) == 4 || table.realm(c) == 5)
-                        && table.get(crate::cards::base_id(c)).is_some_and(|b| {
-                            !b.hidden
-                                && b.owner.is_none()
-                                && b.available_in_season(
-                                    crate::global_env::XIAN_MO_SEASON_MECHANISM,
-                                )
-                        })
-                        && table
-                            .get(c)
-                            .is_some_and(|i| i.sect == Some(sect))
+                        && table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
+                        && table.get(c).is_some_and(|i| i.sect == Some(sect))
                 })
                 .collect();
             candidates = rng.sample_without_replacement(&all, n);
@@ -761,17 +726,7 @@ pub fn apply_picker_use(
                         crate::cards::card_star(c) == 1
                             && table.realm(c) >= prev_realm
                             && table.realm(c) <= level
-                            && table
-                                .get(c)
-                                .map(|i| {
-                                    !i.hidden
-                                        && i.owner.is_none()
-                                        && i.available_in_season(
-                                            crate::global_env::XIAN_MO_SEASON_MECHANISM,
-                                        )
-                                        && i.sect == Some(grant_sect)
-                                })
-                                .unwrap_or(false)
+                            && table.get(c).is_some_and(|i| is_public_s10_card(i) && i.sect == Some(grant_sect))
                     })
                     .collect();
                 candidates = rng.sample_without_replacement(&all, n);
@@ -782,33 +737,22 @@ pub fn apply_picker_use(
             let _pool = pool_required(pool, strategy_id)?;
             let target_sect = row.sect.unwrap_or(sect);
             let n = row.other_params.first().copied().unwrap_or(2).max(1) as usize;
-            let special = sample_table_ids(
-                table,
-                |i| {
-                    i.hidden
-                        && i.owner.is_none()
-                        && i.sect == Some(target_sect)
-                        && matches!(i.realm, 4 | 5)
-                        && npc40_trait_matches(strategy_id, i)
-                },
-                n,
-                rng,
-            );
-            let normal = sample_table_ids(
-                table,
-                |i| {
-                    !i.hidden
-                        && i.owner.is_none()
-                        && i.sect == Some(target_sect)
-                        && matches!(i.realm, 4 | 5)
-                        && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
-                        && npc40_trait_matches(strategy_id, i)
-                },
-                n,
-                rng,
-            );
-            candidates.extend(special);
-            candidates.extend(normal);
+            for want_hidden in [true, false] {
+                candidates.extend(sample_table_ids(
+                    table,
+                    |i| {
+                        i.hidden == want_hidden
+                            && i.owner.is_none()
+                            && i.sect == Some(target_sect)
+                            && matches!(i.realm, 4 | 5)
+                            && (want_hidden
+                                || i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM))
+                            && npc40_trait_matches(strategy_id, i)
+                    },
+                    n,
+                    rng,
+                ));
+            }
         }
         _ => unreachable!(),
     }
@@ -825,8 +769,7 @@ pub fn apply_picker_use(
         *exp -= 1;
     }
     if let Some(pay) = life_pay {
-        state.note_seen(hand, grid);
-    if strategy_id != 18005 {
+        if strategy_id != 18005 {
             *life = (*life - pay).max(1);
         }
     }

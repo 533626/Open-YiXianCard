@@ -245,47 +245,19 @@ pub fn fuse_game_valid(table: &CardTable, card_id: i64) -> bool {
 }
 
 pub fn replace_chance_gain(table: &CardTable, card_id: i64) -> i64 {
-    let Some(info) = table.get(card_id) else {
-        return 0;
-    };
-    let Some(rpos) = info.desc.find("[置换]") else {
-        return 0;
-    };
-    let seg = &info.desc[rpos..];
-    let marker = "换牌机会+{otherParams[";
-    let Some(start) = seg.find(marker) else {
-        return 0;
-    };
-    let rest = &seg[start + marker.len()..];
-    let Some(end) = rest.find(']') else { return 0 };
-    let Ok(index) = rest[..end].parse::<usize>() else {
-        return 0;
-    };
-    info.other_params.get(index).copied().unwrap_or(0)
+    let Some(info) = table.get(card_id) else { return 0 };
+    info.desc
+        .find("[置换]")
+        .and_then(|rpos| desc_param_in(&info.desc[rpos..], &info.other_params, "换牌机会+{otherParams["))
+        .unwrap_or(0)
 }
 
 pub fn refine_chance_gain(table: &CardTable, card_id: i64) -> i64 {
-    let Some(info) = table.get(card_id) else {
-        return 0;
-    };
-    let Some(rpos) = info.desc.find("[炼化]") else {
-        return 0;
-    };
+    let Some(info) = table.get(card_id) else { return 0 };
+    let Some(rpos) = info.desc.find("[炼化]") else { return 0 };
     let tail = &info.desc[rpos..];
-    let seg = match tail.find("[置换]") {
-        Some(end) => &tail[..end],
-        None => tail,
-    };
-    let marker = "换牌机会+{otherParams[";
-    let Some(start) = seg.find(marker) else {
-        return 0;
-    };
-    let rest = &seg[start + marker.len()..];
-    let Some(end) = rest.find(']') else { return 0 };
-    let Ok(index) = rest[..end].parse::<usize>() else {
-        return 0;
-    };
-    info.other_params.get(index).copied().unwrap_or(0)
+    let seg = tail.find("[置换]").map_or(tail, |end| &tail[..end]);
+    desc_param_in(seg, &info.other_params, "换牌机会+{otherParams[").unwrap_or(0)
 }
 
 pub fn cleans_pool(table: &CardTable, card_id: i64) -> bool {
@@ -344,13 +316,15 @@ pub fn herb_buff(table: &CardTable, card_id: i64) -> Option<(String, i64)> {
     Some((key.to_string(), value))
 }
 
+fn desc_param_in(seg: &str, params: &[i64], marker: &str) -> Option<i64> {
+    let rest = &seg[seg.find(marker)? + marker.len()..];
+    let index: usize = rest[..rest.find(']')?].parse().ok()?;
+    params.get(index).copied()
+}
+
 fn desc_param(table: &CardTable, card_id: i64, marker: &str) -> Option<i64> {
     let info = table.get(card_id)?;
-    let start = info.desc.find(marker)?;
-    let rest = &info.desc[start + marker.len()..];
-    let end = rest.find(']')?;
-    let index: usize = rest[..end].parse().ok()?;
-    info.other_params.get(index).copied()
+    desc_param_in(&info.desc, &info.other_params, marker)
 }
 
 pub fn permanent_max_hp_gain(table: &CardTable, card_id: i64) -> i64 {
@@ -366,8 +340,9 @@ pub fn refine_max_hp_gain(table: &CardTable, card_id: i64) -> i64 {
     if perm > 0 {
         return perm;
     }
-    desc_param(table, card_id, "[炼化]：生命上限+{otherParams[")
-        .or_else(|| desc_param(table, card_id, "[炼化]或[融汇]：生命上限+{otherParams["))
+    ["[炼化]：生命上限+{otherParams[", "[炼化]或[融汇]：生命上限+{otherParams["]
+        .into_iter()
+        .find_map(|m| desc_param(table, card_id, m))
         .unwrap_or(0)
 }
 

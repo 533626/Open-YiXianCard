@@ -223,26 +223,38 @@ impl XianMoStrategy {
             && !self.exclude_characters.contains(&character_id)
     }
 
+    fn expr_matches_table(expr: &StrategyExpr, round: u32, table_characters: &[i64]) -> Option<bool> {
+        let p = expr.param.parse::<i64>();
+        match expr.kind.as_ref().map(|k| k.name.as_str()) {
+            Some("RoundLessOrEqual") => Some(p.is_ok_and(|l| i64::from(round) <= l)),
+            Some("RoundOverOrEqual") => Some(p.is_ok_and(|l| i64::from(round) >= l)),
+            Some("NoCharacter") => Some(p.is_ok_and(|c| !table_characters.contains(&c))),
+            _ => None,
+        }
+    }
+
     pub fn visit_eligible_ctx(&self, npc: i64, character_id: i64, ctx: &OfferContext<'_>) -> bool {
         if !self.visit_eligible(npc, character_id) {
             return false;
         }
-        self.exprs.iter().all(|expr| match expr.kind.as_ref().map(|k| k.name.as_str()) {
-            None | Some("CardCheck") => match ctx.cards {
-                Some(table) => ctx.owned_cards.iter().any(|&c| {
-                    c > 0 && table.get(c).is_some_and(|info| info.name.contains(&expr.param))
+        self.exprs.iter().all(|expr| {
+            if let Some(ok) = Self::expr_matches_table(expr, ctx.round, ctx.table_characters) {
+                return ok;
+            }
+            let p = expr.param.parse::<i64>();
+            match expr.kind.as_ref().map(|k| k.name.as_str()) {
+                None | Some("CardCheck") => ctx.cards.is_none_or(|table| {
+                    ctx.owned_cards.iter().any(|&c| {
+                        c > 0 && table.get(c).is_some_and(|info| info.name.contains(&expr.param))
+                    })
                 }),
-                None => true,
-            },
-            Some("RoundLessOrEqual") => expr.param.parse::<i64>().is_ok_and(|l| i64::from(ctx.round) <= l),
-            Some("RoundOverOrEqual") => expr.param.parse::<i64>().is_ok_and(|l| i64::from(ctx.round) >= l),
-            Some("LevelLessOrEqual") => expr.param.parse::<i64>().is_ok_and(|l| ctx.level <= l),
-            Some("NoCharacter") => expr.param.parse::<i64>().is_ok_and(|c| !ctx.table_characters.contains(&c)),
-            Some("CareerCheck") => expr.param.parse::<i64>().is_ok_and(|c| ctx.careers.contains(&c)),
-            Some("MutualExclusion") => expr.param.parse::<i64>().is_ok_and(|s| !ctx.held_strategies.contains(&s)),
-            Some("TalentCheck") => expr.param.parse::<i64>().is_ok_and(|t| ctx.held_talents.contains(&t)),
-            Some("FateStrategyCheck") => expr.param.parse::<i64>().is_ok_and(|s| ctx.held_strategies.contains(&s)),
-            _ => true,
+                Some("LevelLessOrEqual") => p.is_ok_and(|l| ctx.level <= l),
+                Some("CareerCheck") => p.is_ok_and(|c| ctx.careers.contains(&c)),
+                Some("MutualExclusion") => p.is_ok_and(|s| !ctx.held_strategies.contains(&s)),
+                Some("TalentCheck") => p.is_ok_and(|t| ctx.held_talents.contains(&t)),
+                Some("FateStrategyCheck") => p.is_ok_and(|s| ctx.held_strategies.contains(&s)),
+                _ => true,
+            }
         })
     }
 
@@ -416,13 +428,10 @@ impl XianMoTables {
     }
 
     /// Select-time `addReplaceChance` (field #5 of `Proto/XianMoStrategyConfig.cs`).
-    /// Reads the decoded JSON field when present; falls back to the exact 14
-    /// Build 27685464 binary values for snapshots exported before field #5 was fixed.
+    /// Falls back to Build 27685464 values for snapshots omitting field #5.
     pub fn effective_add_replace_chance(&self, id: i64) -> i64 {
-        if let Some(row) = self.strategy(id) {
-            if row.add_replace_chance > 0 {
-                return row.add_replace_chance;
-            }
+        if let Some(v) = self.strategy(id).map(|r| r.add_replace_chance).filter(|&v| v > 0) {
+            return v;
         }
         match id {
             16007 | 16010 | 16016 | 16017 | 23061 | 23069 => 3,
@@ -431,14 +440,11 @@ impl XianMoTables {
         }
     }
 
-    /// `FuMo` slot-range `freeParams` (`XianMoStrategyFunctions.IsGridInFreeParams`).
-    /// Reads `row.free_params` when present; falls back to the 4 Build 27685464
-    /// bounded FuMo strategies for snapshots omitting `freeParams`.
+    /// `FuMo` slot-range `freeParams` (`IsGridInFreeParams`).
+    /// Falls back to Build 27685464 values for snapshots omitting `freeParams`.
     pub fn fumo_free_params(&self, id: i64) -> Option<(i64, i64)> {
-        if let Some(row) = self.strategy(id) {
-            if row.free_params.len() >= 2 && row.free_params[1] > 0 {
-                return Some((row.free_params[0], row.free_params[1]));
-            }
+        if let Some(r) = self.strategy(id).filter(|r| r.free_params.len() >= 2 && r.free_params[1] > 0) {
+            return Some((r.free_params[0], r.free_params[1]));
         }
         match id {
             13008 => Some((-1, 6)),
@@ -885,16 +891,20 @@ pub fn effective_hand_cap(tables: Option<&XianMoTables>, state: &XianMoState) ->
 }
 
 /// Effective replace-chance storage cap: base `25` (or `1` when holding
-/// `4004`, `换牌机会储存上限变为1`) plus `chance_cap_delta` (evidenced
-/// across 48 HF S10 observations: `4004` alone → 1, `4004 + 24002(+6)` → 7,
-/// `4004 + 10006(+8)` → 9, `4004 + 6(+6) + 10006(+8)` → 15).
-/// Holding `23037` (`换牌机会储存无上限`) overrides the cap to unlimited.
-pub fn effective_chance_cap(state: &XianMoState) -> i64 {
+/// `4004`, `换牌机会储存上限变为1`) plus `chance_cap_delta` and `bonus`
+/// (evidenced across 48 HF S10 observations). Holding `23037` overrides to unlimited.
+pub fn effective_chance_cap_with_bonus(state: &XianMoState, bonus: i64) -> i64 {
     if state.held().contains(&23037) {
         return i64::MAX;
     }
-    let base = if state.held().contains(&4004) { 1 } else { 25 };
-    (base + state.chance_cap_delta).max(1)
+    let base: i64 = if state.held().contains(&4004) { 1 } else { 25 };
+    base.saturating_add(state.chance_cap_delta)
+        .saturating_add(bonus)
+        .max(1)
+}
+
+pub fn effective_chance_cap(state: &XianMoState) -> i64 {
+    effective_chance_cap_with_bonus(state, 0)
 }
 
 impl XianMoState {
@@ -1021,16 +1031,53 @@ pub fn sample_shared_single_pending(
         .filter(|s| {
             s.npc == npc
                 && s.is_available
-                && s.exprs.iter().all(|expr| match expr.kind.as_ref().map(|k| k.name.as_str()) {
-                    Some("RoundLessOrEqual") => expr.param.parse::<i64>().is_ok_and(|l| i64::from(round) <= l),
-                    Some("RoundOverOrEqual") => expr.param.parse::<i64>().is_ok_and(|l| i64::from(round) >= l),
-                    Some("NoCharacter") => expr.param.parse::<i64>().is_ok_and(|c| !table_characters.contains(&c)),
-                    _ => true,
+                && s.exprs.iter().all(|expr| {
+                    XianMoStrategy::expr_matches_table(expr, round, table_characters).unwrap_or(true)
                 })
         })
         .map(|s| (s.id, s.weight))
         .collect();
     Ok(weighted_sample_without_replacement(eligible, 1, rng).into_iter().next())
+}
+
+pub(crate) fn sample_offer_inner(
+    tables: &XianMoTables,
+    npc: i64,
+    character_id: i64,
+    suan_ni_used: bool,
+    ctx: Option<&OfferContext<'_>>,
+    shared_single: Option<i64>,
+    rng: &mut crate::offers::OfferRng,
+) -> GlobalResult<Vec<i64>> {
+    let npc_cfg = tables
+        .npc(npc)
+        .ok_or_else(|| GlobalError::InvalidConfig(format!("unknown xianmo npc {npc}")))?;
+    let skip = if suan_ni_used { npc } else { npc_cfg.special_skip };
+    let mut pendings = if npc_cfg.is_single_pending_npc {
+        if let Some(sid) = shared_single {
+            vec![sid]
+        } else {
+            let eligible = tables
+                .strategies
+                .iter()
+                .filter(|s| ctx.map_or_else(|| s.visit_eligible(npc, character_id), |c| s.visit_eligible_ctx(npc, character_id, c)))
+                .map(|s| (s.id, s.weight))
+                .collect();
+            weighted_sample_without_replacement(eligible, 1, rng)
+        }
+    } else {
+        let eligible = tables
+            .strategies
+            .iter()
+            .filter(|s| ctx.map_or_else(|| s.visit_eligible(npc, character_id), |c| s.visit_eligible_ctx(npc, character_id, c)))
+            .map(|s| (s.id, s.weight))
+            .collect();
+        let mut p = weighted_sample_without_replacement(eligible, 3, rng);
+        p.sort_unstable();
+        p
+    };
+    pendings.push(skip);
+    Ok(pendings)
 }
 
 /// Offer for one NPC visit using full table/seat context (`exprs` gating,
@@ -1045,40 +1092,7 @@ pub fn sample_offer_in_context(
     shared_single: Option<i64>,
     rng: &mut crate::offers::OfferRng,
 ) -> GlobalResult<Vec<i64>> {
-    let npc_cfg = tables
-        .npc(npc)
-        .ok_or_else(|| GlobalError::InvalidConfig(format!("unknown xianmo npc {npc}")))?;
-    let skip = if suan_ni_used {
-        npc
-    } else {
-        npc_cfg.special_skip
-    };
-    if npc_cfg.is_single_pending_npc {
-        let mut pendings = Vec::with_capacity(2);
-        if let Some(sid) = shared_single {
-            pendings.push(sid);
-        } else {
-            let eligible: Vec<(i64, i64)> = tables
-                .strategies
-                .iter()
-                .filter(|s| s.visit_eligible_ctx(npc, character_id, ctx))
-                .map(|s| (s.id, s.weight))
-                .collect();
-            pendings.extend(weighted_sample_without_replacement(eligible, 1, rng));
-        }
-        pendings.push(skip);
-        return Ok(pendings);
-    }
-    let eligible: Vec<(i64, i64)> = tables
-        .strategies
-        .iter()
-        .filter(|s| s.visit_eligible_ctx(npc, character_id, ctx))
-        .map(|s| (s.id, s.weight))
-        .collect();
-    let mut pendings = weighted_sample_without_replacement(eligible, 3, rng);
-    pendings.sort_unstable();
-    pendings.push(skip);
-    Ok(pendings)
+    sample_offer_inner(tables, npc, character_id, suan_ni_used, Some(ctx), shared_single, rng)
 }
 
 /// Replace one non-skip strategy slot in `round`'s pending offer using a
@@ -1187,24 +1201,7 @@ pub fn sample_offer(
     suan_ni_used: bool,
     rng: &mut crate::offers::OfferRng,
 ) -> GlobalResult<Vec<i64>> {
-    let npc_cfg = tables
-        .npc(npc)
-        .ok_or_else(|| GlobalError::InvalidConfig(format!("unknown xianmo npc {npc}")))?;
-    let count = if npc_cfg.is_single_pending_npc { 1 } else { 3 };
-    let eligible: Vec<(i64, i64)> = tables
-        .strategies
-        .iter()
-        .filter(|s| s.visit_eligible(npc, character_id))
-        .map(|s| (s.id, s.weight))
-        .collect();
-    let mut pendings = weighted_sample_without_replacement(eligible, count, rng);
-    pendings.sort_unstable();
-    pendings.push(if suan_ni_used {
-        npc
-    } else {
-        npc_cfg.special_skip
-    });
-    Ok(pendings)
+    sample_offer_inner(tables, npc, character_id, suan_ni_used, None, None, rng)
 }
 
 /// Whether `id` is a dream-template `GetCardInstant` (description carries

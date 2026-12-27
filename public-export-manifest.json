@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "type": "open-yixiancard-public-export",
-  "sourceCommit": "6bb3db7c9f29c6db49732372d589c1daee23c51f",
-  "sourceTree": "410aacfc1ad7378898f978fcf1abad33a963e8df",
+  "sourceCommit": "42e411c31d01bb3619cbee6880d5cbdb746edb2b",
+  "sourceTree": "3f29879c044f76406ad5cae8e9675787e440f6e0",
   "files": [
     {
       "path": ".gitattributes",
@@ -391,8 +391,8 @@
     {
       "path": "engine-rust/src/replay/fate_strategy.rs",
       "mode": "100644",
-      "bytes": 20364,
-      "sha256": "5f34297826b45ed56bd4030c4e8d9718fc55831cba9669ece661ce849d13e9db",
+      "bytes": 20296,
+      "sha256": "d03d5234f6570a8f634efdd9f6cc95fe1b497c26c3e9c8797cce1e41b5fa94c2",
       "redactions": {
         "record-digest": 1
       }
@@ -824,8 +824,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_10_rotation/card_effects.rs",
       "mode": "100644",
-      "bytes": 29920,
-      "sha256": "6e2d3251db93a1200d4b2757b6e4725741a6b6816a242a63528f45e33b5850d1",
+      "bytes": 29053,
+      "sha256": "159d708e49c0b8b7be0ce99349a11bb4131027ff98a918ce6a85d6591cad8e5a",
       "redactions": {
         "record-digest": 7
       }
@@ -1281,8 +1281,8 @@
     {
       "path": "env-rust/src/card_pool.rs",
       "mode": "100644",
-      "bytes": 23654,
-      "sha256": "c7dcf75cc1c6776de50961792021696e04f9a0e5458f57110784615e9b97b31a"
+      "bytes": 23317,
+      "sha256": "0c91a7c034f7eb0aa7a420a3004802104246a87f46b4be8e992cb62efc541dd4"
     },
     {
       "path": "env-rust/src/card_pool/order.rs",
@@ -1299,8 +1299,8 @@
     {
       "path": "env-rust/src/cards.rs",
       "mode": "100644",
-      "bytes": 25877,
-      "sha256": "b34606527fe144d231634981bce7d6279f5d20f8c29823ddee24a16bc13b275b"
+      "bytes": 25309,
+      "sha256": "db8eafdd4c7a65f26265227afc49b1fcd5801127e4ab25221739603c207151d5"
     },
     {
       "path": "env-rust/src/global_env.rs",
@@ -1323,8 +1323,8 @@
     {
       "path": "env-rust/src/global_env/battle/life.rs",
       "mode": "100644",
-      "bytes": 20688,
-      "sha256": "f074c5e2380f83451f30602dc636bf9d68bbf9dc1a51c86ab36db6f33488c267"
+      "bytes": 20474,
+      "sha256": "deb19b9da677f2b54150de2d2d08bcb42b298ab03be4ca424a46881798c8f5ce"
     },
     {
       "path": "env-rust/src/global_env/deploy.rs",
@@ -1335,14 +1335,14 @@
     {
       "path": "env-rust/src/global_env/fork.rs",
       "mode": "100644",
-      "bytes": 20168,
-      "sha256": "1794713bfdd297388d77d856501e270dd803be07f9191c56978283560ccf6547"
+      "bytes": 18824,
+      "sha256": "68655fd6e77e2cde66aec821a31f1a05b26223b671e2ce5509bde7078110fb4a"
     },
     {
       "path": "env-rust/src/global_env/phases.rs",
       "mode": "100644",
-      "bytes": 12738,
-      "sha256": "385d4f546225fff0cf55348606280f70503d64bf1f5eda423cb6b4c682898d52"
+      "bytes": 12497,
+      "sha256": "1d1aaf063fe64701bfe70e9e3966e0c92b221e832ace2dae882ad7c86b697117"
     },
     {
       "path": "env-rust/src/global_env/protocol.rs",
@@ -1365,8 +1365,8 @@
     {
       "path": "env-rust/src/global_env/step.rs",
       "mode": "100644",
-      "bytes": 79777,
-      "sha256": "932da3197bac5029340c1c26e061239bb79af1666fdb7bdcbe1eaa42f43433cf"
+      "bytes": 75379,
+      "sha256": "3b0c7233efd70eb459a599ff5456f06fa07c96f4cb4afa9b0cacc681013c0f73"
     },
     {
       "path": "env-rust/src/global_env/tests.rs",
@@ -1413,14 +1413,14 @@
     {
       "path": "env-rust/src/global_env/tests_xianmo_audit.rs",
       "mode": "100644",
-      "bytes": 46779,
-      "sha256": "daa1d76df8732968eeb2826bf447f2f28a8a506e1fd8ef1dfd6d3dce0c48c731"
+      "bytes": 32550,
+      "sha256": "cfb559339b48308c6abbb87fdad947ee2bdf32a65ee0d52bf21133e791e2c8c8"
     },
     {
       "path": "env-rust/src/global_env/xianmo_hooks.rs",
       "mode": "100644",
-      "bytes": 63624,
-      "sha256": "b03ec35c2e634ef61b58b3aaaf992c9e5618d12c7fb350cce78579f16001d36a"
+      "bytes": 61775,
+      "sha256": "0910dbfc0612b366b320ecbc38c191328134b19f4a2d12b1a8d8839f521ac3d2"
     },
     {
       "path": "env-rust/src/headless_restore/mod.rs",
@@ -1503,8 +1503,8 @@
     {
       "path": "env-rust/src/xian_mo/actions.rs",
       "mode": "100644",
-      "bytes": 54075,
-      "sha256": "85a371f0f9eeaf82303d3c634e940fe408a202e17f3392810349cc898e07d333"
+      "bytes": 53955,
+      "sha256": "159f507c593c3a229760ae3f5c7aa418809aa443f4d556e4deb2ec89497d5e4a"
     },
     {
       "path": "env-rust/src/xian_mo/fate.rs",
@@ -1515,26 +1515,26 @@
     {
       "path": "env-rust/src/xian_mo/mod.rs",
       "mode": "100644",
-      "bytes": 55528,
-      "sha256": "74b5137e473b9ee627dc9a9b9e88a9335bde46cea7a790f7f790da08c188475c"
+      "bytes": 55092,
+      "sha256": "7c88abc8ed00b7cabda4e2ade82ade95270f70ec1aafc771f788d880dd37dfe2"
     },
     {
       "path": "env-rust/src/xian_mo/picker.rs",
       "mode": "100644",
-      "bytes": 37166,
-      "sha256": "f1a9720b66f95928f354dfe275c71f2bfaa19b3699424da79406e0485f384d48"
+      "bytes": 34717,
+      "sha256": "71463b569b0640ba1d4454d6165458163a2459a0c48af2782fcebbd8915b9e62"
     },
     {
       "path": "env-rust/src/xian_mo/round.rs",
       "mode": "100644",
-      "bytes": 31587,
-      "sha256": "db4c7aeed82a8fa08a6ac6423e770fe5875196b8a3958857b992479521e3590c"
+      "bytes": 31223,
+      "sha256": "ce1e182873bb85a3732f1a353ae9d526736e6ed42b7f3e3b3e98fb7d09e7d827"
     },
     {
       "path": "env-rust/src/xian_mo/tests.rs",
       "mode": "100644",
-      "bytes": 48652,
-      "sha256": "c7ef6142eafcda07ad125d349c626db2940490cfef5ae141791bb0f96b8adae0"
+      "bytes": 48646,
+      "sha256": "46379226f70d6c998712e4f30537833b5bceef06c5f85bc79656ca6cc4662a45"
     },
     {
       "path": "env-rust/src/xian_mo/tests_batch.rs",
@@ -1605,8 +1605,8 @@
     {
       "path": "env-rust/src/xian_mo/use_effects.rs",
       "mode": "100644",
-      "bytes": 43409,
-      "sha256": "7b6a646d2cebaa4f3b9cc92d43f12704712328eefde81fb8b8ef9ab611886e0e"
+      "bytes": 43240,
+      "sha256": "aca3e4fd73f0a5df7e2d52358dbfd3229ae5efb3b9c0bb96ae5655c996041cf9"
     },
     {
       "path": "shared/data/base-card-traits.json",
@@ -1663,5 +1663,5 @@
       "sha256": "b3ce27557545984d71fe0e2b0b1781133c89a363cfd6b0de08df4d076125a39d"
     }
   ],
-  "treeDigest": "6ef3490b84c1e6d7b85e776336359b5a9ba22fc6f55e435ba4a41356b296f7cd"
+  "treeDigest": "246e027441dc5f7af3b1aabd6643bee7953a5114871992983788f814fac4957f"
 }

@@ -864,28 +864,16 @@ pub(crate) fn apply_normal_landing(
                 .and_then(|r| r.count_param)
                 .unwrap_or(5);
         }
-        2013 => {
-            *extra_max_hp += op(1, 2);
-        }
-        3002 => {
-            *extra_max_hp += op(1, 4);
-        }
-        4015 => {
-            state.physique_cap_bonus += op(1, 1);
-        }
+        2013 => *extra_max_hp += op(1, 2),
+        3002 => *extra_max_hp += op(1, 4),
+        4015 => state.physique_cap_bonus += op(1, 1),
         15015 => {
             *extra_max_hp += op(1, 2);
             *chance += op(2, 2);
         }
-        23080 => {
-            *chance += op(0, 5);
-        }
-        35001 => {
-            *extra_max_hp += op(0, 10);
-        }
-        35002 | 35003 => {
-            *extra_max_hp += op(0, 30);
-        }
+        23080 => *chance += op(0, 5),
+        35001 => *extra_max_hp += op(0, 10),
+        35002 | 35003 => *extra_max_hp += op(0, 30),
         _ => {}
     }
     grant_realm_gated_normal_effects(tables, state, level, chance, extra_max_hp);
@@ -902,7 +890,7 @@ pub fn apply_refine_active_bonuses(
     chance: &mut i64,
     extra_max_hp: &mut i64,
 ) {
-    apply_refine_active_bonuses_for_card(tables, state, chance, extra_max_hp, None, None, 0, 0, 0);
+    apply_refine_active_bonuses_for_card(tables, state, chance, extra_max_hp, None, None, 0, 0);
 }
 
 /// Card-carrying refine hooks; `None` desc skips them.
@@ -916,7 +904,6 @@ pub fn apply_refine_active_bonuses_for_card(
     refined_name: Option<&str>,
     refined_realm: i64,
     refined_base: i64,
-    _seat_level: i64,
 ) {
     if state.refine_chance_remaining > 0 && state.held().contains(&22002) {
         let per = tables.refine_bonus(22002).map(|b| b.amount).unwrap_or(2);

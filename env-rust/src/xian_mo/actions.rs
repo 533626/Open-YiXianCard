@@ -177,35 +177,29 @@ pub fn ensure_talent_candidates(
                 if used >= limit {
                     continue;
                 }
-                let matched = match offers {
-                    Some(pools) => row
-                        .other_params
-                        .iter()
-                        .copied()
-                        .find(|&t| pools.character_talent_realm(t) == Some(level_to)),
-                    None => {
+                let holds_base = |t: i64| talents_held.iter().any(|&h| h == t || h % 10_000 == t);
+                let matched = offers
+                    .and_then(|pools| {
+                        row.other_params
+                            .iter()
+                            .copied()
+                            .find(|&t| pools.character_talent_realm(t) == Some(level_to))
+                    })
+                    .or_else(|| {
+                        if offers.is_some() {
+                            return None;
+                        }
                         if row.other_params.len() == 4 && (2..=5).contains(&level_to) {
                             row.other_params.get((level_to - 2) as usize).copied()
                         } else {
-                            row.other_params
-                                .iter()
-                                .copied()
-                                .find(|t| !talents_held.iter().any(|&h| h == *t || h % 10_000 == *t))
+                            row.other_params.iter().copied().find(|&t| !holds_base(t))
                         }
-                    }
-                };
-                let Some(t) = matched else {
+                    });
+                let Some(t) = matched.filter(|&t| !holds_base(t)) else {
                     continue;
                 };
-                if talents_held.iter().any(|&h| h == t || h % 10_000 == t) {
-                    continue;
-                }
                 let sword = crate::offers::sword_effects(t);
-                let group = if !sword.is_empty() {
-                    sword.to_vec()
-                } else {
-                    vec![t]
-                };
+                let group = if sword.is_empty() { vec![t] } else { sword.to_vec() };
                 if !mandatory_slots.iter().any(|g| g == &group) {
                     mandatory_slots.push(group);
                 }
@@ -734,15 +728,13 @@ pub fn apply_fumo_grid(
         )));
     }
     if let Some((start, len)) = tables.fumo_free_params(strategy_id) {
-        let g = grid as i64;
-        let total = cap as i64;
         let (lo, hi) = if start >= 0 {
             (start, start + len - 1)
         } else {
-            let hi = total + start;
+            let hi = cap as i64 + start;
             (hi - len + 1, hi)
         };
-        if g < lo || g > hi {
+        if !(lo..=hi).contains(&(grid as i64)) {
             return Err(GlobalError::IllegalAction(format!(
                 "fumo {strategy_id} grid {grid} outside allowed range [{lo}..={hi}] (cap {cap})"
             )));
