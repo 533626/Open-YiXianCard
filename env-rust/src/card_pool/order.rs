@@ -404,6 +404,23 @@ impl CardPool {
         Some(self.entries[i].card_id)
     }
 
+    /// The AddCardPool guarantee can arrive before this realm is unlocked.
+    /// Debit a reserved copy without unlocking the pile or touching other jobs.
+    pub(crate) fn take_strategy_guarantee(&mut self, card: i64) {
+        let base = crate::cards::base_id(card);
+        if self.order.level > 0 {
+            if let Some(i) = self.entries.iter().position(|e| {
+                e.card_id == base && e.min_realm > self.order.level && e.remaining > 0
+            }) {
+                if self.native(i) || self.foreign_copies.get(&i).copied().unwrap_or(0) > 0 {
+                    self.debit(i, 1);
+                }
+                return;
+            }
+        }
+        let _ = self.draw_by_card_id(card, i64::MAX);
+    }
+
     /// A known family has one catalog entry. Take a random matching copy
     /// without the front-of-pile bias used for exchange thinning.
     pub(crate) fn draw_by_card_id(&mut self, card_id: i64, level: i64) -> Option<i64> {

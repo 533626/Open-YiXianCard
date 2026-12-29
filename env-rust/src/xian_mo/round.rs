@@ -448,9 +448,8 @@ pub fn fire_round_start_in_context(
                 if row.category == "ActiveCountable" || row.category == "GetRongHuiCardOnRound" {
                     state.counters.insert(picked, 0);
                 }
-                if row.category == "GetCardOnRound" {
-                    let at_or_past = row.effect_round.map(|e| round >= e).unwrap_or(false);
-                    state.counters.insert(picked, i64::from(at_or_past));
+                if matches!(row.category.as_str(), "GetCardOnRound" | "AddCardPool") {
+                    settle_selected_cards(state, row, round, pool.as_deref_mut(), hand, grid, exp);
                 }
                 if row.category == "JiCard" {
                     if let Some(unlock) = row.effect_round {
@@ -524,7 +523,14 @@ pub fn fire_round_start_in_context(
             continue;
         }
         // 30023 doubles its attack modifier in battle (BattleCharacter.cs:12358,12513).
-        if *id == 30023 || row.effect_round != Some(round) || state.counters.get(id) == Some(&1) {
+        if *id == 30023 || row.effect_round != Some(round) {
+            continue;
+        }
+        if matches!(row.category.as_str(), "GetCardOnRound" | "AddCardPool") {
+            settle_selected_cards(state, row, round, pool.as_deref_mut(), hand, grid, exp);
+            continue;
+        }
+        if state.counters.get(id) == Some(&1) {
             continue;
         }
         if *id == 30005 {
@@ -665,7 +671,8 @@ pub fn fire_round_start_in_context(
 /// costs are explicit in every covered description: conditional
 /// `减1修为` for `AddCardPool` only when the card is actually granted,
 /// `修为减{countParam}` for `GetRongHuiCardOnRound`, and `减1修为` /
-/// `修为减{countParam}` for scheduled `GetCardOnRound` grants, including duplicates. `GetCardOnRound` tails: the 8
+/// `修为减{countParam}` for scheduled `GetCardOnRound` grants, except 9001
+/// which costs 5 for one card. `GetCardOnRound` tails: the 8
 /// `获得1张2级` rows grant the already-starred `other_params[0]` id
 /// (present in `CardTable`; hand stores starred ids, modelled as-is),
 /// the 11 `返虚期融汇牌` refine bonuses (9001-9011) are hooked in
@@ -689,11 +696,71 @@ pub fn normal_effr_counter_value(row: &XianMoStrategy) -> i64 {
     }
 }
 
-pub(super) fn grant_missing_pool_card(card: i64, hand: &mut Vec<i64>, grid: &[i64], exp: &mut i64) {
-    if !hand.contains(&card) && !grid.contains(&card) {
-        hand.push(card);
-        *exp -= 1;
+/// A grant is due on the later of selection and effectRound. A positive
+/// counter means it has already resolved, including two-card grants and
+/// AddCardPool checks where the card was already in hand or deployed.
+pub(super) fn settle_selected_cards(
+    state: &mut XianMoState, row: &XianMoStrategy, round: u32,
+    pool: Option<&mut crate::card_pool::CardPool>, hand: &mut Vec<i64>, grid: &[i64], exp: &mut i64,
+) {
+    if state.counters.get(&row.id).copied().unwrap_or(0) > 0 {
+        return;
     }
+    if row.effect_round.is_some_and(|due| round >= due) {
+        let count = grant_round_cards(row, pool, hand, grid, exp);
+        state.counters.insert(row.id, count);
+        if let Some(&card) = row.other_params.first() {
+            state.note_card(card);
+        }
+    } else if row.category == "GetCardOnRound" {
+        state.counters.insert(row.id, 0);
+    }
+}
+
+fn grant_round_cards(
+    row: &XianMoStrategy, pool: Option<&mut crate::card_pool::CardPool>,
+    hand: &mut Vec<i64>, grid: &[i64], exp: &mut i64,
+) -> i64 {
+    let card = row.other_params.first().copied().unwrap_or(0);
+    if row.category == "AddCardPool" {
+        let family = crate::cards::base_id(card);
+        if !hand.iter().chain(grid).any(|&id| crate::cards::base_id(id) == family) {
+            // Keep the previous direct grant for isolated callers and depleted
+            // stock. The latter case is a simulation fallback, not a new draw.
+            if let Some(pool) = pool {
+                pool.take_strategy_guarantee(card);
+            }
+            hand.push(card);
+            *exp -= 1;
+        }
+        return 1;
+    }
+    let count = row.count_param.unwrap_or(1).max(0);
+    for _ in 0..count {
+        hand.push(card);
+    }
+    // XianMoStrategyDesc_9001: the printed cost of 首山定岳剑 is 5
+    // even though its grant and counter both remain 1.
+    *exp -= if row.id == 9001 { 5 } else { count };
+    count
+}
+
+pub(super) fn grant_ronghui_cards(
+    row: &XianMoStrategy, pool: Option<&mut crate::card_pool::CardPool>,
+    cards: Option<&crate::cards::CardTable>, hand: &mut Vec<i64>, exp: &mut i64,
+) -> GlobalResult<()> {
+    let pool_count = row.other_params.get(1).copied().unwrap_or(0);
+    let Some(pool) = pool else {
+        return Err(GlobalError::Unmodeled("xianmo pool add needs an attached card pool".into()));
+    };
+    pool.add_copies(RONGHUI_POOL_CARD_ID, pool_count, cards)?;
+    let card = row.other_params.first().copied().unwrap_or(0);
+    let count = row.count_param.unwrap_or(0).max(0);
+    for _ in 0..count {
+        hand.push(card);
+    }
+    *exp -= count;
+    Ok(())
 }
 
 pub(crate) fn fire_effect_round(
@@ -710,26 +777,11 @@ pub(crate) fn fire_effect_round(
     sect: i64,
 ) -> GlobalResult<()> {
     match row.category.as_str() {
-        "AddCardPool" => {
-            let card = row.other_params.first().copied().unwrap_or(0);
-            grant_missing_pool_card(card, hand, grid, exp);
+        "AddCardPool" | "GetCardOnRound" => {
+            grant_round_cards(row, pool, hand, grid, exp);
             Ok(())
         }
-        "GetRongHuiCardOnRound" => {
-            let pool_count = row.other_params.get(1).copied().unwrap_or(0);
-            let Some(pool) = pool else {
-                return Err(GlobalError::Unmodeled(
-                    "xianmo pool add needs an attached card pool".into(),
-                ));
-            };
-            pool.add_copies(RONGHUI_POOL_CARD_ID, pool_count, cards)?;
-            let card = row.other_params.first().copied().unwrap_or(0);
-            for _ in 0..row.count_param.unwrap_or(0).max(0) {
-                hand.push(card);
-            }
-            *exp -= row.count_param.unwrap_or(0).max(0);
-            Ok(())
-        }
+        "GetRongHuiCardOnRound" => grant_ronghui_cards(row, pool, cards, hand, exp),
         "GetCardInstant" => {
             let card = row.other_params.first().copied().unwrap_or(0);
             for c in hand.iter_mut() {
@@ -747,15 +799,6 @@ pub(crate) fn fire_effect_round(
         "DaoYun" => {
             *exp -= 2;
             hand.push(DAOYUN_GRANT_CARD_ID);
-            Ok(())
-        }
-        "GetCardOnRound" => {
-            let card = row.other_params.first().copied().unwrap_or(0);
-            let count = row.count_param.unwrap_or(1).max(0);
-            for _ in 0..count {
-                hand.push(card);
-            }
-            *exp -= count;
             Ok(())
         }
         "Normal" => {

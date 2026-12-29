@@ -1,5 +1,7 @@
 use super::*;
 
+include!("tests_scheduled.rs");
+
 #[test]
 fn scheduled_strategy_grants_use_current_card_ids_and_costs() {
     let t = tables();

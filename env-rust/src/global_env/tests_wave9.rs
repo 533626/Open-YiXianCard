@@ -411,6 +411,35 @@ fn lingzhi_refine_ranges_are_inclusive_and_water_respects_printed_chance() {
 }
 
 #[test]
+fn breakthrough_31049_two_fields_and_three_field_rewards_share_draw_and_cost() {
+    let mut template = attached(9107);
+    template.phase = GamePhase::TalentSelect;
+    template.seats[0].talent_candidates = vec![68];
+    template.seats[0].hand.clear();
+    template.seats[0].chance = 0;
+    let mut baseline = template.clone();
+    baseline.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let base = &baseline.seats[0];
+    for (id, params, hp, chance, count) in [
+        (31049, vec![1, 1], 0, 1, 1),
+        (31049, vec![3, 2], 0, 3, 2),
+        (31049, vec![4, 3, 2], 4, 3, 2),
+        (37002, vec![4, 3, 2], 4, 3, 2),
+    ] {
+        let mut m = template.clone();
+        let t = std::sync::Arc::make_mut(m.xianmo.as_mut().unwrap());
+        t.strategies.iter_mut().find(|r| r.id == id).unwrap().other_params = params;
+        hold(&mut m, 0, id);
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        let s = &m.seats[0];
+        assert_eq!(s.extra_max_hp - base.extra_max_hp, hp);
+        assert_eq!(s.chance - base.chance, chance);
+        assert_eq!(base.exp - s.exp, count);
+        assert_eq!(s.hand.len() - base.hand.len(), count as usize);
+    }
+}
+
+#[test]
 fn stable_breakthrough_10043_opens_only_at_each_realm_gate() {
     let mut m = attached(9042);
     m.seats[0].exp = 0;

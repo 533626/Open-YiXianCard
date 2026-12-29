@@ -883,7 +883,8 @@ impl XianMoTracker {
                 };
                 if row.category == "GetRongHuiCardOnRound" {
                     if let Some(eff) = row.effect_round {
-                        let expected = if round >= eff { 1 } else { 0 };
+                        let selected_in_time = self.select_round.get(id).is_none_or(|&s| s <= eff);
+                        let expected = i64::from(round >= eff && selected_in_time);
                         if *value != expected {
                             return diverge(index, "xianmoCounter", expected, value);
                         }
@@ -1141,7 +1142,7 @@ impl XianMoTracker {
                 let select_round = self.select_round.get(id).copied();
                 let due: Option<(u32, i64)> = match row.category.as_str() {
                     "ActiveCountable" => select_round.map(|s| (s, 0)),
-                    "GetRongHuiCardOnRound" => select_round.map(|s| (s, 0)),
+                    "GetRongHuiCardOnRound" => select_round.map(|s| (s, i64::from(row.effect_round == Some(s)))),
                     "JiCard" => select_round.map(|s| (s, row.effect_round.unwrap_or(0) as i64)),
                     "GetCardOnRound" => select_round.and_then(|s| {
                         row.effect_round.map(|e| {
@@ -1157,7 +1158,7 @@ impl XianMoTracker {
                     }),
                     "Switch" => select_round.map(|s| (s + 1, 0)),
                     "ActiveCoolDown" => None,
-                    "AddCardPool" if select_round == row.effect_round && select_round.is_some() => {
+                    "AddCardPool" if select_round.zip(row.effect_round).is_some_and(|(s, e)| s >= e) => {
                         select_round.map(|round| (round, 1))
                     }
                     _ if row.effect_round.is_some() => row.effect_round.map(|e| {

@@ -234,7 +234,8 @@ pub fn ensure_talent_candidates(
 }
 
 /// Apply a pending-round selection by choice index. Pure state mechanics
-/// plus the select-time effects with wire evidence (`AddCardPool` pool add,
+/// plus the select-time effects with wire evidence (pool additions,
+/// due or overdue `AddCardPool` and `GetCardOnRound` grants,
 /// `GetCardInstant` immediate grant + cultivation cost, `GetManyCardsOnRound`
 /// realm grants, `2037` select cost); everything else fails closed here or
 /// at its fire point (see `fire_round_start`).
@@ -299,10 +300,9 @@ pub fn apply_select(
             ));
         };
         pool.add_copies(card, count, cards)?;
-        if row.effect_round == Some(round) {
-            super::round::grant_missing_pool_card(card, hand, grid, exp);
-            state.counters.insert(picked, 1);
-        }
+    }
+    if row.category == "GetRongHuiCardOnRound" && row.effect_round == Some(round) {
+        super::round::grant_ronghui_cards(row, pool.as_deref_mut(), cards, hand, exp)?;
     }
     if picked == 23085 {
         let card = row.other_params.first().copied().unwrap_or(0);
@@ -388,12 +388,14 @@ pub fn apply_select(
         hand.push(19);
     }
     match row.category.as_str() {
-        "ActiveCountable" | "GetRongHuiCardOnRound" => {
+        "ActiveCountable" => {
             state.counters.insert(picked, 0);
         }
-        "GetCardOnRound" => {
-            let at_or_past = row.effect_round.map(|e| round >= e).unwrap_or(false);
-            state.counters.insert(picked, i64::from(at_or_past));
+        "GetRongHuiCardOnRound" => {
+            state.counters.insert(picked, i64::from(row.effect_round == Some(round)));
+        }
+        "GetCardOnRound" | "AddCardPool" => {
+            super::round::settle_selected_cards(state, row, round, pool.as_deref_mut(), hand, grid, exp);
         }
         "JiCard" => {
             state

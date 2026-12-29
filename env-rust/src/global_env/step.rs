@@ -937,7 +937,8 @@ impl MatchState {
                         }
                         for id in [31049i64, 37002] {
                             if held.contains(&id) {
-                                n_draws += crate::xian_mo::op_param(&tables, id, 2, 1);
+                                let (_, _, cards) = tables.breakthrough_draw_reward(id);
+                                n_draws += cards;
                             }
                         }
                         let mut out = Vec::new();

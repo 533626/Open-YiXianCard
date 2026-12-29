@@ -680,6 +680,22 @@ pub fn open_30027_pick(
 }
 
 /// Build-27200831 breakthrough hooks; caller pre-collects draws.
+impl XianMoTables {
+    /// (max HP, replacement chances, cards bought for one cultivation each).
+    /// Current 31049 omits max HP. Older 31049 and 37002 have three fields.
+    pub(crate) fn breakthrough_draw_reward(&self, id: i64) -> (i64, i64, i64) {
+        let params = self.strategy(id).map_or(&[][..], |r| r.other_params.as_slice());
+        if let (31049, [chance, cards]) = (id, params) {
+            return (0, *chance, *cards);
+        }
+        (
+            params.first().copied().unwrap_or(1),
+            params.get(1).copied().unwrap_or(1),
+            params.get(2).copied().unwrap_or(1),
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn apply_breakthrough_hooks_27200831(
     tables: &XianMoTables,
@@ -704,9 +720,10 @@ pub fn apply_breakthrough_hooks_27200831(
     }
     for id in [31049i64, 37002] {
         if held.contains(&id) {
-            *extra_max_hp += op_param(tables, id, 0, 1);
-            *chance += op_param(tables, id, 1, 1);
-            *exp -= op_param(tables, id, 2, 1);
+            let (hp, replaces, cards) = tables.breakthrough_draw_reward(id);
+            *extra_max_hp += hp;
+            *chance += replaces;
+            *exp -= cards;
         }
     }
     if held.contains(&30024) {
