@@ -506,9 +506,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_verified_xian_mo_7110_upgrade(actor_side, &mut drawn);
         self.apply_upgrade_next_frenzy_sword(actor_side, &mut drawn);
         self.apply_verified_xian_mo_wuxing_mijuan_upgrade(actor_side, &mut drawn);
+        // CardActionBase.Execute: temporary upgrade precedes both downgrade checks.
+        self.apply_next_card_temporary_upgrade(actor_side, &mut drawn);
         self.apply_ronghui_alchemy_pot_transform(actor_side, &mut drawn);
         self.apply_verified_xian_mo_pending_downgrade(actor_side, &mut drawn);
-        self.apply_next_card_temporary_upgrade(actor_side, &mut drawn);
         let transformed_was_used = self
             .actor(actor_side)
             .deck
