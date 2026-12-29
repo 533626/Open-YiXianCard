@@ -206,7 +206,7 @@ impl MatchState {
                     .or_else(|| menu.iter().position(free));
                 if let Some(i) = slot {
                     menu[i] = card;
-                } else {
+                } else if menu.len() < 5 {
                     menu.push(card);
                 }
             }

@@ -849,8 +849,11 @@ impl MatchState {
             }
         }
         for (seat, plan) in plans.iter().enumerate() {
+            if self.seats[seat].eliminated || !self.refresh_planned_daoyun(seat, plan, &mut invalid) {
+                continue;
+            }
             let n = self.seats[seat].daoyun_candidates.len();
-            if n > 0 && !self.seats[seat].eliminated {
+            if n > 0 {
                 self.daoyun_window(seat, plan.daoyun_choice.unwrap_or(0).min(n - 1), &mut invalid);
             }
         }
@@ -934,6 +937,26 @@ impl MatchState {
         executed
     }
 
+    fn refresh_planned_daoyun(&mut self, seat: usize, plan: &SeatPlan, invalid: &mut usize) -> bool {
+        let count = plan.daoyun_refreshes.unwrap_or(0);
+        if count == 0 {
+            return true;
+        }
+        if count > self.seats[seat].daoyun_refreshes() as usize {
+            self.note_invalid(invalid, seat, "daoyunRefreshes", None, "insufficient daoyun refreshes");
+            return false;
+        }
+        let previous = self.phase;
+        self.phase = GamePhase::DaoyunSelect;
+        let result = (0..count).try_for_each(|_| self.step(seat, GlobalAction::RefreshDaoyunOffer).map(|_| ()));
+        self.phase = previous;
+        if let Err(error) = result {
+            self.note_invalid(invalid, seat, "daoyunRefreshes", None, error.to_string());
+            return false;
+        }
+        true
+    }
+
     fn daoyun_window(&mut self, seat: usize, choice_index: usize, invalid: &mut usize) {
         let raw = self.seats[seat].daoyun_candidates.get(choice_index).copied();
         let phase = self.phase;
@@ -1000,8 +1023,10 @@ impl MatchState {
                 continue;
             }
             // Refining 9020014 opens a new menu. Only act on an explicit follow-up.
-            if let Some(choice_index) = plan.daoyun_choice {
-                self.daoyun_window(seat, choice_index, &mut invalid);
+            if self.refresh_planned_daoyun(seat, plan, &mut invalid) {
+                if let Some(choice_index) = plan.daoyun_choice {
+                    self.daoyun_window(seat, choice_index, &mut invalid);
+                }
             }
             let xian_mo = &self.seats[seat].xian_mo;
             if let Some(choice_index) = plan.xianmo_choice {

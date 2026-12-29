@@ -1,10 +1,37 @@
 use super::*;
 
 impl SeatState {
+    /// The two strategy counters are zero on the wire. The remaining
+    /// charges live in ShuaXinDaoYunJiHui (20068) and ExDaoYunCard (20054).
+    pub(super) fn sync_daoyun_charges(&mut self) {
+        for (id, key, remaining) in [
+            (4043, "20068", self.xian_mo.refresh_daoyun_remaining),
+            (4045, "20054", self.xian_mo.daoyun_4045_remaining),
+        ] {
+            if self.xian_mo.strategies.iter().any(|s| s.selected == id) {
+                if remaining > 0 {
+                    self.perms.insert(key.into(), remaining);
+                } else {
+                    self.perms.remove(key);
+                }
+            }
+        }
+    }
+
+    pub(super) fn daoyun_refreshes(&self) -> i64 {
+        if self.xian_mo.refresh_daoyun_converted
+            || !self.xian_mo.strategies.iter().any(|s| s.selected == 4043)
+        {
+            return 0;
+        }
+        self.xian_mo.refresh_daoyun_remaining.max(0)
+    }
+
     fn grant_daoyun(&mut self, card: i64) {
         self.hand.push(card);
         if self.xian_mo.daoyun_4045_remaining > 0 {
             self.xian_mo.daoyun_4045_remaining -= 1;
+            self.sync_daoyun_charges();
             self.exp -= 1;
             self.hand.push(card);
         }
@@ -170,6 +197,9 @@ impl MatchState {
                 }
             }
             GlobalAction::SelectDaoyun { choice_index } => {
+                if choice_index >= 5 && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
+                    return Err(GlobalError::IllegalAction("daoyun has at most five slots".into()));
+                }
                 let s = &mut self.seats[seat];
                 let Some(&picked) = s.daoyun_candidates.get(choice_index) else {
                     return Err(GlobalError::IllegalAction(
@@ -219,6 +249,7 @@ impl MatchState {
                         self.seats[seat].xian_mo.refresh_daoyun_remaining;
                     self.seats[seat].xian_mo.refresh_daoyun_remaining = 0;
                     self.seats[seat].xian_mo.refresh_daoyun_converted = true;
+                    self.seats[seat].sync_daoyun_charges();
                 }
             }
             GlobalAction::SelectTalent { choice_index } => {

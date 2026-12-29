@@ -77,39 +77,30 @@ pub(crate) fn validate_pool_adds(
 }
 
 /// DaoYun foresee (`道韵预感必然包含【{otherParams[0]}】和【{otherParams[1]}】`,
-/// all 21 rows `4019..=4039`): ensure every held `DaoYun` strategy's two
-/// foresee cards are present in `candidates`, without duplicating and
-/// preserving the offer size when `candidates.len() >= mandatory.len()`
-/// (mandatory cards take the last slots, so early/random picks keep their
-/// order). No-op without held `DaoYun` or without tables.
+/// all 21 rows `4019..=4039`): keep the draw option and reserve the last
+/// slots for the guaranteed cards, up to the five slots in the client.
 pub fn ensure_daoyun_candidates(
     candidates: &mut Vec<i64>,
     held: &[i64],
     tables: &XianMoTables,
 ) {
-    let mandatory = foreseen_daoyun(held, tables);
+    let mut mandatory = foreseen_daoyun(held, tables);
     if mandatory.is_empty() {
         return;
     }
+    candidates.truncate(5);
+    let pinned = usize::from(candidates.contains(&27));
+    mandatory.truncate(5 - pinned);
     if mandatory.iter().all(|c| candidates.contains(c)) {
         return;
     }
-    if candidates.len() >= mandatory.len() {
-        let mut kept: Vec<i64> = candidates
-            .iter()
-            .copied()
-            .filter(|c| !mandatory.contains(c))
-            .take(candidates.len() - mandatory.len())
-            .collect();
-        kept.extend(mandatory.iter().copied());
-        *candidates = kept;
-    } else {
-        for &c in &mandatory {
-            if !candidates.contains(&c) {
-                candidates.push(c);
-            }
-        }
+    let free = candidates.len().saturating_sub(mandatory.len() + pinned);
+    candidates.retain(|c| *c != 27 && !mandatory.contains(c));
+    candidates.truncate(free);
+    if pinned > 0 {
+        candidates.insert(0, 27);
     }
+    candidates.extend(mandatory);
 }
 
 /// The two card IDs guaranteed by each selected 道韵预感, in selection order.

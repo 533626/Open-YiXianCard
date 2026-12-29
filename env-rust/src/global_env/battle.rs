@@ -582,6 +582,15 @@ impl MatchState {
                     })
                     .collect();
                 s.xian_mo.temp_datas = snap.xian_mo_temp_datas;
+                // The replay already accounts for all refreshes and receipts.
+                let held = s.xian_mo.held();
+                let remaining = |id, key: &str| {
+                    if held.contains(&id) { s.perms.get(key).copied().unwrap_or(0) } else { 0 }
+                };
+                s.xian_mo.refresh_daoyun_remaining = remaining(4043, "20068");
+                s.xian_mo.daoyun_4045_remaining = remaining(4045, "20054");
+                s.xian_mo.refresh_daoyun_converted = held.contains(&4043)
+                    && self.round >= 15 && s.xian_mo.refresh_daoyun_remaining == 0;
                 // A recorded board carries no payment from the simulated seat.
                 s.xian_mo.transformed_34001 = false;
                 s.xian_mo.temp_arr_datas.remove(&30005);

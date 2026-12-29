@@ -892,7 +892,7 @@ impl MatchState {
         if self.seats[seat].daoyun_candidates.is_empty() {
             return Err(GlobalError::IllegalAction("no open daoyun offer".into()));
         }
-        if self.seats[seat].xian_mo.refresh_daoyun_remaining <= 0 {
+        if self.seats[seat].daoyun_refreshes() <= 0 {
             return Err(GlobalError::IllegalAction(
                 "no daoyun-refresh charges remain".into(),
             ));
@@ -913,6 +913,7 @@ impl MatchState {
             ));
         }
         self.seats[seat].xian_mo.refresh_daoyun_remaining -= 1;
+        self.seats[seat].sync_daoyun_charges();
         self.seats[seat].daoyun_candidates = candidates;
         Ok(())
     }
@@ -1506,6 +1507,7 @@ impl MatchState {
             let cards = self.cards.as_deref();
             let offer_ctx = inputs.ctx(round, level, &table_characters, cards);
             let s = &mut self.seats[seat];
+            let prior = (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining);
             crate::xian_mo::fire_round_start_in_context(
                 &tables,
                 &mut s.xian_mo,
@@ -1525,6 +1527,10 @@ impl MatchState {
                 shared_single,
                 &mut rng,
             )?;
+            // A defaulted SuanNi pick also grants charges.
+            if prior != (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining) {
+                s.sync_daoyun_charges();
+            }
         }
         self.fire_1900_grants()?;
         Ok(())

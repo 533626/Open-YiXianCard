@@ -885,7 +885,9 @@ impl MatchState {
             }
             GamePhase::DaoyunSelect => {
                 let mut kinds = vec![ActionKind::SelectDaoyun, ActionKind::Pass];
-                if !s.daoyun_candidates.is_empty() && s.xian_mo.refresh_daoyun_remaining > 0 {
+                if self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM
+                    && !s.daoyun_candidates.is_empty() && s.daoyun_refreshes() > 0
+                {
                     kinds.insert(1, ActionKind::RefreshDaoyunOffer);
                 }
                 kinds
@@ -1152,6 +1154,9 @@ impl MatchState {
             crate::xian_mo::XianMoSelectOutcome::Strategy { id } => *id,
             _ => 0,
         };
+        if matches!(picked_id, 4043 | 4045) {
+            self.seats[seat].sync_daoyun_charges();
+        }
         if picked_id == 2015 {
             // CardPanel.Get_MAX_CONSUMED_CONTINUOUS_CARD_COUNT reads this
             // permanent bonus. Publish the same allowance as native arrange.

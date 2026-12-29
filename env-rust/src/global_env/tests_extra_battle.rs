@@ -852,6 +852,7 @@ fn batch3_23039_and_4045_via_steps() {
         m.seats[0].exp = 10;
         m.step(0, GlobalAction::SelectXianMo { choice_index: 0 }).unwrap();
         assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 2);
+        assert_eq!(m.seats[0].perms["20054"], 2);
         // A higher-realm choice does not change cultivation until delivery.
         let exp0 = m.seats[0].exp;
         m.seats[0].level = 1;
@@ -872,6 +873,7 @@ fn batch3_23039_and_4045_via_steps() {
         assert!(m.seats[0].xian_mo.daoyun_pending.is_empty());
         assert_eq!(m.seats[0].exp, exp0 - 1);
         assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 1);
+        assert_eq!(m.seats[0].perms["20054"], 1);
         for copies in [2, 1] {
             m.phase = GamePhase::DaoyunSelect;
             m.seats[0].daoyun_candidates = vec![46];
@@ -880,6 +882,7 @@ fn batch3_23039_and_4045_via_steps() {
             m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
             assert_eq!(m.seats[0].exp, exp0 - 2);
             assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 0);
+            assert!(!m.seats[0].perms.contains_key("20054"));
             assert_eq!(&m.seats[0].hand[before..], vec![46; copies]);
         }
     }

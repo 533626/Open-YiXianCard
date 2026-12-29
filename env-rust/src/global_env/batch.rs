@@ -20,6 +20,9 @@ pub struct SeatPlan {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub fzjx_careers: std::collections::BTreeMap<i64, i64>,
     pub daoyun_choice: Option<usize>,
+    /// Refresh the open DaoYun offer before applying daoyunChoice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daoyun_refreshes: Option<usize>,
     /// Index into the currently pending talent candidates.
     pub talent_choice: Option<usize>,
     /// Refresh the currently open breakthrough offer before resolving this
@@ -110,6 +113,7 @@ impl SeatPlan {
             || !self.fzjx_careers.is_empty()
             || self.talent_refreshes.unwrap_or(0) > 0
             || self.daoyun_choice.is_some()
+            || self.daoyun_refreshes.unwrap_or(0) > 0
             || self.xianmo_choice.is_some()
             || self.upgrade
             || !self.refine_products.is_empty()
