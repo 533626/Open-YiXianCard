@@ -85,33 +85,44 @@ impl MatchState {
             s.first_replace_free = false;
         }
         s.hand.remove(hand_index);
-        s.chance += gain;
-        if crate::cards::base_id(card) == 22 {
-            if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 104)) {
-                s.chance += info.other_params.get(1).copied().unwrap_or_default();
-            }
+        let baijia = self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM;
+        let family = crate::cards::base_id(card);
+        // Practice and analogy refund before the zero-chance check. In Baijia,
+        // 融汇宝珠, 玄冥之水 and 算无遗策 pay out after that check.
+        let late = if baijia && matches!(family, 421 | 155) { gain } else { 0 };
+        s.chance += gain - late;
+        let strategy_refund = if family == 22 {
+            self.talents.as_ref()
+                .and_then(|t| t.find_by_talent_id(&s.talents, 104))
+                .and_then(|info| info.other_params.get(1).copied())
+                .unwrap_or_default()
+        } else { 0 };
+        if !baijia {
+            s.chance += strategy_refund;
         }
-        if self.seats[seat].chance <= 0 {
-            if let Some(table_t) = &self.talents {
-                if let Some(info) =
-                    table_t.find_by_talent_id(&self.seats[seat].talents, 129)
-                {
-                    let cap = info.other_params.first().copied().unwrap_or(9)
-                        + self.seats[seat].xian_mo.curiosity_cap_bonus;
-                    if self.seats[seat].curiosity_triggers < cap {
-                        self.seats[seat].curiosity_triggers += 1;
-                        self.seats[seat].chance += 1;
-                        let sect_id = self.seats[seat].profile.character_id / 1_000_000;
-                        let career_id = self.seats[seat].career_id;
-                        let lvl = self.seats[seat].level;
-                        if let Some(Some(p)) = self.pools.get_mut(seat) {
-                            if let Some(surprise) = p.draw_any(sect_id, career_id, lvl) {
-                                self.seats[seat].hand.push(surprise);
-                            }
+        let mut surprise = None;
+        if s.chance == 0 {
+            if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 129)) {
+                let cap = info.other_params.first().copied().unwrap_or(9) + s.xian_mo.curiosity_cap_bonus;
+                if s.curiosity_triggers < cap {
+                    s.curiosity_triggers += 1;
+                    s.chance += 1;
+                    if baijia {
+                        let seed = stream_seed(self.config.seed, seat, self.round,
+                            &format!("curiosity:{}", s.curiosity_triggers));
+                        surprise = Some(curiosity::reward(table, card, s.level, seed,
+                            s.curiosity_triggers == cap && !s.received_catnip_by_exchange));
+                    } else if let Some(p) = self.pools[seat].as_mut() {
+                        // Preserve the existing no-season model.
+                        if let Some(extra) = p.draw_any(s.profile.character_id / 1_000_000, s.career_id, s.level) {
+                            s.hand.push(extra);
                         }
                     }
                 }
             }
+        }
+        if baijia {
+            s.chance += late + strategy_refund;
         }
         let prefer_realm_7108 = self.seats[seat].xian_mo.held().contains(&7108)
             && !was_free
@@ -120,10 +131,10 @@ impl MatchState {
             && self.seats[seat].xian_mo.prefer_realm_round == self.round;
         let prefer_career_xianmo = self.seats[seat].xian_mo.prefer_career_remaining > 0
             && self.seats[seat].xian_mo.prefer_career_round == self.round;
-        if prefer_realm_xianmo {
+        if prefer_realm_xianmo && surprise.is_none() {
             self.seats[seat].xian_mo.prefer_realm_remaining -= 1;
         }
-        if prefer_career_xianmo {
+        if prefer_career_xianmo && surprise.is_none() {
             self.seats[seat].xian_mo.prefer_career_remaining -= 1;
         }
         let is_first_exchange = self.seats[seat].xian_mo.replaced_round != self.round;
@@ -135,7 +146,9 @@ impl MatchState {
         let sect = self.seats[seat].profile.character_id / 1_000_000;
         let career = self.seats[seat].career_id;
         let level = self.seats[seat].level;
-        let generated: Option<i64> = if self.seats[seat].xian_mo.armed_7081 {
+        let generated: Option<i64> = if surprise.is_some() {
+            surprise
+        } else if self.seats[seat].xian_mo.armed_7081 {
             let elem = table
                 .get(card)
                 .and_then(crate::xian_mo::wuxing_element_index);
@@ -318,6 +331,9 @@ impl MatchState {
             self.seats[seat]
                 .hand
                 .push(pool.exchange_ordinary(sect, career, level, is_first_exchange));
+        }
+        if baijia && self.seats[seat].hand.last().is_some_and(|&id| crate::cards::base_id(id) == 34) {
+            self.seats[seat].received_catnip_by_exchange = true;
         }
         if table.card_type(card) != crate::cards::CARD_TYPE_CHANGE || gain > 0 {
             *self.seats[seat].perms.entry("10000".into()).or_default() += 1;

@@ -384,6 +384,9 @@ pub struct SeatState {
     pub life_lock_used: bool,
     pub innate_element: Option<String>,
     pub curiosity_triggers: i64,
+    /// Only a replacement receipt counts, even if the card later leaves the hand.
+    #[serde(default)]
+    pub received_catnip_by_exchange: bool,
     /// 澄心剑胚选效: (talentId, choice index) recorded at breakthrough.
     pub sword_embryo_choices: Vec<(i64, usize)>,
     /// Sword forging attack (TALENT_92 + 7012/7134/23043): exported
@@ -570,6 +573,7 @@ impl SeatState {
             life_lock_used: false,
             innate_element: None,
             curiosity_triggers: 0,
+            received_catnip_by_exchange: false,
             sword_embryo_choices: Vec::new(),
             sword_forging_attack: 0,
             refine_count: 0,
@@ -1379,6 +1383,7 @@ mod fork;
 mod setup;
 mod phases;
 mod xianmo_hooks;
+mod curiosity;
 
 pub use batch::{
     BatchEnv, BattleReport, PublicRoundBoard, RoundBattleCapture, RoundReport, SeatPlan,

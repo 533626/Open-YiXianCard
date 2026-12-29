@@ -237,6 +237,7 @@ impl MatchState {
                 life_lock_used: false,
                 innate_element: None,
                 curiosity_triggers: 0,
+                received_catnip_by_exchange: false,
                 sword_embryo_choices: Vec::new(),
                 sword_forging_attack: 0,
                 refine_count: 0,
