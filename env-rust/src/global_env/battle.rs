@@ -2,6 +2,48 @@ use super::*;
 
 mod life;
 
+impl MatchState {
+    /// Preparation progress shared by the seat view and the next battle.
+    /// Public counters are separate from private hand and bottle contents.
+    pub fn preparation_counters(&self, s: &SeatState) -> std::collections::BTreeMap<&'static str, i64> {
+        let mut out = std::collections::BTreeMap::new();
+        if s.sword_forging_attack > 0 || s.talents.contains(&92) {
+            out.insert("92", s.sword_forging_attack);
+        }
+        if s.physique_cap_wins > 0 {
+            out.insert("183", s.physique_cap_wins);
+        }
+        if s.nourish_accumulated_life > 0 {
+            out.insert("133", s.nourish_accumulated_life);
+        }
+        for &id in &s.talents {
+            let (key, value) = match id {
+                18 => ("18", i64::from(s.first_replace_free)),
+                19 => ("19", s.blood_loss_counter),
+                27 => ("27", i64::from(!s.talent_27_upgraded)),
+                29 => {
+                    let Some(step) = self.talents.as_ref().and_then(|t| t.get(29))
+                        .and_then(|t| t.other_params.first()).filter(|&&n| n > 0) else { continue };
+                    ("29", s.refine_count % step)
+                }
+                89 => ("89", s.wood_body_extra_hp),
+                114 => ("114", s.blood_damage_counter),
+                129 => {
+                    let Some(base) = self.talents.as_ref().and_then(|t| t.get(129))
+                        .and_then(|t| t.other_params.first()) else { continue };
+                    ("129", (base + s.xian_mo.curiosity_cap_bonus - s.curiosity_triggers).max(0))
+                }
+                141 => ("141", i64::from(s.first_replace_free)),
+                151 => ("151", s.loss_chance_counter),
+                204 => ("204", s.fanqu_skipped_exp),
+                _ => continue,
+            };
+            out.insert(key, value);
+        }
+        out
+    }
+}
+
 /// The two last-stand flags belong to one battle. Of 365 original
 /// no-season fixtures, only the second actor on all 25 speed ties receives
 /// 17 (analysis/campaign/gen2/README.md, 赛后输入核查).
@@ -319,17 +361,9 @@ impl MatchState {
             current_permanent_buff_temp_datas: None,
             current_talent_temp_datas: None,
             talent_temp_datas: {
-                let mut tt = std::collections::BTreeMap::new();
-                if s.physique_cap_wins > 0 {
-                    tt.insert("183".to_string(), s.physique_cap_wins);
-                }
+                let mut tt: std::collections::BTreeMap<_, _> = self.preparation_counters(s)
+                    .into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
                 if let Some(table) = &self.talents {
-                    if table.held_has_talent_id(&s.talents, 19) {
-                        tt.insert("19".to_string(), s.blood_loss_counter);
-                    }
-                    if table.held_has_talent_id(&s.talents, 114) {
-                        tt.insert("114".to_string(), s.blood_damage_counter);
-                    }
                     if table.held_has_talent_id(&s.talents, 105) {
                         tt.insert("105".to_string(), if s.jiangsha_used { 0 } else { 1 });
                     }
@@ -353,10 +387,10 @@ impl MatchState {
                 {
                     tcp.insert("189".into(), s.xian_mo.wujian_learned.clone());
                 }
-                let non_zero: Vec<i64> =
-                    s.bottle_cards.iter().copied().filter(|&c| c != 0).collect();
-                if !non_zero.is_empty() {
-                    tcp.insert("199".to_string(), non_zero);
+                // 199 reads slot one, plus slot two with 309/23058.
+                // Empty slots must not shift later elements to the left.
+                if s.bottle_cards.iter().any(|&c| c != 0) {
+                    tcp.insert("199".to_string(), s.bottle_cards.to_vec());
                 }
                 tcp
             },
@@ -412,11 +446,6 @@ impl MatchState {
                     .entry("17".to_string())
                     .or_insert(0) += 1;
             }
-        }
-        if s.sword_forging_attack > 0 {
-            player
-                .talent_temp_datas
-                .insert("92".to_string(), s.sword_forging_attack);
         }
         Ok(player)
     }
@@ -497,6 +526,19 @@ impl MatchState {
             s.talents = snap.talents;
             s.talent_resonance_id = snap.talent_resonance_id;
             if let Some(temp) = snap.talent_temp_datas {
+                s.first_replace_free = temp.get("18").or_else(|| temp.get("141")) == Some(&1);
+                if let Some(&remaining) = temp.get("129") {
+                    let base = self.talents.as_ref().and_then(|t| t.get(129))
+                        .and_then(|t| t.other_params.first()).copied().unwrap_or(9);
+                    s.xian_mo.curiosity_cap_bonus = (remaining - base).max(0);
+                    s.curiosity_triggers = (base - remaining).max(0);
+                }
+                s.talent_27_upgraded = temp.get("27") == Some(&0);
+                s.sword_forging_attack = temp.get("92").copied().unwrap_or(0);
+                s.nourish_accumulated_life = temp.get("133").copied().unwrap_or(0);
+                s.wood_body_extra_hp = temp.get("89").copied().unwrap_or(0);
+                s.refine_count = temp.get("29").copied().unwrap_or(0);
+                s.fanqu_skipped_exp = temp.get("204").copied().unwrap_or(0);
                 s.physique_cap_wins = temp.get("183").copied().unwrap_or(0);
                 s.blood_damage_counter = temp.get("114").copied().unwrap_or(0);
                 s.blood_loss_counter = temp.get("19").copied().unwrap_or(0);
@@ -937,13 +979,10 @@ impl MatchState {
         self.apply_talent_result(winner, true);
     }
 
-    /// Sword forging after one real battle: TALENT_92 +1 (capped at
-    /// its `otherParams[0]` cap unless 7012/7134/23043 removes the
-    /// cap) plus 23043 +1 on wins from its `effectRound`.
-    pub(super) fn record_sword_forging_after_battle(&mut self, seat: usize, won: bool) {
-        if self.seats.get(seat).map(|s| s.eliminated).unwrap_or(true) {
-            return;
-        }
+    /// 92 and 23043 appear on the next deal. The battle-end snapshot
+    /// still has the old 92 value, even when 31010 paid immediately.
+    pub(super) fn settle_sword_forging(&mut self, seat: usize) {
+        let Some(won) = self.seats[seat].pending_forging_win.take() else { return };
         let has92 = self
             .talents
             .as_ref()
@@ -978,7 +1017,14 @@ impl MatchState {
             u32::MAX
         };
         if self.round >= from_round {
-            self.seats[seat].sword_forging_attack += 1;
+            *self.seats[seat].perms.entry("20088".into()).or_default() += 1;
+        }
+    }
+
+    pub(super) fn record_sword_forging_after_battle(&mut self, seat: usize, won: bool) {
+        let Some(s) = self.seats.get_mut(seat).filter(|s| !s.eliminated) else { return };
+        if s.talents.contains(&92) || s.xian_mo.held().contains(&23043) {
+            s.pending_forging_win = Some(won);
         }
         // XianMoStrategyDesc_31010 (build 27644787): from round 6, if card 19 is
         // still unnamed (none of talents 10096/20096/30096), permanently +otherParams[0]
@@ -995,7 +1041,7 @@ impl MatchState {
                     .and_then(|tb| tb.strategy(31010))
                     .and_then(|r| r.other_params.first().copied())
                     .unwrap_or(1);
-                self.seats[seat].sword_forging_attack += gain;
+                *self.seats[seat].perms.entry("20088".into()).or_default() += gain;
             }
         }
     }
@@ -1354,7 +1400,11 @@ impl MatchState {
                 .unwrap_or(3);
             speed += bonus;
         }
-        speed += if seat.xian_mo.held().contains(&29001) {
+        // A recorded 369 already includes the character bonus. For a
+        // hypothetical hand under 29001, recompute both parts together.
+        let dynamic_hand = seat.xian_mo.held().contains(&29001);
+        let recorded_speed = !dynamic_hand && seat.perms.contains_key("369");
+        speed += if dynamic_hand {
             hand_size
         } else {
             seat.perms.get("369").copied().unwrap_or(0)
@@ -1397,16 +1447,16 @@ impl MatchState {
                         speed += info.other_params.first().copied().unwrap_or(0);
                     }
                 }
-                270 => {
+                270 if !recorded_speed => {
                     speed += info.other_params.first().copied().unwrap_or(0);
                 }
-                191 => {
+                191 if !recorded_speed => {
                     let p0 = info.other_params.first().copied().unwrap_or(0);
                     let p1 = info.other_params.get(1).copied().unwrap_or(0);
                     speed += p0 + hand_size.min(p1);
                 }
                 178
-                    if round.is_multiple_of(2) => {
+                    if !recorded_speed && round.is_multiple_of(2) => {
                         speed += info.other_params.get(1).copied().unwrap_or(0);
                     }
                 _ => {}

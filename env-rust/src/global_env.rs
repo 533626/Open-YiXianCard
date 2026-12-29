@@ -389,10 +389,13 @@ pub struct SeatState {
     pub received_catnip_by_exchange: bool,
     /// 澄心剑胚选效: (talentId, choice index) recorded at breakthrough.
     pub sword_embryo_choices: Vec<(i64, usize)>,
-    /// Sword forging attack (TALENT_92 + 7012/7134/23043): exported
-    /// to fixture `talent_temp_datas["92"]` in `battle.rs` when > 0.
+    /// Personal forging (92, including 7134). External attack belongs to
+    /// permanent buff 20088, which also works on seats without talent 92.
     #[serde(default)]
     pub sword_forging_attack: i64,
+    /// A real fight is pending the next deal. None for ghosts and skipped fights.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_forging_win: Option<bool>,
     /// 勤学苦练 (29): 炼化计数统计
     pub refine_count: i64,
     /// Private RNG stream position for product upgrades, independent of talent 29.
@@ -573,6 +576,7 @@ impl SeatState {
             received_catnip_by_exchange: false,
             sword_embryo_choices: Vec::new(),
             sword_forging_attack: 0,
+            pending_forging_win: None,
             refine_count: 0,
             product_upgrade_calls: 0,
             wood_body_extra_hp: 0,
@@ -1114,7 +1118,7 @@ impl MatchState {
                 .strategy(7012)
                 .and_then(|r| r.other_params.first().copied())
                 .unwrap_or(4);
-            self.seats[seat].sword_forging_attack += gain;
+            *self.seats[seat].perms.entry("20088".into()).or_default() += gain;
         }
         if picked_id == 11004 {
             let per = tables

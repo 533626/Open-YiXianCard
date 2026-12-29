@@ -240,6 +240,7 @@ impl MatchState {
                 received_catnip_by_exchange: false,
                 sword_embryo_choices: Vec::new(),
                 sword_forging_attack: 0,
+                pending_forging_win: None,
                 refine_count: 0,
                 product_upgrade_calls: 0,
                 wood_body_extra_hp: 0,

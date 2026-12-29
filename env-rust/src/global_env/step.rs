@@ -1,5 +1,16 @@
 use super::*;
 
+impl SeatState {
+    /// CardPanel.OnRefineSucceed: 137 disables the 204 conversion for
+    /// subsequent refines without changing the amount already owed by 208.
+    pub(super) fn refine_physique_gain(&self, talents: Option<&crate::talents::TalentTable>) -> Option<i64> {
+        if self.talent_resonance_id == Some(137) {
+            return None;
+        }
+        crate::talents::refine_physique_rewrite(talents?, &self.talents)
+    }
+}
+
 fn apply_refine_physique_hooks(
     seat: &mut SeatState,
     cards: &crate::cards::CardTable,
@@ -278,7 +289,7 @@ impl MatchState {
                 }
                 if held_for_miss.contains(&27005) {
                     // XianMoStrategyDesc_27005, freeParams[0] in build 27467814.
-                    s.sword_forging_attack += 3;
+                    *s.perms.entry("20088".into()).or_default() += 3;
                 }
                 s.talent_candidates.clear();
                 if let Some(tables) = &xianmo_for_miss {
@@ -592,34 +603,24 @@ impl MatchState {
                             }
                             if self.seats[seat].xian_mo.held().contains(&23051) {
                                 self.seats[seat].exp -= 2;
-                                let hand = self.seats[seat].hand.clone();
-                                let grid = self.seats[seat].grid.clone();
-                                self.seats[seat].xian_mo.note_seen(&hand, &grid);
-                                let prev_realm = self.seats[seat].level - 1;
-                                for _ in 0..2 {
-                                    let seen = self.seats[seat].xian_mo.seen_base_cards.clone();
-                                    let drawn = if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                        pool.draw_filtered(None, None, 5, |cid| {
-                                            self.cards
-                                                .as_ref()
-                                                .map(|ct| ct.realm(cid) >= prev_realm)
-                                                .unwrap_or(false)
-                                                && !seen.contains(&crate::cards::base_id(cid))
+                                let s = &mut self.seats[seat];
+                                s.xian_mo.note_seen(&s.hand, &s.grid);
+                                if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                                    let sect = s.profile.character_id / 1_000_000;
+                                    let prev_realm = s.level - 1;
+                                    let eligible = |cid| self.cards.as_ref()
+                                        .is_some_and(|ct| ct.realm(cid) >= prev_realm);
+                                    for _ in 0..2 {
+                                        // 23051 gives two draws. Unseen, high-realm
+                                        // cards have priority, not an exclusive filter.
+                                        let c = pool.draw_talent(personal, |cid| {
+                                            eligible(cid) && !s.xian_mo.seen_base_cards
+                                                .contains(&crate::cards::base_id(cid))
                                         })
-                                        .or_else(|| {
-                                            pool.draw_talent(personal, |cid| {
-                                                self.cards
-                                                    .as_ref()
-                                                    .map(|ct| ct.realm(cid) >= prev_realm)
-                                                    .unwrap_or(false)
-                                            })
-                                        })
-                                    } else {
-                                        None
-                                    };
-                                    if let Some(c) = drawn {
-                                        self.seats[seat].hand.push(c);
-                                        self.seats[seat].xian_mo.note_card(c);
+                                        .or_else(|| pool.draw_talent(personal, eligible))
+                                        .unwrap_or_else(|| pool.ordinary(sect, s.career_id, s.level));
+                                        s.hand.push(c);
+                                        s.xian_mo.note_card(c);
                                     }
                                 }
                             }
@@ -649,9 +650,7 @@ impl MatchState {
                                 let sect = self.seats[seat].profile.character_id / 1_000_000;
                                 let career = self.seats[seat].career_id;
                                 for _ in 0..n {
-                                    if let Some(c) = pool.draw_any(sect, career, 5) {
-                                        self.seats[seat].hand.push(c);
-                                    }
+                                    self.seats[seat].hand.push(pool.ordinary(sect, career, 5));
                                 }
                             }
                         }
@@ -670,7 +669,7 @@ impl MatchState {
                         let prev_realm = self.seats[seat].level - 1;
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
                             let traits = &self.card_traits;
-                            if let Some(drawn) = pool.draw_talent(personal, |cid| {
+                            let drawn = pool.draw_talent(personal, |cid| {
                                 traits
                                     .get(&cid)
                                     .map(|ts| ts.iter().any(|t| t == &format!("element:{element}")))
@@ -680,9 +679,8 @@ impl MatchState {
                                         .as_ref()
                                         .map(|ct| ct.realm(cid) >= prev_realm)
                                         .unwrap_or(false)
-                            }) {
-                                self.seats[seat].hand.push(drawn);
-                            }
+                            });
+                            self.seats[seat].hand.push(drawn.unwrap_or(-1));
                         }
                     }
                     let bt = crate::talents::breakthrough_effects(
@@ -735,14 +733,13 @@ impl MatchState {
                         }
                         if !opened {
                             if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                if let Some(c) = pool.draw_talent(personal, |cid| {
+                                let c = pool.draw_talent(personal, |cid| {
                                     self.cards
                                         .as_ref()
                                         .map(|ct| ct.realm(cid) == draw_realm)
                                         .unwrap_or(false)
-                                }) {
-                                    self.seats[seat].hand.push(c);
-                                }
+                                });
+                                self.seats[seat].hand.push(c.unwrap_or(-1));
                             }
                         }
                     }
@@ -1212,9 +1209,7 @@ impl MatchState {
                     }
                 }
                 let base_exp = crate::cards::refine_base_exp_gain(card);
-                match self.talents.as_ref().and_then(|t| {
-                    crate::talents::refine_physique_rewrite(t, &self.seats[seat].talents)
-                }) {
+                match self.seats[seat].refine_physique_gain(self.talents.as_deref()) {
                     Some(n) => {
                         self.seats[seat].add_clamped_physique(n);
                         self.seats[seat].fanqu_skipped_exp += base_exp;
@@ -1264,9 +1259,7 @@ impl MatchState {
                     );
                 }
                 self.apply_shared_refine_hooks(seat, card);
-                match self.talents.as_ref().and_then(|t| {
-                    crate::talents::refine_physique_rewrite(t, &self.seats[seat].talents)
-                }) {
+                match self.seats[seat].refine_physique_gain(self.talents.as_deref()) {
                     Some(n) => {
                         self.seats[seat].add_clamped_physique(n);
                         self.seats[seat].fanqu_skipped_exp += crate::cards::refine_exp_gain(card);

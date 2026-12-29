@@ -1728,6 +1728,7 @@ mod extra {
     include!("tests_extra.rs");
     include!("tests_curiosity.rs");
     include!("tests_baijia_draws.rs");
+    include!("tests_role_choices.rs");
     include!("tests_no_season.rs");
 }
 

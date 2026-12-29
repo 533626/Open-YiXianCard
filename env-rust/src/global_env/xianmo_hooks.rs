@@ -33,11 +33,8 @@ impl MatchState {
         if s.chance > 0 {
             return Some(Replacement::Chance);
         }
-        if self.config.season_mechanism == 0 {
-            let &cost = held(270)?.other_params.get(1)?;
-            return (cost > 0 && s.effective_physique() >= cost).then_some(Replacement::Physique(cost));
-        }
-        None
+        let &cost = held(270)?.other_params.get(1)?;
+        (cost > 0 && s.effective_physique() >= cost).then_some(Replacement::Physique(cost))
     }
 
     pub(super) fn can_replace(&self, seat: usize) -> bool {
@@ -81,20 +78,21 @@ impl MatchState {
             }
             Replacement::Life(cost) => s.life -= cost,
         }
-        if was_free || prefer_same_realm {
-            s.first_replace_free = false;
-        }
+        // Acquiring 141 later this round cannot make another swap the first.
+        s.first_replace_free = false;
         s.hand.remove(hand_index);
         let family = crate::cards::base_id(card);
         // Practice and analogy refund before the zero-chance check.
         // 融汇宝珠, 玄冥之水 and 算无遗策 pay out after that check.
         let late = if matches!(family, 421 | 155) { gain } else { 0 };
         s.chance += gain - late;
+        // ReplaceArea.ReplaceCard checks the card family, then resonance 121.
         let strategy_refund = if family == 22 {
             self.talents.as_ref()
-                .and_then(|t| t.find_by_talent_id(&s.talents, 104))
+                .and_then(|t| t.get(104))
                 .and_then(|info| info.other_params.get(1).copied())
                 .unwrap_or_default()
+                * if s.talent_resonance_id == Some(121) { 3 } else { 1 }
         } else { 0 };
         let mut surprise = None;
         if s.chance == 0 {
@@ -319,8 +317,12 @@ impl MatchState {
                 .hand
                 .push(pool.exchange_ordinary(sect, career, level, is_first_exchange));
         }
-        if self.seats[seat].hand.last().is_some_and(|&id| crate::cards::base_id(id) == 34) {
-            self.seats[seat].received_catnip_by_exchange = true;
+        if let Some(&id) = self.seats[seat].hand.last() {
+            // A card can be refined again before 23051 next inspects the hand.
+            self.seats[seat].xian_mo.note_card(id);
+            if crate::cards::base_id(id) == 34 {
+                self.seats[seat].received_catnip_by_exchange = true;
+            }
         }
         if table.card_type(card) != crate::cards::CARD_TYPE_CHANGE || gain > 0 {
             *self.seats[seat].perms.entry("10000".into()).or_default() += 1;
@@ -364,6 +366,14 @@ impl MatchState {
                 "feed hand index out of range".into(),
             ));
         };
+        // CardItem.TryDropOnHandCard checks the feather itself. This material
+        // only works in hand, never on a deployed target.
+        let feather_target = |other: i64| {
+            matches!(card, 10_381 | 20_381)
+                && crate::cards::card_star(other) == 1
+                && crate::cards::hand_fuse_valid(table, other)
+                && table.get(other).is_some_and(|c| c.desc.contains("灵气") || c.desc.contains("身法"))
+        };
         // CardItem.TryDropOnHandCard resolves a linked face or a directed upgrade material.
         // A duplicate of the source must never redirect the gesture to a same-face pair.
         if let Some(target) = linked_target {
@@ -375,7 +385,7 @@ impl MatchState {
                     c.subcategory == 7 && c.linkage_id == Some(other)
                 })
                 && crate::cards::hand_fuse_valid(table, other);
-            if !linked && !crate::cards::material_pair(table, card, other) {
+            if !linked && !feather_target(other) && !crate::cards::material_pair(table, card, other) {
                 return Err(GlobalError::IllegalAction(format!(
                     "invalid linked hand fusion {card}->{other}"
                 )));
@@ -428,28 +438,10 @@ impl MatchState {
                         }
                     }
                 }
-                let has_381_fuse = self
-                    .talents
-                    .as_ref()
-                    .is_some_and(|tt| tt.held_has_talent_id(&s.talents, 266))
-                    || s.xian_mo.held().contains(&30024);
-                if has_381_fuse
-                    && crate::cards::base_id(card) == 381
-                    && crate::cards::card_star(card) >= 2
-                {
-                    let ti = find(&|c| {
-                        crate::cards::card_star(c) == 1
-                            && table.contains(c + 10_000)
-                            && table.get(c).map(|i| {
-                                !i.no_upgrade
-                                    && (i.desc.contains("灵气") || i.desc.contains("身法"))
-                            }).unwrap_or(false)
-                    });
-                    if let Some(ti) = ti {
-                        let target = s.hand[ti];
-                        self.fuse_consume(seat, hand_index, ti, target + 10_000)?;
-                        return Ok(());
-                    }
+                if let Some(ti) = find(&feather_target) {
+                    let target = s.hand[ti];
+                    self.fuse_consume(seat, hand_index, ti, target + 10_000)?;
+                    return Ok(());
                 }
                 if s.xian_mo.held().contains(&7014)
                     && crate::cards::card_star(card) == 1
@@ -638,7 +630,8 @@ impl MatchState {
                     if let Some(info) = table_t.find_by_talent_id(&s.talents, tid) {
                         let cap = info.other_params.first().copied().unwrap_or(default_cap);
                         let matches = table.get(card).is_some_and(|c| c.name.contains(name_tok))
-                            || self.card_traits.get(&card).is_some_and(|ts| ts.iter().any(|t| t == trait_tok));
+                            || self.card_traits.get(&crate::cards::base_id(card))
+                                .is_some_and(|ts| ts.iter().any(|t| t == trait_tok));
                         let acc = if tid == 89 { &mut s.wood_body_extra_hp } else { &mut s.fire_body_extra_hp };
                         if matches && *acc < cap {
                             let gain = step_gain.min(cap - *acc);
@@ -757,11 +750,13 @@ impl MatchState {
         }
     }
 
-    /// 23046 study hook: card fusion also counts toward TALENT_29
+    /// 23046 or resonance 19: card fusion also counts toward TALENT_29
     /// (勤学苦练) — `refine_count +1`, drawing at the threshold
     /// exactly like a refine.
     pub(super) fn fuse_study_hook(&mut self, seat: usize) -> GlobalResult<()> {
-        if !self.seats[seat].xian_mo.held().contains(&23046) {
+        if self.seats[seat].talent_resonance_id != Some(19)
+            && !self.seats[seat].xian_mo.held().contains(&23046)
+        {
             return Ok(());
         }
         self.seats[seat].refine_count += 1;

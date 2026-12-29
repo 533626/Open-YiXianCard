@@ -203,7 +203,7 @@ impl MatchState {
     /// deck (prioritizing character-exclusive cards).
     fn apply_talent_27_low_life_upgrade(&mut self, seat: usize) {
         let s = &self.seats[seat];
-        let should_fire = !s.eliminated
+        let should_fire = !s.eliminated && s.life > 0
             && !s.talent_27_upgraded
             && self.talents.as_ref().is_some_and(|t| {
                 t.find_by_talent_id(&s.talents, 27).is_some_and(|info| {
@@ -213,7 +213,6 @@ impl MatchState {
         if !should_fire {
             return;
         }
-        self.seats[seat].talent_27_upgraded = true;
         let Some(ct) = &self.cards else { return };
         let char_id = self.seats[seat].profile.character_id;
         let (mut owned_slots, mut other_slots) = (Vec::new(), Vec::new());
@@ -235,6 +234,7 @@ impl MatchState {
         }
         let roll = super::stream_seed(self.config.seed, seat, self.round, "talent27");
         self.seats[seat].grid[choices[(roll % choices.len() as u64) as usize]] += 10_000;
+        self.seats[seat].talent_27_upgraded = true;
     }
 
     pub(in crate::global_env) fn trigger_life_loss_since(&mut self, seat: usize, before: i64) {
@@ -414,18 +414,14 @@ impl MatchState {
                 let personal = self.seats[seat].talent_pool(self.config.season_mechanism);
                 self.seats[seat].exp -= 5;
                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                    let elements = ["metal", "wood", "water", "fire", "earth"];
-                    for elem in elements {
+                    // Restore in wood, fire, earth, metal, water order. The
+                    // base trait list omits some rotation cards (7000112..116).
+                    for element in [1, 3, 4, 0, 2] {
                         if let Some(c) = pool.draw_talent(personal, |cid| {
-                            self.card_traits
-                                .get(&cid)
-                                .map(|ts| ts.iter().any(|t| t == &format!("element:{elem}")))
-                                .unwrap_or(false)
-                                && self
-                                    .cards
-                                    .as_ref()
-                                    .map(|ct| ct.realm(cid) >= 4)
-                                    .unwrap_or(false)
+                            self.cards.as_ref().is_some_and(|ct| {
+                                ct.realm(cid) >= 4 && ct.get(cid)
+                                    .and_then(crate::xian_mo::wuxing_element_index) == Some(element)
+                            })
                         }) {
                             self.seats[seat].hand.push(c);
                         }
@@ -505,6 +501,8 @@ impl MatchState {
                 self.settle_match_end();
             }
         }
+        // Preparation can already have brought a winner down to 20 or less.
+        self.apply_talent_27_low_life_upgrade(seat);
     }
 
     pub(super) fn apply_loss(

@@ -599,9 +599,12 @@ fn final_wave_sword_forging_cap_and_exports() {
     m.seats[0].sword_forging_attack = 18;
     m.phase = GamePhase::Battle;
     m.record_sword_forging_after_battle(0, false);
+    m.settle_sword_forging(0);
     assert_eq!(m.seats[0].sword_forging_attack, 18);
     hold(&mut m, 0, 7134);
     m.record_sword_forging_after_battle(0, false);
+    assert_eq!(m.seats[0].sword_forging_attack, 18);
+    m.settle_sword_forging(0);
     assert_eq!(m.seats[0].sword_forging_attack, 19);
     let mut m2 = attached(12005);
     hold(&mut m2, 0, 23043);
@@ -609,13 +612,21 @@ fn final_wave_sword_forging_cap_and_exports() {
     m2.round = 3;
     m2.phase = GamePhase::Battle;
     m2.record_sword_forging_after_battle(0, true);
-    assert_eq!(m2.seats[0].sword_forging_attack, 2);
+    assert_eq!(m2.seats[0].sword_forging_attack, 0);
+    assert!(!m2.seats[0].perms.contains_key("20088"));
+    m2.phase = GamePhase::RoundSettle;
+    m2.settle_round().unwrap();
+    m2.settle_sword_forging(0); // the same result cannot pay twice
+    assert_eq!(m2.seats[0].sword_forging_attack, 1);
+    assert_eq!(m2.seats[0].perms["20088"], 1);
     let mut m3 = attached(12006);
     hold(&mut m3, 0, 23043);
     m3.seats[0].talents = vec![92];
     m3.round = 2;
     m3.phase = GamePhase::Battle;
     m3.record_sword_forging_after_battle(0, true);
+    m3.settle_sword_forging(0);
+    assert!(!m3.seats[0].perms.contains_key("20088"));
     assert_eq!(m3.seats[0].sword_forging_attack, 1);
     let mut m4 = attached(12007);
     m4.seats[0].sword_forging_attack = 4;
@@ -647,7 +658,8 @@ fn final_wave_7012_select_and_repick() {
         selected: 0,
     }];
     m.step(0, GlobalAction::SelectXianMo { choice_index: 0 }).unwrap();
-    assert_eq!(m.seats[0].sword_forging_attack, 4);
+    assert_eq!(m.seats[0].sword_forging_attack, 0);
+    assert_eq!(m.seats[0].perms["20088"], 4);
     m.seats[0].talents = vec![93];
     m.seats[0].sword_embryo_choices = vec![(93, 0)];
     m.step(0, GlobalAction::UseXianMo { strategy_id: 7012 }).unwrap();
@@ -822,16 +834,17 @@ fn build_27644787_env_xianmo_30008_30013_30018_30019_31006_31010_31019() {
     assert_eq!(hand, vec![10_015]);
     assert_eq!(grid[0], 10_015);
 
-    // 31010: unnamed card 19 gains +1 sword_forging_attack at battle end from round 6.
+    // 31010: external attack also works without the personal forging talent.
     let mut m = attached(27648);
     hold(&mut m, 0, 31010);
     m.round = 6;
     m.seats[0].talents.clear();
     m.record_sword_forging_after_battle(0, false);
-    assert_eq!(m.seats[0].sword_forging_attack, 1);
+    assert_eq!(m.seats[0].sword_forging_attack, 0);
+    assert_eq!(m.seats[0].perms["20088"], 1);
     m.seats[0].talents.push(10_096);
     m.record_sword_forging_after_battle(0, false);
-    assert_eq!(m.seats[0].sword_forging_attack, 1);
+    assert_eq!(m.seats[0].perms["20088"], 1);
 
     // 31019: ActiveCountable draws 1 current-realm 后招 card and spends 1 exp (max 1 use).
     let mut m = attached(27649);
