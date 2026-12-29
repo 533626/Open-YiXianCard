@@ -62,10 +62,15 @@ impl MatchState {
         };
         let payment = self.replacement(seat).filter(|_| crate::cards::is_replaceable(card))
             .ok_or_else(|| GlobalError::IllegalAction(format!("card {card} is not replaceable")))?;
-        let pool_debit = crate::cards::replace_pool_debit(table, card, self.config.season_mechanism);
         let gain = crate::cards::replace_chance_gain(table, card);
         let s = &mut self.seats[seat];
         let family = crate::cards::base_id(card);
+        // 天髓专精大成 protects only 五行天髓诀, at any star.
+        let pool_debit = if family == 7_000_073 && s.perms.get("20035").copied().unwrap_or(0) > 0 {
+            0
+        } else {
+            crate::cards::replace_pool_debit(table, card, self.config.season_mechanism)
+        };
         // Practice and analogy refund before the zero-chance check.
         // 融汇宝珠, 玄冥之水 and 算无遗策 pay out after that check.
         let late = if matches!(family, 421 | 155) { gain } else { 0 };
@@ -144,7 +149,7 @@ impl MatchState {
         }
         let is_first_exchange = self.seats[seat].xian_mo.replaced_round != self.round;
         let pool = self.pools[seat].as_mut().unwrap();
-        if map_reward.is_none() && pool_debit > 0 {
+        if pool_debit > 0 {
             let key = crate::cards::pool_key(table, card, self.config.season_mechanism);
             pool.delete_by_card_id(key, pool_debit);
         }

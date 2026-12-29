@@ -223,6 +223,50 @@ fn rotation_pool_replacement_debits_the_paid_family() {
 }
 
 #[test]
+fn exchange_debit_checks_tiansui_permanent_buff_on_the_paid_family_only() {
+    for (season, ordinary) in [(0, 2), (10, 3)] {
+        let mut cfg = config(401);
+        cfg.season_mechanism = season;
+        cfg.roster[0] = ProfileId::new(1_000_004, 1).unwrap();
+        let mut template = attached_economy_match(cfg);
+        template.phase = GamePhase::Arrange;
+        let s = &mut template.seats[0];
+        s.level = 5;
+        s.career_id = Some(1);
+        // A final curiosity grant isolates the source debit from the reward draw.
+        s.talents = vec![129];
+        s.curiosity_triggers = 8;
+        s.chance = 1;
+        let pool = template.pools[0].as_mut().unwrap();
+        pool.unlock(1, Some(1), 5);
+        for id in [7_000_073, 7_000_109, 99_000_004] {
+            pool.add_copies(id, 5, template.cards.as_deref()).unwrap();
+        }
+        for (id, buff, expected) in [
+            (7_000_073, 0, ordinary),
+            (7_010_073, -1, ordinary),
+            (7_020_073, 0, ordinary),
+            (7_000_073, 1, 0),
+            (7_010_073, 1, 0),
+            (7_020_073, 2, 0),
+            (7_000_109, 1, ordinary),
+            (99_010_004, 0, 0),
+        ] {
+            let mut m = template.clone();
+            m.seats[0].perms.insert("20035".into(), buff);
+            m.seats[0].hand = vec![id];
+            let key = crate::cards::base_id(id);
+            let copies = |m: &MatchState| m.pools[0].as_ref().unwrap().remaining_for_seat(1, Some(1))[&key];
+            let before = copies(&m);
+            assert!(before >= 5);
+            m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+            assert_eq!(m.seats[0].hand, [34]);
+            assert_eq!(copies(&m), before - expected, "season {season}, {id}, buff {buff}");
+        }
+    }
+}
+
+#[test]
 fn ordinary_replace_count_tracks_accepted_sources_until_settlement() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let path = root.join("../shared/data/original-card-configs.json");

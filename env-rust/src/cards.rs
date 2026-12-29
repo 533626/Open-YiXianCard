@@ -322,14 +322,18 @@ pub fn cleans_pool(table: &CardTable, card_id: i64) -> bool {
 pub fn replace_pool_debit(table: &CardTable, card_id: i64, season: i64) -> i64 {
     // An explicit addition can put a hidden or Change card in an active pile.
     // The pool clips this request to actual unlocked stock.
+    let family = base_id(card_id);
+    // DeckCardCountItem.IsReplaceDeleteInPool explicitly includes 五行璞玉
+    // even though it is a Change card. The six voucher families never thin.
     if number_after_exchange(card_id).is_some()
-        || season < 9 && !cleans_pool(table, card_id)
-        || matches!(base_id(card_id), 6_000_002 | 6_000_009 | 6_000_010 | 6_000_015 | 421)
+        || season < 9 && family != 7_000_109 && !cleans_pool(table, card_id)
+        || matches!(family, 6_000_002 | 6_000_009 | 6_000_010 | 6_000_015 | 421 | 99_000_000..=99_000_005)
     {
         return 0;
     }
-    let base = table.get(base_id(card_id)).or_else(|| table.get(card_id));
-    if season >= 9 && base.is_some_and(|card| card.sect.is_some() || card.career.unwrap_or(0) == 0) {
+    let base = table.get(family).or_else(|| table.get(card_id));
+    // A fusion card may have both tags. Only InvalidCareer pays the extra copy.
+    if season >= 9 && base.is_some_and(|card| card.career.unwrap_or(0) == 0) {
         3
     } else {
         2
@@ -758,6 +762,35 @@ mod tests {
                         (6_000_002, 0), (6_000_009, 0), (6_000_010, 0), (6_000_015, 0), (421, 0)] {
             assert_eq!(replace_pool_debit(&t, id, 10), n, "card {id}");
         }
+    }
+
+    #[test]
+    fn fusion_cards_with_a_sect_and_a_career_pay_the_career_rate() {
+        let t = table();
+        for family in 183..=210 {
+            let info = t.get(family).unwrap();
+            assert!(info.sect.unwrap_or(0) > 0 && info.career.unwrap_or(0) > 0);
+            for star in 0..3 {
+                let id = family + star * 10_000;
+                assert_eq!(replace_pool_debit(&t, id, 10), 2, "card {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn exchange_debit_skips_all_voucher_realms_but_keeps_wuxing_jade() {
+        let t = table();
+        for (season, n) in [(0, 2), (8, 2), (9, 3), (10, 3)] {
+            assert_eq!(replace_pool_debit(&t, 7_000_109, season), n);
+            for tier in 0..6 {
+                for family in 99_000_000..=99_000_005 {
+                    let id = family + tier * 10_000;
+                    assert!(t.contains(id));
+                    assert_eq!(replace_pool_debit(&t, id, season), 0, "season {season}, {id}");
+                }
+            }
+        }
+        assert_eq!(replace_pool_debit(&t, 99_000_006, 10), 3);
     }
 
     #[test]
