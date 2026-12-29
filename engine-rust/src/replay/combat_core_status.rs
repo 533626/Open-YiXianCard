@@ -202,9 +202,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor_side: crate::model::PlayerSide,
         card: &CardDefinition,
     ) {
-        if self.actor(actor_side).identity.talents.contains(&142) {
-            self.gain_anima(actor_side, 3);
-            self.gain_hexagram(actor_side, 3);
+        let talent_142 = self.actor(actor_side).identity.talents.contains(&142);
+        let enhanced = self.resonance_active(actor_side, 33, 8);
+        if self.actor(actor_side).identity.talent_resonance_id == Some(33) {
+            let gain = if enhanced && talent_142 { 7 } else { 3 };
+            self.modify_actor_max_hp(actor_side, gain);
+            self.modify_actor_hp(actor_side, gain, false, false);
+        }
+        if talent_142 {
+            let gain = if enhanced { 4 } else { 3 };
+            self.gain_anima(actor_side, gain);
+            self.gain_hexagram(actor_side, gain);
         } else {
             self.gain_anima(actor_side, 1);
         }
@@ -223,12 +231,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_max_hp(actor_side, 10);
             self.modify_actor_hp(actor_side, 10, false, false);
         }
+        if self.resonance_active(super::support::opponent_side(actor_side), 28, 10) {
+            self.add_actor_negative_status(actor_side, 100, 1);
+        }
     }
 
     pub(super) fn gain_hexagram(&mut self, actor_side: crate::model::PlayerSide, amount: i64) {
         if amount <= 0 {
             return;
         }
+        let amount = amount + i64::from(self.take_resonance_once(actor_side, 67, 11));
         if amount >= 3
             && self
                 .actor(actor_side)
@@ -257,8 +269,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_damage(actor_side, damage, false, false, false);
             }
         }
+        let star_power = self.actor(actor_side).astrology.star_power;
         let should_gain_star = self.actor(actor_side).identity.talents.contains(&61)
-            && self.actor(actor_side).astrology.star_power == 0;
+            && (star_power == 0 || (star_power < 5 && self.resonance_active(actor_side, 119, 7)));
         let before = self.actor(actor_side).astrology.hexagram;
         self.actor_mut(actor_side).astrology.hexagram += amount;
         self.record_diagnostic(actor_side, |d| d.hexagram_gained += amount);
@@ -292,6 +305,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if should_gain_star {
             self.modify_star_power(actor_side, 1);
+        }
+        if self.take_resonance_once(actor_side, 30, 6) {
+            self.gain_anima(actor_side, 1);
         }
     }
 
@@ -511,6 +527,31 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         max: i64,
     ) -> i64 {
         self.consume_random_range_with_hexagram(actor_side, min, max).0
+    }
+
+    /// Only these two cards can have a refund flag after each recorded value.
+    pub(super) fn roll_with_hexagram_refund(
+        &mut self,
+        actor_side: PlayerSide,
+        min: i64,
+        max: i64,
+    ) -> (i64, bool) {
+        use crate::fixture::RankedHexagramProtocol::*;
+        let had_hexagram = self.actor(actor_side).astrology.hexagram > 0;
+        let (value, consumed) = self.consume_random_range_with_hexagram(actor_side, min, max);
+        let refund = match self.ranked_hexagram_protocol {
+            Current => consumed,
+            Legacy => had_hexagram,
+            Flagged => match self.consume_card_param(actor_side) {
+                0 => false,
+                1 => true,
+                _ => {
+                    self.missing_decision("invalid hexagram consumption flag");
+                    false
+                }
+            },
+        };
+        (value, refund)
     }
 
     /// Mirrors `BattleCharacter.ConsumeGuaXiangForRandom()` (Build 27685464)

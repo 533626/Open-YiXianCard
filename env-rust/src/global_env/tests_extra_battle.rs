@@ -60,6 +60,28 @@ fn matchmaker_pairing_and_mirror_ghost_battle_isolation() {
 }
 
 #[test]
+fn resonance_113_wins_ties_and_adds_speed_only_from_round_eight() {
+    let mut m = MatchState::new(config(886)).unwrap();
+    m.seats[0].exp = 20;
+    m.seats[1].exp = 20;
+    m.seats[1].talent_resonance_id = Some(113);
+    let first = |m: &MatchState| m.resolve_first_side_with(&m.seats[0], &[], &m.seats[1], &[], true);
+    use yixian_engine::PlayerSide::{P1, P2};
+    m.round = 7;
+    assert_eq!(first(&m), P2);
+    m.seats[0].exp += 3;
+    assert_eq!(first(&m), P1);
+    m.round = 8;
+    assert_eq!(first(&m), P2);
+    m.seats[1].perms.insert("369".to_string(), 3);
+    m.seats[0].exp += 1;
+    assert_eq!(first(&m), P1);
+    m.seats[0].talent_resonance_id = Some(113);
+    m.seats[0].exp = 20;
+    assert_eq!(first(&m), P1);
+}
+
+#[test]
 fn resolve_first_side_uses_exp_plus_speed_and_breaks_ties() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
@@ -315,8 +337,11 @@ fn settle_side_doubled(
         jin_mao_shu_draws: jms,
         san_wei_huan_replace: 0,
         end_debuff_stacks: 0,
+        end_anima: 0,
+        end_hexagram: 0,
         end_physique: 0,
         physique_cap_gain: 0,
+        permanent_changes: Vec::new(),
     }
 }
 
@@ -377,6 +402,25 @@ fn parrot_caps_the_copy_instead_of_filtering_the_source_star() {
     let both = settle_side(vec![(350, 0), (434, 0)], 0);
     let only_parrot = MatchState::plan_settle(m.cards.as_deref(), &[10_010_004], &both);
     assert_eq!((only_parrot.copies, only_parrot.exp_pay), (1, 1));
+}
+
+#[test]
+fn permanent_card_changes_keep_the_slot_and_ignore_ghosts_or_unrelated_cards() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    let grid = vec![42, 42, 322, 1_000_001, 0];
+    m.seats[0].grid = grid.clone();
+    let mut side = settle_side(Vec::new(), 0);
+    side.permanent_changes = vec![
+        (1, 42, 99_000_210),
+        (2, 322, 286),
+        (3, 1_000_001, 1_010_001),
+        (0, 322, 286),
+        (99, 322, 286),
+    ];
+    m.apply_battle_end_intents(0, &side, true);
+    assert_eq!(m.seats[0].grid, grid);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].grid, [42, 99_000_210, 286, 1_010_001, 0]);
 }
 
 #[test]

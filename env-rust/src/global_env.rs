@@ -368,6 +368,18 @@ pub struct SeatState {
     pub physique_noheal: i64,
     #[serde(default)]
     pub talent_resonance_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub resonance_flags: std::collections::BTreeMap<String, i64>,
+    /// Optional known results for 16 (new lessons) or 115 (generated high-realm cards).
+    /// Leave empty to use the seeded ordinary-card sampler.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resonance_cards: Vec<i64>,
+    /// Optional realm-one cards to remove for 115, one entry per copy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resonance_removals: Vec<i64>,
+    /// Explicit card choices for a supplied special-mode talent, never added to normal offers.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub special_talent_cards: Vec<i64>,
     #[serde(default)]
     pub physique_cap_wins: i64,
     /// 凡躯(204) 炼化跳过的修为累计，选得炁(208) 时一次性返还。
@@ -417,6 +429,9 @@ pub struct SeatState {
     pub daoyun_immediate: bool,
     /// 血脉威能 (114): 命元伤害累积计数
     pub blood_damage_counter: i64,
+    /// Full 114 triggers, independent of the remainder and of 23047.
+    #[serde(default)]
+    pub blood_damage_draws: i64,
     /// 血脉潜能 (19): 命元损失累积计数
     pub blood_loss_counter: i64,
     /// 磨砺不止 (151). Never share remainders between different thresholds.
@@ -485,7 +500,14 @@ impl SeatState {
         let physique = self.effective_physique();
         let reduction = |key: &str| self.perms.get(key).copied().unwrap_or(0).max(0);
         let shared = reduction(LIN_ZHEN_DUN_WU);
-        (self.exp + shared + reduction(LESS_EXP), physique + shared + reduction(LESS_PHYSIQUE))
+        // Resonance 130 blocks only the physique path, including its discounts.
+        let body = if self.talent_resonance_id == Some(130) {
+            0
+        } else {
+            physique + shared + reduction(LESS_PHYSIQUE)
+        };
+        let insight = i64::from(self.talent_resonance_id == Some(88));
+        (self.exp + shared + reduction(LESS_EXP) + insight, body)
     }
 
     fn spend_physique(&mut self, cost: i64) -> bool {
@@ -568,6 +590,10 @@ impl SeatState {
             extra_max_hp: 0,
             physique_noheal: 0,
             talent_resonance_id: None,
+            resonance_flags: Default::default(),
+            resonance_cards: Vec::new(),
+            resonance_removals: Vec::new(),
+            special_talent_cards: Vec::new(),
             physique_cap_wins: 0,
             fanqu_skipped_exp: 0,
             battle_field_grants: 0,
@@ -588,6 +614,7 @@ impl SeatState {
             talent_84_ready: false,
             daoyun_immediate: false,
             blood_damage_counter: 0,
+            blood_damage_draws: 0,
             blood_loss_counter: 0,
             loss_chance_counter: 0,
             nourish_accumulated_life: 0,
@@ -723,6 +750,8 @@ pub struct PuppetSnap {
     pub talents: Vec<i64>,
     #[serde(default)]
     pub talent_resonance_id: Option<i64>,
+    #[serde(default)]
+    pub resonance_talent_flags: std::collections::BTreeMap<String, i64>,
     #[serde(default)]
     pub talent_temp_datas: Option<std::collections::BTreeMap<String, i64>>,
     pub grid: Vec<i64>,
@@ -1387,6 +1416,9 @@ mod batch;
 mod fork;
 mod setup;
 mod phases;
+mod resonances;
+mod role_resonances;
+mod special_talents;
 mod xianmo_hooks;
 mod curiosity;
 

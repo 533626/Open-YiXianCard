@@ -120,7 +120,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             } else {
                 0
             };
-        let attack_reduction = if actor.status.mystic_soul > 0 {
+        let attack_reduction = if actor.status.mystic_soul > 0 || actor.turn.ignore_attack_reduction {
             0
         } else {
             actor.status.attack_reduction
@@ -149,8 +149,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && self.active_effect_is_beng_quan()
             && !self.active_effect_after_action()
         {
-            self.negative_status_stack_count(actor_side)
-                .min(actor.status.min_night)
+            let stacks = self.negative_status_stack_count(actor_side);
+            if actor.identity.talent_resonance_temp_flags.contains(&133) {
+                stacks
+            } else {
+                stacks.min(actor.status.min_night)
+            }
         } else {
             0
         };
@@ -313,7 +317,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor_mut(actor_side).formations.forge_bone_attacks -= 1;
             self.apply_physique_amount(actor_side, 1);
         }
-        let star_bonus = if in_star_slot { star_power } else { 0 };
+        let star_bonus = if in_star_slot || self.resonance_active(actor_side, 68, 6) {
+            star_power
+        } else {
+            0
+        };
+        let wound_bonus = if self.resonance_active(actor_side, 53, 9) {
+            self.actor(actor_side).status.external_injury.max(0)
+        } else {
+            0
+        };
         if self.actor(actor_side).beng.momentum_before_attack > 0 {
             self.actor_mut(actor_side).beng.momentum_before_attack -= 1;
             self.modify_momentum(actor_side, 1);
@@ -331,6 +344,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             super::cards_dream_mirage::DreamMirageValue::DoubleNextSwordIntentAndAttackBonus,
         ) > 0;
         let mut amount = base_attack
+            + i64::from(ignore_defense && self.actor(actor_side).identity.talent_resonance_id == Some(7))
             + attack_bonus
             + if double_sword_intent_and_attack_bonus {
                 attack_bonus
@@ -345,6 +359,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 0
             }
             + star_bonus
+            + wound_bonus
             + shatter_bonus
             + forge_bone_bonus
             + spirit_claw_attack_bonus
@@ -453,12 +468,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let actor = self.actor(actor_side);
         let target = self.actor(target_side);
         let mut factor_percent = 100;
+        // Both percentage checks are on the attacker in CalculateAttack.
+        let stance_bonus = actor.identity.talents.contains(&206)
+            && self.resonance_active(actor_side, 136, 6);
         if target.status.flaw > 0 {
             factor_percent += if target.status.yin_fu > 0 {
                 target.status.yin_fu
             } else {
                 40
             };
+            if stance_bonus && actor.beng.quan_stance > 0 {
+                factor_percent -= 20;
+            }
         }
         if actor.status.weakness > 0
             && actor.status.mystic_soul <= 0
@@ -469,6 +490,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             } else {
                 40
             };
+            if stance_bonus && actor.beng.gun_stance > 0 {
+                factor_percent += 20;
+            }
         }
         if self
             .active_mechanisms
@@ -582,8 +606,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             };
             self.gain_defense(actor_side, defense_gain);
         }
+        if self.resonance_active(actor_side, 6, 11) {
+            self.actor_mut(actor_side).turn.next_turn_defense += 1;
+        }
         if fire_blade_wound {
             self.modify_actor_max_hp(target_side, -1);
+        }
+        if self.actor(actor_side).identity.talent_resonance_id == Some(5) {
+            self.modify_actor_max_hp(target_side, -2);
         }
         // 原版每段攻击管道顺序（BattleCharacter-11775。
         // decompiled build-24646245）：万魔噬心曲（幽绪乱心曲 5010013）
@@ -681,6 +711,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             ignore_guard,
         );
         let hp_lost = signed_hp_loss.max(0);
+        if hp_lost > 0 && self.active_effect_name().contains('猫')
+            && self.take_resonance_once(actor_side, 11, 0)
+        {
+            let stacks = if self.resonance_active(actor_side, 11, 14) { 2 } else { 1 };
+            self.add_actor_negative_status(target_side, 105, stacks);
+        }
         let dream_reflection_incoming = dream_mirage_reflection.then_some(amount_without_sharpness);
         if attack_trace_enabled() {
             eprintln!(

@@ -233,14 +233,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
         if self.actor(actor_side).status.entangle > 0 && !binding_bypass {
             self.remove_actor_negative_status(actor_side, 104, 1);
-            let vine = self
-                .actor(opponent_side(actor_side))
-                .music
-                .immortal_binding_vine;
-            if vine > 0 {
-                self.add_actor_negative_status(actor_side, 105, vine);
+            if self.resonance_active(actor_side, 136, 6)
+                && self.actor(actor_side).identity.talents.contains(&206)
+                && self.actor(actor_side).beng.gun_stance > 0
+            {
+                self.modify_actor_hp(actor_side, -15, false, false);
+            } else {
+                let vine = self.actor(opponent_side(actor_side)).music.immortal_binding_vine;
+                if vine > 0 {
+                    self.add_actor_negative_status(actor_side, 105, vine);
+                }
+                return false;
             }
-            return false;
         }
 
         if self.dream_mirage_extra_action_locked(actor_side) && !binding_bypass {

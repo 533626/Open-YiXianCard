@@ -406,6 +406,9 @@ impl Eq for RuntimeCard {}
 
 #[derive(Debug, Clone)]
 pub(super) struct ReplayCardSlot {
+    // Submitted id plus explicit permanent changes only. Combat effects may
+    // replace `card` temporarily and must not leak into the next round.
+    pub(super) permanent_id: i64,
     pub(super) card: RuntimeCard,
     pub(super) skipped: bool,
     pub(super) used: bool,

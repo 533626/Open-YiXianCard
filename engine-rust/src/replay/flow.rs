@@ -382,11 +382,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             anima_cost = 0;
         }
         if anima_cost > 0
-            && self
-                .actor(actor_side)
-                .identity
-                .xian_mo_strategies
-                .contains(&23066)
+            && (self.resonance_active(actor_side, 43, 0)
+                || self.actor(actor_side).identity.xian_mo_strategies.contains(&23066))
             && drawn.card.name.contains("木灵")
         {
             wood_spirit_hp_cost = anima_cost * 3;
@@ -483,6 +480,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_ronghui_free_and_easy_tune_transform(actor_side, &mut drawn);
         self.apply_you_ming_xu_hun_quan_replacement(actor_side, &mut drawn);
         self.apply_ronghui_five_emperors_upgrade_transform(actor_side, &mut drawn);
+        if self.actor(actor_side).fate.next_wood_upgrades > 0 && drawn.card.name.contains("木灵") {
+            if let Some(upgraded) = super::original_config::upgrade_original_battle_deck_card(drawn.card.id) {
+                self.actor_mut(actor_side).fate.next_wood_upgrades -= 1;
+                if let Some(slot) = self.actor_mut(actor_side).deck.slots.get_mut(drawn.source_slot) {
+                    slot.card = upgraded.clone().into();
+                }
+                drawn.card = upgraded.into();
+            }
+        }
         self.apply_generating_interaction_upgrade(actor_side, &mut drawn);
         self.apply_immortal_egg_yolk_zongzi_upgrade(actor_side, &mut drawn);
         // Execute：13003 检查在前，画龙检查在后。
@@ -697,6 +703,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         // BattleExecuter.cs:2477: the 31015 mark is written only on the
         // action-again leg (!flag3 cards break before reaching it).
+        if continue_acting && self.resonance_active(actor_side, 7, 13) {
+            self.actor_mut(actor_side).turn.ignore_defense_attacks += 1;
+        }
         if continue_acting && self.is_xian_mo_effective(actor_side, 31015, 13) {
             self.actor_mut(super::support::opponent_side(actor_side))
                 .fate
@@ -1044,6 +1053,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     fn pay_card_hp_cost(&mut self, actor_side: PlayerSide, hp_cost: i64) {
         if self.actor(actor_side).identity.talents.contains(&174) {
             self.modify_actor_max_hp(actor_side, -hp_cost);
+            if self.resonance_active(actor_side, 54, 0) {
+                self.modify_actor_max_hp(super::support::opponent_side(actor_side), -hp_cost);
+            }
             return;
         }
         self.modify_actor_hp(actor_side, -hp_cost, true, true);

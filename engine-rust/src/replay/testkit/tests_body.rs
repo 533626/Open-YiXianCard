@@ -26,6 +26,161 @@ fn custom_card(id: i64, base_id: i64, name: &str) -> CardDefinition {
     super::test_support::test_card(id, base_id, name)
 }
 
+fn with_resonance(id: i64, round: i64) -> ReplayState {
+    let mut p1 = player(deck_with(vec![basic_attack()]));
+    p1.talent_resonance_id = Some(id);
+    let mut state = ReplayState::test_from_fixture(&fixture(p1, player(deck_with(vec![basic_attack()]))));
+    state.battle_round = Some(round);
+    state
+}
+
+#[test]
+fn resonance_resource_bonuses_respect_first_positive_gain_and_round() {
+    let side = PlayerSide::P1;
+    let mut attack = with_resonance(73, 13);
+    assert_eq!(attack.gain_attack_bonus(side, 0), 0);
+    assert_eq!(attack.gain_attack_bonus(side, 2), 3);
+    assert_eq!(attack.gain_attack_bonus(side, 2), 2);
+    let mut defense = with_resonance(75, 11);
+    assert_eq!(defense.gain_defense(side, 0).visible_delta, 0);
+    assert_eq!(defense.gain_defense(side, 1).visible_delta, 11);
+    assert_eq!(defense.gain_defense(side, 1).visible_delta, 1);
+    let mut small = with_resonance(20, 15);
+    for _ in 0..2 {
+        assert_eq!(small.gain_defense(side, 2).visible_delta, 3);
+    }
+    for (round, expected) in [(12, 2), (13, 4)] {
+        let mut anima = with_resonance(77, round);
+        let before = anima.p1.core.anima;
+        anima.gain_anima(side, 1);
+        anima.gain_anima(side, 1);
+        assert_eq!(anima.p1.core.anima - before, expected);
+    }
+}
+
+#[test]
+fn resonance_30_resets_per_turn_and_119_uses_threshold_before_gain() {
+    let side = PlayerSide::P1;
+    let mut state = with_resonance(30, 6);
+    let before = state.p1.core.anima;
+    state.gain_hexagram(side, 1);
+    state.gain_hexagram(side, 1);
+    assert_eq!(state.p1.core.anima, before + 1);
+    state.apply_turn_end_phases(side);
+    state.gain_hexagram(side, 1);
+    assert_eq!(state.p1.core.anima, before + 2);
+    let mut star = with_resonance(119, 7);
+    star.p1.identity.talents = vec![61].into();
+    star.p1.astrology.star_power = 4;
+    star.gain_hexagram(side, 2);
+    assert_eq!(star.p1.astrology.star_power, 5);
+    star.gain_hexagram(side, 1);
+    assert_eq!(star.p1.astrology.star_power, 5);
+}
+
+#[test]
+fn resonance_25_and_70_work_on_the_opponents_negative_status() {
+    for (id, expected) in [(25, 4), (70, 3)] {
+        let mut state = with_resonance(id, 13);
+        state.add_actor_negative_status(PlayerSide::P2, 100, 1);
+        state.add_actor_negative_status(PlayerSide::P2, 100, 1);
+        assert_eq!(state.p2.status.internal_injury, expected);
+        assert_eq!(state.p1.status.internal_injury, 0);
+    }
+}
+
+#[test]
+fn resonance_limit_increase_precedes_momentum_overflow_and_excess_physique_heals() {
+    let side = PlayerSide::P1;
+    let mut state = with_resonance(81, 8);
+    state.p1.beng.momentum_limit = 3;
+    state.p1.beng.momentum = 3;
+    let before = state.p1.core.defense;
+    state.modify_momentum(side, 3);
+    assert_eq!(state.p1.beng.momentum_limit, 4);
+    assert_eq!(state.p1.beng.momentum, 4);
+    assert_eq!(state.p1.core.defense - before, 2);
+    let mut body = with_resonance(82, 13);
+    body.p1.core.hp = 20;
+    body.p1.core.physique = body.p1.core.physique_limit;
+    body.apply_physique_amount(side, 3);
+    assert_eq!(body.p1.core.hp, 26);
+}
+
+#[test]
+fn resonance_first_resource_thresholds_are_not_repeated() {
+    let side = PlayerSide::P1;
+    for (id, round, expected) in [(52, 10, 3), (52, 11, 4), (55, 12, 3), (55, 13, 4), (67, 11, 3)] {
+        let mut state = with_resonance(id, round);
+        state.p1.beng.momentum = 0;
+        state.p1.beng.momentum_limit = 10;
+        for _ in 0..2 {
+            match id {
+                52 => { state.modify_momentum(side, 1); }
+                55 => { state.add_actor_negative_status(side, 367, 1); }
+                _ => state.gain_hexagram(side, 1),
+            }
+        }
+        assert_eq!(state.p1.beng.momentum + state.p1.status.meditation + state.p1.astrology.hexagram, expected);
+    }
+}
+
+#[test]
+fn resonance_activation_counts_each_element_and_distinguishes_fire() {
+    let side = PlayerSide::P1;
+    let mut state = with_resonance(124, 1);
+    state.p1.identity.talents = vec![112].into();
+    for _ in 0..3 {
+        state.activate_element(side, Element::Earth);
+    }
+    assert_eq!(state.p1.core.defense, 24);
+    let mut state = with_resonance(47, 12);
+    state.p1.identity.talents = vec![138].into();
+    let before = state.p2.core.hp;
+    state.activate_element(side, Element::Fire);
+    state.activate_element(side, Element::Water);
+    assert_eq!(before - state.p2.core.hp, 9 + 5);
+    let mut state = with_resonance(34, 14);
+    let before = state.p1.core.hp;
+    state.activate_element(side, Element::Metal);
+    state.activate_element(side, Element::Earth);
+    assert_eq!(state.p1.core.hp, before - 5);
+    assert_eq!(state.p1.turn.extra_actions, 1);
+}
+
+#[test]
+fn resonance_attack_bonuses_and_defense_carry_are_gated() {
+    let side = PlayerSide::P1;
+    for id in [53, 68] {
+        let mut state = with_resonance(id, 9);
+        state.p1.status.external_injury = 2;
+        state.p1.astrology.star_power = 2;
+        state.p1.astrology.star_slots.clear();
+        let before = state.p2.core.hp;
+        state.apply_attack(side, 3, 0);
+        assert_eq!(before - state.p2.core.hp, 5);
+    }
+    let mut state = with_resonance(63, 13);
+    state.apply_turn_end_phases(side);
+    assert_eq!(state.p1.core.defense, 0);
+    state.gain_defense(side, 1);
+    state.apply_turn_end_phases(side);
+    assert_eq!(state.p1.core.defense, 4);
+}
+
+#[test]
+fn resonance_72_below_half_heals_exactly_once() {
+    let mut state = with_resonance(72, 13);
+    state.p1.core.max_hp = 80;
+    state.p1.core.hp = 40;
+    state.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!(state.p1.core.hp, 40);
+    state.p1.core.hp = 10;
+    state.apply_turn_start_phases(PlayerSide::P1);
+    state.apply_turn_start_phases(PlayerSide::P1);
+    assert_eq!(state.p1.core.hp, 30);
+}
+
 #[test]
 fn drunken_fist_stance_flaw_consumes_star_erosion() {
     let p1 = player(deck_with(vec![original_card(10_000_090)]));

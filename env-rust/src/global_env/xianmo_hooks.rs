@@ -634,7 +634,11 @@ impl MatchState {
                     let threshold = info.other_params.first().copied().unwrap_or(8);
                     let count = info.other_params.get(1).copied().unwrap_or(1);
                     if threshold > 0 && s.refine_count % threshold == 0 {
-                        draw_from_study = count;
+                        if s.talent_resonance_id == Some(114) && matches!(s.refine_count / threshold, 4 | 6) {
+                            s.hand.push(12);
+                        } else {
+                            draw_from_study = count;
+                        }
                     }
                 }
                 for (tid, default_cap, name_tok, trait_tok, step_gain) in [
@@ -780,7 +784,12 @@ impl MatchState {
             if let Some(info) = table.find_by_talent_id(&self.seats[seat].talents, 29) {
                 let threshold = info.other_params.first().copied().unwrap_or(8);
                 if threshold > 0 && self.seats[seat].refine_count % threshold == 0 {
-                    draws = info.other_params.get(1).copied().unwrap_or(1);
+                    let s = &mut self.seats[seat];
+                    if s.talent_resonance_id == Some(114) && matches!(s.refine_count / threshold, 4 | 6) {
+                        s.hand.push(12);
+                    } else {
+                        draws = info.other_params.get(1).copied().unwrap_or(1);
+                    }
                 }
             }
         }
@@ -895,11 +904,12 @@ impl MatchState {
             let s = &mut self.seats[seat];
             s.xian_mo.wujian_learned.push(chosen);
             if self.cards.as_ref().is_some_and(|ct| ct.realm(chosen) <= s.level) {
-                s.hand.push(chosen);
+                s.hand.push(s.lesson_grant(self.cards.as_deref(), chosen));
             } else {
                 // Release this exact choice on reaching its realm. Other lessons
                 // (e.g. 7015) may already occupy the fourth learned-sword slot.
                 s.daoyun_owed.push(chosen);
+                s.xian_mo.wujian_pending.push(chosen);
             }
             s.xian_mo.pending_card_pick = None;
             return Ok(());

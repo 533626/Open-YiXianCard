@@ -34,6 +34,7 @@ mod identity;
 mod mechanism_state;
 pub(crate) use active_mechanisms::ActiveMechanisms;
 mod battle_start;
+mod resonance_start;
 mod body;
 mod card_effect_catalog;
 mod card_routing;
@@ -185,6 +186,9 @@ mod tests_life_settle;
 #[cfg(test)]
 #[path = "replay/testkit/tests_ranked_server.rs"]
 mod tests_ranked_server;
+#[cfg(test)]
+#[path = "replay/testkit/tests_resonance_start.rs"]
+mod tests_resonance_start;
 #[cfg(test)]
 #[path = "replay/testkit/tests_original_grants.rs"]
 mod tests_original_grants;
@@ -662,6 +666,7 @@ struct ReplayFateTalentState {
     graft_flowers_to_tree: i64,
     paint_finishing_touch: i64,
     generating_interaction_upgrade: i64,
+    next_wood_upgrades: i64,
     tide: i64,
     spirit_gathering_mindset: i64,
     swift_sword_shadow: i64,
@@ -938,6 +943,7 @@ struct ReplayTurnState {
     ignore_defense_attacks: i64,
     ignore_guard_attacks: i64,
     ignore_weakness_attacks: i64,
+    ignore_attack_reduction: bool,
     next_attack_shatter_defense: i64,
     attack_segments_performed: i64,
     battle_attack_segments_total: i64,

@@ -113,6 +113,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             ranked_server_rules: fixture.source.as_ref().is_some_and(|source| {
                 source.ranked_server_rules && source.game_mode == Some(3)
             }),
+            ranked_hexagram_protocol: match fixture.source.as_ref() {
+                // Previously exported ranked fixtures have no protocol field.
+                Some(s) if s.ranked_server_rules && s.game_mode == Some(3) => s
+                    .ranked_hexagram_protocol
+                    .unwrap_or(crate::fixture::RankedHexagramProtocol::Legacy),
+                _ => crate::fixture::RankedHexagramProtocol::Current,
+            },
             current_actor: fixture.first_player_side,
             actor_turn: 0,
             max_actor_turns: fixture

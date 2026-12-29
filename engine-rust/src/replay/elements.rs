@@ -215,6 +215,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         let grid_zero = !temporary_replay && slot == 0;
         let cloud_sword = has_sword && is_cloud_sword(self.actor(actor_side), card);
+        if cloud_sword && self.resonance_active(actor_side, 64, 8) {
+            self.actor_mut(actor_side).sword.water_month_sword_formation += 1;
+        }
         if grid_zero || cloud_sword {
             // CardActionBase dispatches 57 and 69 in public talent order.
             // Keep each ModifyDef call: 33003 floors the first gain only.
@@ -230,7 +233,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     30_069 if cloud_sword => 3,
                     _ => continue,
                 };
-                self.gain_defense(actor_side, defense);
+                let bonus = talent % 10_000 == 69 && self.resonance_active(actor_side, 64, 0);
+                self.gain_defense(actor_side, defense + i64::from(bonus));
                 if talent % 10_000 == 57 {
                     self.actor_mut(actor_side).sword.water_month_sword_formation += 1;
                 }

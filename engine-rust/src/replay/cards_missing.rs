@@ -174,13 +174,25 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 守株待兔 Card_42: def, then a percent roll permanently
                 // turns this slot into 影枭兔 (inert this battle).
                 self.apply_configured_defense(actor_side, card);
-                if self.consume_card_random(actor_side, card.id) < param0(card) {
-                    let target_id = 990_00210 + super::support::card_rarity(card) * 10_000;
+                if self.consume_card_random(actor_side, card.id) < param0(card)
+                    && !self.effect_invocation_stack.iter().any(|frame| {
+                        frame.kind == super::effect_invocation::EffectInvocationKind::Temporary
+                    })
+                {
+                    let target_id = 99_000_210 + card_rarity(card) * 10_000;
                     if let Some(definition) =
                         super::original_config::original_card_definition(target_id)
                     {
-                        let slot_ref =
-                            &mut self.actor_mut(actor_side).deck.slots[slot];
+                        let Some(slot_ref) = self.actor_mut(actor_side).deck.slots.get_mut(slot)
+                        else {
+                            return Some(false);
+                        };
+                        if normalized_base_id(&slot_ref.card) != 42 {
+                            return Some(false);
+                        }
+                        if super::support::normalize_base_id(slot_ref.permanent_id) == 42 {
+                            slot_ref.permanent_id = target_id;
+                        }
                         slot_ref.card = definition.into();
                     }
                 }

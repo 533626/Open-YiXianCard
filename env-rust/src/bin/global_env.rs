@@ -515,7 +515,7 @@ fn serve(root: &str) -> Result<(), String> {
             .to_string(),
             Some("arrange") => arrange::run(workspaces.get_mut(&ws), &req)
                 .unwrap_or_else(|error| err_json(&error)),
-            Some("reset") => {
+            Some("reset") => (|| -> Result<String, String> {
                 let configs: Vec<MatchConfig> =
                     serde_json::from_value(req["configs"].clone()).map_err(|e| e.to_string())?;
                 let fitted_weights = req
@@ -523,19 +523,29 @@ fn serve(root: &str) -> Result<(), String> {
                     .and_then(|v| v.as_bool())
                     .unwrap_or_else(yixian_env::global_env::fitted_pool_weights_enabled);
                 let mut batch = BatchEnv::reset(configs).map_err(|e| e.to_string())?;
-                for m in &mut batch.matches {
+                for (idx, m) in batch.matches.iter_mut().enumerate() {
                     m.attach(&mut tables).map_err(|e| e.to_string())?;
                     if fitted_weights {
                         for p in m.pools.iter_mut().flatten() {
                             p.fitted_weights = true;
                         }
                     }
+                    // Optional per-match selections. Zero leaves the seat unchanged.
+                    if let Some(ids) = req["configs"][idx].get("talentResonances") {
+                        let ids: [i64; SEAT_COUNT] = serde_json::from_value(ids.clone())
+                            .map_err(|e| format!("configs[{idx}].talentResonances: {e}"))?;
+                        for (seat, id) in ids.into_iter().enumerate() {
+                            if id != 0 {
+                                m.select_resonance(seat, id).map_err(|e| e.to_string())?;
+                            }
+                        }
+                    }
                     m.ensure_windows();
                 }
                 let rows = ViewRows::for_policy(&batch, &req)?;
                 workspaces.insert(ws, batch);
-                rows.response(Receipt::Reset {})?
-            }
+                rows.response(Receipt::Reset {})
+            })().unwrap_or_else(|e| err_json(&e)),
             Some("fork") => fork_workspace(&mut workspaces, &req).unwrap_or_else(|e| err_json(&e)),
             Some("drop_workspace") => {
                 let dropped = workspaces.remove(&ws).is_some();

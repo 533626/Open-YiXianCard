@@ -293,6 +293,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 after: before,
             };
         }
+        if status == 100 && self.resonance_active(opponent_side(actor_side), 25, 12) {
+            amount += 1;
+        }
+        if status == 367 && self.take_resonance_once(actor_side, 55, 0) {
+            amount += if self.resonance_active(actor_side, 55, 13) { 2 } else { 1 };
+        }
         if matches!(status, 100 | 105) {
             amount += self
                 .dream_mirage_value(
@@ -467,6 +473,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.apply_ronghui_negative_status_mirror(actor_side, status, actual);
         self.apply_yin_fu_jue_zhen_reflect(actor_side, status, actual);
         self.apply_xian_mo_31045_negative_gain(actor_side, status, actual);
+        if status != 367 && actual > 0 && self.take_resonance_once(opponent_side(actor_side), 70, 13) {
+            self.add_actor_negative_status(actor_side, 100, 1);
+        }
         NegativeStatusMutationReceipt {
             status,
             requested,
@@ -701,6 +710,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         }
         self.increment_element_activation_count(actor_side, element);
+        if self.actor(actor_side).turn.extra_actions <= 0
+            && self.actor(actor_side).turn.action_again_count < self.dream_mirage_action_again_limit(actor_side)
+            && self.take_resonance_once(actor_side, 34, 14)
+        {
+            self.modify_actor_hp(actor_side, -5, false, false);
+            self.modify_extra_actions(actor_side, 1);
+        }
         self.apply_talent_79_element_activation_reward(actor_side);
         if self
             .actor(actor_side)
@@ -716,7 +732,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .primordial_infinity_formation -= 1;
             self.modify_extra_actions(actor_side, 1);
         }
-        self.apply_talent_138_element_activation(actor_side);
+        self.apply_talent_138_element_activation(actor_side, element);
         if self.actor(actor_side).elements.seal_suppressing_mindset > 0 {
             self.trigger_seal_suppressing_mindset(actor_side);
         }
@@ -837,6 +853,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             super::Element::Earth => self.actor_mut(actor_side).elements.activated_earth = after,
         }
         self.record_counter_transition(actor_side, "五行", key, label, before, after);
+        if after == 2 && self.resonance_active(actor_side, 124, 0) {
+            self.trigger_five_elements_primordial_spirit(actor_side, element);
+        }
         if after > 1
             && self
                 .actor(actor_side)
@@ -873,9 +892,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         self.activate_element(actor_side, element);
     }
 
-    pub(super) fn apply_talent_138_element_activation(&mut self, actor_side: PlayerSide) {
+    fn apply_talent_138_element_activation(&mut self, actor_side: PlayerSide, element: super::Element) {
         if self.actor(actor_side).identity.talents.contains(&138) {
-            let amount = 3;
+            let mut amount = 3;
+            if element == super::Element::Fire && self.resonance_active(actor_side, 47, 0) {
+                amount += 4;
+            }
+            if self.resonance_active(actor_side, 47, 12) {
+                amount += 2;
+            }
             self.modify_target_hp(actor_side, -amount);
             self.modify_target_max_hp(actor_side, -amount);
         }
@@ -1023,6 +1048,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             || super::cards_synthetic_oracle_verified_secret_misc::first_strike_enables_rear_move(
                 self.actor(actor_side),
             );
+        if !succeeded && self.resonance_active(actor_side, 69, 10) {
+            let flags = &mut self.actor_mut(actor_side).identity.talent_resonance_temp_flags;
+            if let Some(pos) = flags.iter().position(|&id| id == 69) {
+                flags.swap_remove(pos);
+                succeeded = true;
+            }
+        }
         if !succeeded && self.actor(actor_side).fate.next_rear_move_bypass > 0 {
             self.actor_mut(actor_side).fate.next_rear_move_bypass -= 1;
             succeeded = true;

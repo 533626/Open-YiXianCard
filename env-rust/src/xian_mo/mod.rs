@@ -817,6 +817,10 @@ pub struct XianMoState {
     /// picks): the 23044 refine hook and the `7073` pick read this.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wujian_learned: Vec<i64>,
+    /// Extra lessons (190) still waiting in daoyun_owed. Other grants can
+    /// owe the same sword but must not receive the lesson's star bonus.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wujian_pending: Vec<i64>,
     /// 23040 bonus trigger charges for TALENT_129 (`+op[0]` at
     /// select, `+1` after every battle loss), added to the talent's
     /// own trigger cap in `step_replace`.

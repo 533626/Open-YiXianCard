@@ -1,8 +1,12 @@
 fn attached(seed: u64) -> MatchState {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
     let mut c = config(seed);
     c.season_mechanism = 10;
+    attach_wave11(c)
+}
+
+fn attach_wave11(c: MatchConfig) -> MatchState {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
     let mut m = MatchState::new(c).unwrap();
     m.attach(&mut tables).unwrap();
     m
@@ -27,6 +31,241 @@ fn fusable_card(m: &MatchState) -> i64 {
         .filter(|&c| crate::cards::hand_fuse_valid(table, c))
         .min()
         .expect("a fusable card exists")
+}
+
+#[test]
+fn wave11_special_mode_271_uses_entry_balance_before_first_move_rewards() {
+    use crate::matchmaking::MatchPair;
+    use yixian_engine::PlayerSide::P1;
+    let mut m = attached(271);
+    m.phase = GamePhase::Battle;
+    for i in [0, 1] {
+        m.seats[i].talents = vec![271];
+        m.seats[i].chance = i as i64;
+        m.seats[i].grid = vec![2, 0, 0];
+    }
+    hold(&mut m, 0, 7110);
+    let pair = MatchPair { p1: 0, p2: 1, is_mirror: false };
+    let report = m.run_battle(&m.build_battle_fixture(0, 1, P1).unwrap()).unwrap();
+    m.settle_battle_summary(pair, P1, &report).unwrap();
+    assert_eq!((m.seats[0].chance, m.seats[1].chance), (2, 1));
+}
+
+#[test]
+fn wave11_special_mode_card_grants_and_scholar_choices() {
+    let mut m = attached(275);
+    for (id, expected) in [(263, 7_020_009), (264, 376), (272, 446), (274, 20_022), (276, 447)] {
+        m.phase = GamePhase::TalentSelect;
+        let s = &mut m.seats[0];
+        s.talents.clear();
+        s.hand.clear();
+        s.level = 2;
+        s.talent_candidates = vec![id];
+        if matches!(id, 263 | 264) { s.special_talent_cards = vec![expected]; }
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].hand, vec![expected], "{id}");
+    }
+    m.phase = GamePhase::TalentSelect;
+    let panel = m.special_talent_choices(0, 275).unwrap();
+    assert_eq!(panel.len(), 20);
+    let s = &mut m.seats[0];
+    s.hand.clear();
+    s.talent_candidates = vec![275];
+    s.special_talent_cards = vec![panel[7], panel[12]];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let s = &m.seats[0];
+    assert_eq!(s.hand, vec![panel[7], panel[12]]);
+    assert!(s.hand.iter().all(|&c| crate::cards::card_star(c) == 3));
+    assert_eq!(s.effective_physique_cap(), 100);
+    assert_eq!(s.perms[PHYSIQUE], 100);
+}
+
+#[test]
+fn wave11_special_mode_unseal_and_recurring_dragon_scales() {
+    let mut m = attached(265);
+    m.seats[0].hand.clear();
+    m.seats[0].grid = vec![10_371];
+    m.grant_special_talent(0, 265).unwrap();
+    assert_eq!(m.seats[0].grid, vec![10_372]);
+    assert!(m.seats[0].hand.is_empty());
+    m.grant_special_talent(0, 265).unwrap();
+    let cards = m.cards.as_deref().unwrap();
+    assert_eq!(m.seats[0].hand.len(), 5);
+    for element in ["木灵", "火灵", "土灵", "金灵", "水灵"] {
+        assert!(m.seats[0].hand.iter().any(|&id| cards.get(id).unwrap().name.contains(element)));
+    }
+    m.seats[0].talents = vec![27, 222];
+    m.seats[0].grid = vec![1_000_001];
+    m.apply_win(0, Some(98));
+    assert_eq!(m.seats[0].grid, vec![1_010_001]);
+    m.apply_win(0, Some(80));
+    assert_eq!(m.seats[0].grid, vec![1_010_001]);
+    m.apply_win(0, Some(20));
+    assert_eq!(m.seats[0].grid, vec![1_020_001]);
+}
+
+#[test]
+fn wave11_relearn_16_multiple_lessons_retain_received_cards_and_defer_future_grants() {
+    let mut cfg = config(16);
+    cfg.season_mechanism = XIAN_MO_SEASON_MECHANISM;
+    cfg.roster[0] = ProfileId::new(1_000_006, 1).unwrap();
+    let mut m = attach_wave11(cfg);
+    m.phase = GamePhase::Arrange;
+    let s = &mut m.seats[0];
+    s.exp = 40;
+    s.level = 4;
+    s.talents = vec![189, 190];
+    s.hand = vec![1_000_026, 1_000_028];
+    s.xian_mo.wujian_learned = vec![1_000_026, 1_000_039, 1_000_042, 1_000_028];
+    s.wujian_cards = [0, 0, 1_000_042];
+    s.resonance_cards = vec![1_000_026, 1_000_043];
+    assert!(m.select_resonance(0, 16).is_err());
+    assert_eq!(m.seats[0].talent_resonance_id, None);
+    m.seats[0].resonance_cards = vec![1_000_040, 1_000_043];
+    m.select_resonance(0, 16).unwrap();
+    let s = &m.seats[0];
+    assert_eq!(s.exp, 38);
+    assert_eq!(s.hand, vec![1_000_026, 1_000_028, 1_000_040]);
+    assert_eq!(s.xian_mo.wujian_learned, vec![1_000_040, 1_000_039, 1_000_042, 1_000_043]);
+    assert_eq!(s.xian_mo.wujian_pending, vec![1_000_043]);
+    assert!(s.daoyun_owed.contains(&1_000_043));
+}
+
+#[test]
+fn wave11_sever_115_removes_first_realm_from_both_zones_and_pays_only_for_missing_slots() {
+    let mut cfg = config(115);
+    cfg.season_mechanism = XIAN_MO_SEASON_MECHANISM;
+    cfg.roster[0] = ProfileId::new(1_000_001, 1).unwrap();
+    let mut m = attach_wave11(cfg);
+    m.phase = GamePhase::TalentSelect;
+    let s = &mut m.seats[0];
+    s.talent_resonance_id = Some(115);
+    s.level = 4;
+    s.career_id = Some(1);
+    s.talents = vec![18];
+    s.exp = 60;
+    s.hand = vec![1_010_002];
+    s.grid = vec![1_000_001, 1_000_039, 0];
+    s.talent_candidates = vec![42];
+    s.resonance_removals = vec![1_000_001, 1_010_002];
+    s.resonance_cards = vec![1_010_039, 1_000_050];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let s = &m.seats[0];
+    assert_eq!(s.exp, 58);
+    assert_eq!(s.grid, vec![0, 1_000_039, 0]);
+    assert_eq!(&s.hand[..2], &[1_010_039, 1_000_050]);
+    assert_eq!(s.hand.len(), 4);
+    assert!(s.hand.iter().all(|&c| m.cards.as_ref().unwrap().realm(c) > 1));
+    let owned = m.pools[0].as_ref().unwrap().remaining_for_seat(1, s.career_id);
+    assert!(owned.iter().all(|(&id, &n)| m.cards.as_ref().unwrap().realm(id) != 1 || n == 0));
+}
+
+#[test]
+fn wave11_blood_damage_tracks_total_draws_and_uses_the_pre_win_tier() {
+    let mut m = attached(116);
+    let s = &mut m.seats[0];
+    s.talents = vec![114, 115];
+    s.blood_damage_draws = 2;
+    s.blood_damage_counter = 18;
+    s.talent_resonance_id = Some(116);
+    m.select_blood_resonance(0, 116);
+    m.trigger_blood_damage(0, 1);
+    assert_eq!(m.seats[0].blood_damage_counter, 0);
+    assert_eq!(m.seats[0].blood_damage_draws, 3);
+    assert_eq!(m.seats[0].resonance_flags["116"], 1);
+    m.trigger_blood_damage(0, 51);
+    assert_eq!(m.seats[0].blood_damage_counter, 0);
+    assert_eq!(m.seats[0].blood_damage_draws, 5);
+    assert_eq!(m.seats[0].resonance_flags["116"], 2);
+}
+
+#[test]
+fn wave11_blood_burn_at_floor_is_not_a_victory() {
+    let mut m = attached(23);
+    m.config.max_rounds = 20;
+    m.phase = GamePhase::RoundSettle;
+    let s = &mut m.seats[0];
+    s.talents = vec![114, 115];
+    s.life = 31;
+    s.blood_damage_counter = 20;
+    s.talent_resonance_id = Some(23);
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].life, 30);
+    assert_eq!(m.seats[0].blood_damage_draws, 1);
+    assert_eq!(m.seats[0].blood_damage_counter, 0);
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].life, 30);
+    assert_eq!(m.seats[0].blood_damage_counter, 8);
+}
+
+#[test]
+fn wave11_blood_guards_expire_and_do_not_spend_ordinary_locks() {
+    let mut m = attached(106);
+    let s = &mut m.seats[0];
+    s.life = 8;
+    s.talents = vec![19, 7, 151];
+    s.talent_resonance_id = Some(106);
+    s.blood_loss_counter = 6;
+    let size = s.hand.len();
+    m.select_blood_resonance(0, 106);
+    assert_eq!(m.apply_exact_battle_loss(0, 1, 7, Some(7), false).unwrap(), 0);
+    let s = &m.seats[0];
+    assert_eq!((s.life, s.blood_loss_counter, s.hand.len()), (8, 0, size + 2));
+    assert_eq!(s.loss_chance_counter, 0);
+    assert_eq!(s.resonance_flags["106"], 1);
+    assert!(!s.life_lock_used);
+    assert_eq!(m.apply_exact_battle_loss(0, 1, 7, Some(7), false).unwrap(), 7);
+    assert!(m.seats[0].life_lock_used);
+    m.seats[1].life = 90;
+    m.seats[1].talent_resonance_id = Some(27);
+    m.select_blood_resonance(1, 27);
+    assert_eq!(m.seats[1].life, 110);
+    m.apply_win(1, None);
+    assert_eq!(m.seats[1].resonance_flags["27"], 0);
+    m.apply_life_damage(1, 7).unwrap();
+    assert_eq!(m.seats[1].life, 103);
+}
+
+#[test]
+fn wave11_study_fourth_and_sixth_replacement() {
+    let mut m = attached(114);
+    m.phase = GamePhase::Arrange;
+    m.seats[0].talents = vec![29];
+    m.seats[0].talent_resonance_id = Some(114);
+    for trigger in [4, 5, 6] {
+        m.seats[0].refine_count = 8 * trigger - 1;
+        m.seats[0].hand = vec![2];
+        m.step(0, GlobalAction::Refine { hand_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].hand.len(), 1);
+        assert_eq!(m.seats[0].hand[0] == 12, trigger != 5);
+    }
+}
+
+#[test]
+fn wave11_lamp_28_awakening_replaces_immediate_and_recurring_draw() {
+    for (round, strategy, cost, fixed) in [(11, false, 1, 0), (12, false, 1, 1), (12, true, 0, 0)] {
+        let mut m = attached(118);
+        m.config.max_rounds = 20;
+        m.round = round;
+        m.phase = GamePhase::TalentSelect;
+        if strategy { hold(&mut m, 0, 7107); }
+        let s = &mut m.seats[0];
+        s.hand.clear();
+        s.level = 5;
+        // Isolate 28 from talent 37's separate breakthrough grant.
+        s.talents.clear();
+        s.talent_resonance_id = Some(118);
+        s.talent_candidates = vec![28];
+        s.exp = 90;
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].exp, 90 - cost);
+        assert_eq!(m.seats[0].hand.len(), usize::from(!strategy));
+        assert_eq!(m.seats[0].hand.iter().filter(|&&c| c == 46).count(), fixed);
+        m.phase = GamePhase::RoundSettle;
+        m.settle_round().unwrap();
+        assert_eq!(m.seats[0].hand.iter().filter(|&&c| c == 46).count(), fixed + 1);
+    }
 }
 
 fn sword_base(m: &MatchState, realm: i64) -> i64 {
@@ -274,6 +513,48 @@ fn wave11_23048_breakthrough_pick_and_23077_star_up() {
 }
 
 #[test]
+fn wave11_112_lesson_uses_sustain_type_and_preserves_learned_ids() {
+    let mut m = attached(11012);
+    m.seats[0].level = 3;
+    m.seats[0].talent_resonance_id = Some(112);
+    m.seats[0].wujian_cards[1] = 1_000_065;
+    m.seats[0].xian_mo.wujian_learned = vec![1_000_065];
+    m.seats[0].hand.clear();
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![66];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, [1_020_065]);
+    // 水月剑阵 mentions a duration, but is not a 持续 card.
+    crate::xian_mo::open_static_pick(&mut m.seats[0].xian_mo, 190, vec![1_000_041]);
+    m.phase = GamePhase::Arrange;
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, [1_020_065, 1_010_041]);
+    assert_eq!(m.seats[0].xian_mo.wujian_learned, [1_000_065, 1_000_041]);
+}
+
+#[test]
+fn wave11_23077_applies_when_190_is_delivered_but_not_to_an_unrelated_copy() {
+    let mut m = attached(11013);
+    let sword = 1_000_026;
+    m.seats[0].hand.clear();
+    m.seats[0].level = 2;
+    m.seats[0].daoyun_owed = vec![sword];
+    m.seats[0].wujian_cards = [0; 3];
+    crate::xian_mo::open_static_pick(&mut m.seats[0].xian_mo, 190, vec![sword]);
+    m.phase = GamePhase::Arrange;
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    assert!(m.seats[0].hand.is_empty());
+    hold(&mut m, 0, 23077);
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![66];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    m.seats[0].hand.sort();
+    assert_eq!(m.seats[0].hand, [sword, sword + 10_000]);
+    assert!(m.seats[0].xian_mo.wujian_pending.is_empty());
+    assert!(m.seats[0].daoyun_owed.is_empty());
+}
+
+#[test]
 fn wave11_23051_breakthrough_extra_draw() {
     let mut m = attached(11010);
     hold(&mut m, 0, 23051);
@@ -359,8 +640,9 @@ fn victory_raises_physique_cap_before_carry_four_times() {
     let side = yixian_engine::SideEndIntents {
         played_base_ids: vec![], played_card_stars: vec![], doubled_effect_base_ids: vec![],
         doubled_effect_stars: vec![], jin_mao_shu_draws: 0, san_wei_huan_replace: 0,
-        end_debuff_stacks: 0, end_physique: 28,
+        end_debuff_stacks: 0, end_anima: 0, end_hexagram: 0, end_physique: 28,
         physique_cap_gain: 0,
+        permanent_changes: Vec::new(),
     };
     for (winner, expected) in [(0,24), (1,24), (0,25), (0,26), (0,27), (0,27)] {
         m.record_battle_win(winner);
@@ -574,8 +856,11 @@ fn final_wave_7121_post_battle_and_cap() {
         jin_mao_shu_draws: 0,
         san_wei_huan_replace: 0,
         end_debuff_stacks: 10,
+        end_anima: 0,
+        end_hexagram: 0,
         end_physique: 0,
         physique_cap_gain: 0,
+        permanent_changes: Vec::new(),
     };
     let hp0 = m.seats[0].extra_max_hp;
     m.apply_battle_end_intents(0, &side, false);

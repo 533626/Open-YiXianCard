@@ -108,6 +108,7 @@ mod tests {
     use crate::replay::{original_config::original_card_definition, support::basic_attack_card};
     fn slot(card: crate::model::CardDefinition) -> ReplayCardSlot {
         ReplayCardSlot {
+            permanent_id: card.id,
             card: card.into(),
             used: false,
             skipped: false,

@@ -18,18 +18,23 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             battle_end_intents: super::BattleEndIntents {
                 p1: self.side_end_intents(
                     PlayerSide::P1,
-                    fixture.players.p1.permanent_buff_temp_datas.get("10024").copied().unwrap_or(0),
+                    &fixture.players.p1,
                 ),
                 p2: self.side_end_intents(
                     PlayerSide::P2,
-                    fixture.players.p2.permanent_buff_temp_datas.get("10024").copied().unwrap_or(0),
+                    &fixture.players.p2,
                 ),
             },
         }
     }
 
-    fn side_end_intents(&self, side: PlayerSide, initial_physique_cap: i64) -> super::SideEndIntents {
+    fn side_end_intents(
+        &self,
+        side: PlayerSide,
+        initial: &crate::fixture::FixturePlayerView<'_>,
+    ) -> super::SideEndIntents {
         let actor = self.actor(side);
+        let initial_physique_cap = initial.permanent_buff_temp_datas.get("10024").copied().unwrap_or(0);
         let mut played: Vec<(i64, i64)> = actor
             .deck
             .slots
@@ -56,8 +61,20 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             jin_mao_shu_draws: actor.chance.jin_mao_shu.max(0),
             san_wei_huan_replace: actor.chance.san_wei_huan_replace.max(0),
             end_debuff_stacks: self.negative_status_stack_count(side),
+            end_anima: actor.core.anima,
+            end_hexagram: actor.astrology.hexagram,
             end_physique: actor.core.physique,
             physique_cap_gain: actor.core.physique_limit - initial_physique_cap,
+            permanent_changes: actor
+                .deck
+                .slots
+                .iter()
+                .zip(initial.cards)
+                .enumerate()
+                .filter_map(|(index, (slot, card))| {
+                    (slot.permanent_id != card.id).then_some((index, card.id, slot.permanent_id))
+                })
+                .collect(),
         }
     }
 
@@ -145,9 +162,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return None;
         }
         let hp_before = self.actor(side).core.hp;
+        let revived = if self.resonance_active(side, 48, 13) { 25 } else { 15 };
         let actor = self.actor_mut(side);
-        actor.core.max_hp = 15;
-        actor.core.hp = 15;
+        actor.core.max_hp = revived;
+        actor.core.hp = revived;
         actor.fate.flame_soul_return = 0;
         let receipt = ReviveReceipt {
             kind: ReviveKind::FlameSoulReturn,

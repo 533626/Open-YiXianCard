@@ -38,6 +38,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
         if self.actor(actor_side).status.cannot_act > 0 {
             self.actor_mut(actor_side).status.cannot_act -= 1;
+            if self.resonance_active(opponent_side(actor_side), 28, 10) {
+                self.add_actor_negative_status(actor_side, 100, 1);
+            }
         } else {
             let mut continue_acting = true;
             let mut actions_this_turn: usize = 0;
@@ -221,9 +224,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     if self.is_xian_mo_effective(actor_side, 31005, 8) {
                         self.actor_mut(actor_side).turn.ignore_defense_attacks += 1;
                     }
+                    let core = &self.actor(actor_side).core;
+                    let heal = core.max_hp / 4;
+                    if core.hp < core.max_hp / 2 && self.take_resonance_once(actor_side, 72, 13) {
+                        self.modify_actor_hp(actor_side, heal, false, false);
+                    }
                 }
                 TurnStartPhase::DefenseDecay => {
-                    if water_month_sword_formation <= 0 {
+                    let keep_defense = self.actor(actor_side).identity.talent_resonance_id == Some(6)
+                        && self.actor(actor_side).core.defense <= 10;
+                    if water_month_sword_formation <= 0 && !keep_defense {
                         // BattleCharacter.cs OnTurnStarted: 衰减走 ModifyDef(-num3)
                         // （合八荒在内退款），随后按毛衰减值 num3 回血，不按退款后净值。
                         let defense_lost = if self.actor(actor_side).chance.di_xuan_gui > 0 {
@@ -357,10 +367,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         } else {
                             1
                         };
+                        let mut injury_damage = internal_injury * multiplier;
+                        if self.resonance_active(actor_side, 136, 6)
+                            && self.actor(actor_side).identity.talents.contains(&206)
+                            && self.actor(actor_side).beng.quan_stance > 0
+                        {
+                            injury_damage -= injury_damage / 2;
+                        }
                         for _ in 0..internal_injury_trigger_count {
                             self.modify_actor_hp(
                                 actor_side,
-                                -(internal_injury * multiplier),
+                                -injury_damage,
                                 false,
                                 false,
                             );
@@ -533,6 +550,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnEndPhase::FateStrategy84SwordIntent => {
+                    if self.resonance_active(actor_side, 3, 8)
+                        && self.actor(actor_side).turn.turn_attack_segments == 0
+                    {
+                        self.modify_sword_intent(actor_side, 1);
+                    }
                     if self.active_mechanisms.has(super::ActiveMechanisms::FATE_STRATEGY)
                         && (self
                             .actor(actor_side)
@@ -545,6 +567,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnEndPhase::Ronghui => {
+                    if self.resonance_active(actor_side, 63, 13) && self.actor(actor_side).core.defense > 0 {
+                        self.gain_defense(actor_side, 3);
+                    }
                     self.observe_turn_end_hook(actor_side, "ronghui", |state| {
                         if !state.active_mechanisms.has(super::ActiveMechanisms::RONGHUI | super::ActiveMechanisms::XIAN_MO) {
                             return;
@@ -760,6 +785,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 TurnEndPhase::LedgerReset => {
+                    self.actor_mut(actor_side)
+                        .identity
+                        .talent_resonance_temp_flags
+                        .retain(|&id| !matches!(id, 30 | 18 | 117 | 11 | 120));
                     self.record_diagnostic(actor_side, |d| {
                         d.momentum_agility_trigger = false;
                     });

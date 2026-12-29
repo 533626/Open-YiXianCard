@@ -165,6 +165,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
             self.apply_innate_mark_element_activation(player_fixture, actor_side);
+            if player_fixture.talent_resonance_id == Some(116) {
+                let flags = player_fixture.resonance_talent_flags.get("116").copied().unwrap_or(0);
+                let gain = if flags & 2 != 0 { 2 } else { flags & 1 };
+                if gain > 0 {
+                    self.gain_attack_bonus(actor_side, gain);
+                }
+            }
+            if player_fixture.talent_resonance_id == Some(122) {
+                let saved = player_fixture.permanent_buff_temp_datas.get("10037").copied().unwrap_or(0);
+                if saved > 0 {
+                    self.gain_hexagram(actor_side, saved);
+                }
+            }
             if player_fixture.talents.contains(&134) {
                 self.gain_guard(actor_side, 1);
             }
@@ -198,6 +211,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     dream_frenzy_sword_zero;
             }
             self.apply_battle_start_divination(actor_side, player_fixture);
+            if let Some(id) = player_fixture.talent_resonance_id {
+                self.apply_opening_resonance(actor_side, player_fixture, id, actor_side != first_side);
+            }
             if player_fixture.fate_strategies.contains(&342) {
                 self.actor_mut(opponent_side(actor_side))
                     .status
@@ -627,7 +643,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     // / BattleCharacter.AddXingWei（:10633）：已是星位时改为「星位聚灵」加 1 灵气。
     // / 天赋 33/106 无条件 AddXingWei(6)，排在开头梦•斗转星移补星位之后
     // / （oracle pa_57eb5dec：p2 第 7 格已是星位，开局 +1 灵气）。
-    fn add_battle_start_talent_star_slot(&mut self, actor_side: PlayerSide, grid: usize) {
+    pub(super) fn add_battle_start_talent_star_slot(&mut self, actor_side: PlayerSide, grid: usize) {
         if self.actor(actor_side).astrology.star_slots.contains(&grid) {
             self.gain_anima(actor_side, 1);
         } else {
@@ -676,6 +692,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .unwrap_or(self.actor(actor_side).core.hp)
         } else {
             self.actor(actor_side).core.hp
+        };
+        // Tiger Body samples HP after its own resonance, before picking a card.
+        let boundary_hp = if player_fixture.talents.contains(&125)
+            && self.resonance_active(actor_side, 127, 0)
+        {
+            let gain = boundary_hp / 12 * if self.resonance_active(actor_side, 127, 15) { 2 } else { 1 };
+            self.modify_actor_max_hp(actor_side, gain);
+            self.modify_actor_hp(actor_side, gain, false, false);
+            boundary_hp + gain
+        } else {
+            boundary_hp
         };
         apply_deck_start_talent_effects(&mut cards, player_fixture, boundary_hp);
         for (slot_index, card) in cards.into_iter().enumerate() {

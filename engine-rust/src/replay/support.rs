@@ -852,7 +852,7 @@ pub(super) fn innate_mark_elements(talents: &[i64]) -> Vec<Element> {
 }
 
 pub(super) fn is_talent_52_replacement_slot(
-    fixture: &FixturePlayer,
+    fixture: &crate::fixture::FixturePlayerView<'_>,
     card: &CardDefinition,
     slot_index: usize,
 ) -> bool {
@@ -861,6 +861,11 @@ pub(super) fn is_talent_52_replacement_slot(
     }
     if normalized_base_id(card) != 0 {
         return false;
+    }
+    if fixture.talent_resonance_id == Some(28)
+        && fixture.cards.first().is_some_and(|card| normalized_base_id(card) == 0)
+    {
+        return slot_index == 0;
     }
     fixture.active_slot_count >= 8 && slot_index == 7
 }

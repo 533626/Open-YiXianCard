@@ -250,12 +250,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             return;
         }
         let target_side = opponent_side(actor_side);
-        let Some(target_card) = self
+        let Some((target_card, permanent_id)) = self
             .actor(target_side)
             .deck
             .slots
             .get(drawn.source_slot)
-            .map(|slot| slot.card.clone())
+            .map(|slot| (slot.card.clone(), slot.permanent_id))
         else {
             return;
         };
@@ -291,6 +291,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .slots
             .get_mut(drawn.source_slot)
         {
+            if slot.permanent_id == FREE_AND_EASY_REPLICA {
+                slot.permanent_id = if super::support::normalize_base_id(permanent_id) == 0 {
+                    286 + permanent_id
+                } else {
+                    permanent_id
+                };
+            }
             slot.card = copied.clone();
         }
         drawn.card = copied;

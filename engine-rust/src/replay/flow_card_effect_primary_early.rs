@@ -68,15 +68,31 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             10 => {
+                let extra = self.actor(actor_side).astrology.star_power >= 0
+                    && self.take_resonance_once(actor_side, 120, 11);
                 let bonus = if self.actor(actor_side).astrology.star_power > 0 {
                     self.modify_star_power(actor_side, -1);
                     param0(card)
                 } else {
                     0
                 };
-                Some(self.attack_by_config(actor_side, card, bonus, slot))
+                let attacked = self.attack_by_config(actor_side, card, bonus, slot);
+                if extra {
+                    self.apply_attack(actor_side, card.attack.unwrap_or(0) + bonus, slot);
+                }
+                Some(attacked)
             }
             19 => {
+                if self.resonance_active(actor_side, 111, 0) {
+                    let actor = self.actor_mut(actor_side);
+                    if actor.identity.talents.contains(&10_093) {
+                        actor.turn.ignore_weakness_attacks += 1;
+                        actor.turn.ignore_attack_reduction = true;
+                    }
+                    if actor.identity.talents.contains(&20_093) {
+                        actor.sword.water_month_sword_formation += 1;
+                    }
+                }
                 let wuji_bonus = if self.actor(actor_side).identity.talents.contains(&30_096) {
                     1
                 } else {
@@ -188,6 +204,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if hp_gain > 0 {
                     self.modify_actor_max_hp(actor_side, hp_gain);
                     self.modify_actor_hp(actor_side, hp_gain, false, false);
+                }
+                if self.resonance_active(actor_side, 121, 7) {
+                    if self.actor(actor_side).core.temp_life > self.actor(opponent_side(actor_side)).core.temp_life {
+                        self.gain_defense(actor_side, 12);
+                    } else {
+                        self.modify_extra_actions(actor_side, 1);
+                    }
+                }
+                if !was_used_before_effect && self.actor(actor_side).identity.talents.contains(&274) {
+                    self.gain_agility(actor_side, 10);
                 }
                 Some(false)
             }
@@ -403,6 +429,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 } else {
                     1
                 };
+                let chai_gain = chai_gain + i64::from(self.resonance_active(actor_side, 93, 6));
                 let before = self.actor(actor_side).fate.dismantle_move;
                 self.actor_mut(actor_side).fate.dismantle_move += chai_gain;
                 let after = self.actor(actor_side).fate.dismantle_move;

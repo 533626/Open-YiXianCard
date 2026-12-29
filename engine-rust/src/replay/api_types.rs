@@ -38,10 +38,17 @@ pub struct SideEndIntents {
     pub san_wei_huan_replace: i64,
     #[serde(default)]
     pub end_debuff_stacks: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub end_anima: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub end_hexagram: i64,
     #[serde(default)]
     pub end_physique: i64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub physique_cap_gain: i64,
+    /// (slot, submitted id, final permanent id) for a real seat's next round.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub permanent_changes: Vec<(usize, i64, i64)>,
 }
 
 fn is_zero(value: &i64) -> bool {

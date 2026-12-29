@@ -14,6 +14,29 @@ struct Talent199Case {
 }
 
 #[test]
+fn resonance_116_uses_battle_flags_and_prefers_the_higher_attack_tier() {
+    let mut fixture = minimal_fixture(
+        filler_cards(basic_attack_test_card()),
+        filler_cards(basic_attack_test_card()),
+        FixtureExpected {
+            winner_side: PlayerSide::P1,
+            actor_turn_count: 1,
+            hp_delta_p1_minus_p2: 0,
+            final_hp: None,
+            final_life: None,
+            life_damage: None,
+        },
+    );
+    fixture.players.p1.talent_resonance_id = Some(116);
+    for (flags, bonus) in [(0, 0), (1, 1), (2, 2), (3, 2)] {
+        fixture.players.p1.resonance_talent_flags.insert("116".into(), flags);
+        let state = ReplayState::test_from_fixture(&fixture);
+        assert_eq!(state.p1.core.attack_bonus, bonus);
+        assert_eq!(state.p2.core.attack_bonus, 0);
+    }
+}
+
+#[test]
 fn fate_strategy_battle_start_hooks_apply_through_fixture_startup() {
     let mut fixture = minimal_fixture(
         filler_cards(basic_attack_test_card()),

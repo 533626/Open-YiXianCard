@@ -47,6 +47,7 @@ pub struct CardInfo {
     pub anima: f64,
     pub attack_count: f64,
     pub physique: f64,
+    pub hp_cost: i64,
     pub career: Option<i64>,
     /// Exclusive owner character (`owner` in CardConfig).
     pub owner: Option<i64>,
@@ -98,6 +99,8 @@ struct CardRow {
     attack_count: Option<f64>,
     #[serde(default)]
     physique: Option<f64>,
+    #[serde(default, rename = "hpCost")]
+    hp_cost: i64,
     #[serde(default)]
     career: Option<EnumValue>,
     #[serde(default)]
@@ -148,6 +151,7 @@ impl CardTable {
                         anima: r.anima.unwrap_or(0.0),
                         attack_count: r.attack_count.unwrap_or(1.0),
                         physique: r.physique.unwrap_or(0.0),
+                        hp_cost: r.hp_cost,
                         career: r.career.as_ref().map(|c| c.value),
                         owner: r.owner,
                         season_mechanics: r.season_mechanics,

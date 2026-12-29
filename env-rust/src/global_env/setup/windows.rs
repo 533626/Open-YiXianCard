@@ -286,6 +286,7 @@ impl MatchState {
                 self.offers.as_deref(),
             );
         }
+        self.seats[seat].ensure_resonance_talent();
     }
 
     pub(super) fn seat_talent_window(

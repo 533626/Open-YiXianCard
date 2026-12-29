@@ -19,10 +19,10 @@ impl MatchState {
         winner: Option<usize>,
     ) -> GlobalResult<i64> {
         if won {
+            if let Some(s) = self.seats.get_mut(seat) {
+                Self::take_red_guard(s);
+            }
             return Ok(0);
-        }
-        if self.seats[seat].xian_mo.held().contains(&23040) {
-            self.seats[seat].xian_mo.curiosity_cap_bonus += 1;
         }
         let mut damage = if self.config.season_mechanism == crate::global_env::NO_SEASON_MECHANISM {
             yixian_engine::replay::LifeSettleDetail::base_for_normal_round(
@@ -52,22 +52,63 @@ impl MatchState {
             }
         }
         self.apply_life_damage(seat, damage)?;
-        self.apply_talent_result(seat, false);
+        self.apply_talent_result(seat, false, round);
         Ok(damage)
     }
 
-    pub(super) fn apply_talent_result(&mut self, seat: usize, won: bool) {
+    pub(super) fn apply_talent_result(&mut self, seat: usize, won: bool, round: u32) {
+        let s = &mut self.seats[seat];
+        if !won {
+            if s.xian_mo.held().contains(&23040)
+                || (s.talent_resonance_id == Some(12) && round >= 3 && s.talents.contains(&129))
+            {
+                s.xian_mo.curiosity_cap_bonus += 1;
+            }
+            if s.talent_resonance_id == Some(49) && round >= 6 {
+                s.apply_physique_gain(1, 0);
+            }
+            if s.talent_resonance_id == Some(97) && s.chance <= 5 {
+                s.chance += 2;
+            }
+        }
         if let Some(table) = &self.talents {
-            let (dc, de, dh) =
-                crate::talents::battle_result_effects(table, &self.seats[seat].talents, won);
-            let s = &mut self.seats[seat];
+            let enhanced = s.talent_resonance_id == Some(134) && round >= 9;
+            if won || (s.talent_resonance_id == Some(134) && s.grid.contains(&0)) {
+                if let Some(info) = table.find_by_talent_id(&s.talents, 183) {
+                    if let [gain, limit, ..] = info.other_params.as_slice() {
+                        if enhanced || s.physique_cap_wins < *limit || s.xian_mo.held().contains(&23062) {
+                            s.physique_cap_wins += 1;
+                            s.apply_physique_gain(gain + i64::from(enhanced), 0);
+                        }
+                    }
+                }
+            }
+            let (dc, de, dh) = crate::talents::battle_result_effects(table, &s.talents, won);
             s.chance += dc;
             s.exp += de;
             s.extra_max_hp += dh;
         }
     }
 
+    fn take_red_guard(s: &mut super::SeatState) -> bool {
+        if s.talent_resonance_id != Some(27) { return false; }
+        let flags = s.resonance_flags.entry("27".into()).or_default();
+        let armed = *flags & 1 != 0;
+        *flags &= !1;
+        armed
+    }
+
+    fn take_blood_guard(s: &mut super::SeatState, lethal: bool) -> bool {
+        if s.talent_resonance_id != Some(106) { return false; }
+        let flags = s.resonance_flags.entry("106".into()).or_default();
+        // Bit 1 is a recorded battle trigger. Bit 0 persists once it has been spent.
+        if *flags & 1 != 0 || !lethal && *flags & 2 == 0 { return false; }
+        *flags = 1;
+        true
+    }
+
     pub fn apply_life_damage(&mut self, seat: usize, damage: i64) -> GlobalResult<()> {
+        let blood_guard;
         let dealt = {
             let s = self
                 .seats
@@ -85,7 +126,10 @@ impl MatchState {
                     dealt /= 2;
                 }
             }
-            if dealt >= 15
+            blood_guard = Self::take_blood_guard(s, s.life > 0 && dealt >= s.life);
+            if Self::take_red_guard(s) || blood_guard {
+                dealt = 0;
+            } else if dealt >= 15
                 && !s.jiangsha_used
                 && self
                     .talents
@@ -100,10 +144,17 @@ impl MatchState {
             dealt
         };
         self.life_loss_downstream(seat, dealt, true);
+        if blood_guard { self.trigger_blood_loss(seat, 30, true); }
         let lock_reward = {
             let s = &self.seats[seat];
-            if s.life > 0 || s.life_lock_used {
+            if s.life > 0 {
                 None
+            } else if s.life_lock_used {
+                self.talents.as_ref().and_then(|t| {
+                    (s.talent_resonance_id == Some(131) && s.remaining_life_lock(154) > 0
+                        && t.held_has_talent_id(&s.talents, 154))
+                        .then(|| crate::talents::life_lock_reward_for(t, &s.talents, 154))
+                })
             } else {
                 self.talents.as_ref().and_then(|t| {
                     if crate::talents::has_life_lock(t, &s.talents) {
@@ -118,7 +169,7 @@ impl MatchState {
             Some(reward) => {
                 if let Some(tid) = crate::talents::life_lock_reward_talent(&reward) {
                     let s = &mut self.seats[seat];
-                    if !s.survival_used.contains(&tid) {
+                    if s.remaining_life_lock(tid) > 0 {
                         s.survival_used.push(tid);
                     }
                 }
@@ -142,12 +193,13 @@ impl MatchState {
     pub fn apply_exact_battle_loss(
         &mut self,
         seat: usize,
-        end_life: i64,
-        actual_dealt: i64,
-        survival: Option<i64>,
-        jiangsha: bool,
+        mut end_life: i64,
+        mut actual_dealt: i64,
+        mut survival: Option<i64>,
+        mut jiangsha: bool,
     ) -> GlobalResult<i64> {
         let spent_in_combat;
+        let blood_guard;
         {
             let s = self
                 .seats
@@ -156,18 +208,23 @@ impl MatchState {
             if s.eliminated {
                 return Ok(0);
             }
-            if s.xian_mo.held().contains(&23040) {
-                s.xian_mo.curiosity_cap_bonus += 1;
-            }
             // Undo only the settlement debit. A prior heal must not reduce
             // that debit, and an in-battle cost is not damage by the winner.
-            spent_in_combat = s.life - (end_life + actual_dealt);
+            let temp_life = end_life + actual_dealt;
+            spent_in_combat = s.life - temp_life;
+            blood_guard = Self::take_blood_guard(s, temp_life > 0 && (end_life <= 0 || survival.is_some()));
+            if Self::take_red_guard(s) || blood_guard {
+                end_life = temp_life;
+                actual_dealt = 0;
+                survival = None;
+                jiangsha = false;
+            }
             s.life = end_life;
             if jiangsha {
                 s.jiangsha_used = true;
             }
             if let Some(tid) = survival {
-                if tid != 354 && !s.survival_used.contains(&tid) {
+                if tid != 354 && s.remaining_life_lock(tid) > 0 {
                     s.survival_used.push(tid);
                 }
                 s.life_lock_used = true;
@@ -177,6 +234,7 @@ impl MatchState {
             self.trigger_blood_loss(seat, spent_in_combat, true);
         }
         self.life_loss_downstream(seat, actual_dealt, true);
+        if blood_guard { self.trigger_blood_loss(seat, 30, true); }
         // Native replay AI seats consume the lock, but the replay window
         // shows neither the card grant nor its cultivation cost for 65/83.
         if let Some(tid) = survival.filter(|id| {
@@ -193,7 +251,7 @@ impl MatchState {
             self.eliminate_if_dead(seat);
         }
         self.apply_talent_27_low_life_upgrade(seat);
-        self.apply_talent_result(seat, false);
+        self.apply_talent_result(seat, false, self.round);
         self.settle_match_end();
         Ok(actual_dealt)
     }
@@ -203,11 +261,12 @@ impl MatchState {
     /// deck (prioritizing character-exclusive cards).
     fn apply_talent_27_low_life_upgrade(&mut self, seat: usize) {
         let s = &self.seats[seat];
+        let awakened = s.talents.contains(&222);
         let should_fire = !s.eliminated && s.life > 0
-            && !s.talent_27_upgraded
+            && (awakened || !s.talent_27_upgraded)
             && self.talents.as_ref().is_some_and(|t| {
                 t.find_by_talent_id(&s.talents, 27).is_some_and(|info| {
-                    s.life <= info.other_params.first().copied().unwrap_or(20)
+                    awakened || s.life <= info.other_params.first().copied().unwrap_or(20)
                 })
             });
         if !should_fire {
@@ -218,11 +277,12 @@ impl MatchState {
         let (mut owned_slots, mut other_slots) = (Vec::new(), Vec::new());
         for (idx, &cid) in self.seats[seat].grid.iter().enumerate() {
             let Some(info) = ct.get(cid).filter(|c| {
-                cid != 0 && crate::cards::card_star(cid) == 1 && ct.contains(cid + 10_000) && !c.no_upgrade
+                cid != 0 && (crate::cards::card_star(cid) == 1 || awakened && s.life <= 20)
+                    && ct.contains(cid + 10_000) && !c.no_upgrade
             }) else {
                 continue;
             };
-            if info.owner == Some(char_id) {
+            if !awakened && info.owner == Some(char_id) {
                 owned_slots.push(idx);
             } else {
                 other_slots.push(idx);
@@ -234,7 +294,7 @@ impl MatchState {
         }
         let roll = super::stream_seed(self.config.seed, seat, self.round, "talent27");
         self.seats[seat].grid[choices[(roll % choices.len() as u64) as usize]] += 10_000;
-        self.seats[seat].talent_27_upgraded = true;
+        if !awakened { self.seats[seat].talent_27_upgraded = true; }
     }
 
     pub(in crate::global_env) fn trigger_life_loss_since(&mut self, seat: usize, before: i64) {
@@ -308,8 +368,9 @@ impl MatchState {
         let Some(table) = &self.talents else { return };
         if let Some(n) = crate::talents::chance_per_life_lost(table, &self.seats[seat].talents) {
             if n > 0 {
+                let bonus = if dealt > 0 && self.seats[seat].talent_resonance_id == Some(49) { 3 } else { 0 };
                 let counter = &mut self.seats[seat].loss_chance_counter;
-                let total = *counter + dealt;
+                let total = *counter + dealt + bonus;
                 *counter = total % n;
                 let granted = total / n;
                 self.seats[seat].chance += granted;
@@ -460,6 +521,7 @@ impl MatchState {
     }
 
     pub(in crate::global_env) fn apply_win(&mut self, seat: usize, exact_end: Option<i64>) {
+        Self::take_red_guard(&mut self.seats[seat]);
         if self.seats[seat].xian_mo.held().contains(&30013) {
             let (gain, cap) = self
                 .xianmo

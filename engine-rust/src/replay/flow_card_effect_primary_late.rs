@@ -311,6 +311,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         self.gain_attack_bonus(actor_side, converted);
                     }
                 }
+                self.take_resonance_once(actor_side, 109, 9);
                 Some(attacked)
             }
             55 => {

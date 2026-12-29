@@ -156,6 +156,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
                         self.consume_pending_next_beng_quan_physique(actor_side);
                     }
+                    if self.resonance_active(actor_side, 79, 12)
+                        && super::support::is_effective_beng_quan_card(self.actor(actor_side), card)
+                    {
+                        self.modify_actor_hp(actor_side, 3, false, false);
+                    }
                 }
                 BeforeExecutePhase::XingYiLian => {
                     if self
@@ -260,6 +265,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     );
                 }
                 BeforeExecutePhase::NextCardActionAgainConversion => {
+                    self.apply_card_resonance_before_effect(actor_side, card, slot, is_temporary);
                     self.apply_next_card_action_again_conversion(actor_side);
                 }
                 BeforeExecutePhase::CounterElementBeforeCard => {
@@ -354,6 +360,76 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // （p2 外伤 3 = 惊雷 1 + 星蚀 2；引擎原 1，直接走 add_external_injury
         // 绕过了星蚀钩子）。
         self.add_actor_negative_status(opponent_side(actor_side), 105, stacks);
+    }
+
+    // CardActionBase.OnBeforeExecuted. These hooks also run on temporary
+    // invocations, except for the first-grid refund. 117 checks the printed
+    // realm on each card without setting a once-per-turn flag.
+    fn apply_card_resonance_before_effect(
+        &mut self,
+        side: PlayerSide,
+        card: &CardDefinition,
+        slot: usize,
+        temporary: bool,
+    ) {
+        match self.actor(side).identity.talent_resonance_id {
+            Some(36) if self.resonance_active(side, 36, 3) => {
+                // Only explicit activation counts here. A generating previous
+                // card can satisfy a card condition without activating the buff.
+                let elements = &self.actor(side).elements;
+                if [
+                    ("木灵", elements.activated_wood),
+                    ("火灵", elements.activated_fire),
+                    ("土灵", elements.activated_earth),
+                    ("金灵", elements.activated_metal),
+                    ("水灵", elements.activated_water),
+                ].iter().any(|&(name, stacks)| stacks > 0 && card.name.contains(name)) {
+                    let damage = if self.resonance_active(side, 36, 13) { 3 } else { 1 };
+                    self.apply_damage(side, damage, false, false, false);
+                }
+            }
+            Some(89) if !temporary && slot == 0 && self.resonance_active(side, 89, 10) => {
+                self.gain_anima(side, 1);
+            }
+            Some(15) if card.id == 19 && self.resonance_active(side, 15, 7) => {
+                let gain = if self.resonance_active(side, 15, 16) { 2 } else { 1 };
+                self.gain_anima(side, gain);
+            }
+            Some(18) if is_sword_formation_card(self.actor(side), card) => {
+                if self.take_resonance_once(side, 18, 6) {
+                    self.gain_anima(side, 1);
+                }
+            }
+            Some(117) if super::original_config::original_card_realm_level(card.id) == Some(5) => {
+                self.gain_anima(side, 1);
+            }
+            Some(62) if is_spirit_sword_for_actor(self.actor(side), card) => {
+                if self.take_resonance_once(side, 62, 11) {
+                    self.gain_anima(side, 2);
+                }
+            }
+            Some(22) if normalized_base_id(card) == 5 && self.resonance_active(side, 22, 11) => {
+                self.add_actor_negative_status(opponent_side(side), 100, 1);
+                self.add_actor_negative_status(opponent_side(side), 104, 1);
+            }
+            Some(71) if self.resonance_active(side, 71, 7) => {
+                let flags = &mut self.actor_mut(side).identity.talent_resonance_temp_flags;
+                flags.retain(|flag| *flag != 71);
+                if card.name.contains('雷') {
+                    flags.push(71);
+                }
+            }
+            Some(44) if normalized_base_id(card) == 18 && self.resonance_active(side, 44, 10) => {
+                self.gain_active_effect_shatter_defense(1);
+            }
+            Some(126) if self.resonance_active(side, 126, 12)
+                && card.card_type.as_ref().is_some_and(|kind| matches!(kind.value, 1 | 3)) =>
+            {
+                self.modify_actor_max_hp(side, 7);
+                self.modify_actor_hp(side, 7, false, false);
+            }
+            _ => {}
+        }
     }
 
     #[cfg(test)]
@@ -810,6 +886,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 AfterCardPhase::XianMoAfterCard => {
+                    if self.active_effect_attacks() > 0 && self.take_resonance_once(actor_side, 5, 8) {
+                        self.apply_attack(actor_side, 6, slot);
+                        let restore = self.actor(actor_side).sword.sword_intent.clamp(0, 5);
+                        self.add_active_effect_deferred_sword_intent_restore(restore);
+                    }
+                    if card.id == 19 && self.resonance_active(actor_side, 14, 13) {
+                        self.apply_attack(actor_side, 5, slot);
+                    }
                     if self.active_mechanisms.has(super::ActiveMechanisms::XIAN_MO) {
                         self.apply_verified_xian_mo_after_card(
                             actor_side,
@@ -877,6 +961,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         actor.beng.momentum_multiplier = 0;
         actor.turn.current_turn_ignore_defense = 0;
         actor.turn.ignore_weakness_attacks = 0;
+        actor.turn.ignore_attack_reduction = false;
         self.clear_consumed_beng_quan_chuo(actor_side, card);
         self.complete_beng_quan_star_seize_card(actor_side, card);
         if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
@@ -958,6 +1043,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 OrdinaryAfterCardPhase::Physique173 => {
                     self.apply_physique_173_after_card_hook(actor_side, card, slot);
+                    if self.resonance_active(actor_side, 132, 6) && card.name.contains('掌') {
+                        self.apply_attack_with_options(actor_side, 3, slot, false, false, 0, Some("resonance:132"));
+                    }
                 }
                 OrdinaryAfterCardPhase::AfterCardFortune => {
                     if self
@@ -1202,6 +1290,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 || !self.preserve_secret_sword_intent_with_circulation(actor_side))
             {
                 self.modify_sword_intent(actor_side, -pending_sword_intent);
+                if self.take_resonance_once(actor_side, 61, 10) {
+                    self.modify_sword_intent(actor_side, pending_sword_intent / 2);
+                }
             }
 
         let deferred_restore = self.active_effect_deferred_sword_intent_restore().max(0);
