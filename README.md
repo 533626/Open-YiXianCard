@@ -46,6 +46,7 @@ cargo run --release --locked --manifest-path engine-rust/Cargo.toml --bin replay
 - 被采纳的 PR 会保留原作者署名 cherry-pick / 移植回私有 `main`，通过全套 Rust 测试、导出门禁与回放校验后，经自动导出提交同步回本仓库并关闭 PR；
 - 公开导出提交会自动附带 `Co-authored-by:` 署名，确保贡献者在 GitHub 贡献记录中正常显示。
 
+<!-- 仅补录自动化前的历史漏记 PR；后续新 PR 保留 Git Author 由导出工作流自动署名，不再往此列表追加。 -->
 ### 贡献者与致谢
 
 - **sharpobject**：PR #1（按顺序维护门派与副职牌池），以及持续维护 Hugging Face 对局数据集 [sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays)。

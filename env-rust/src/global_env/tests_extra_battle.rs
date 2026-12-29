@@ -104,6 +104,118 @@ fn exact_battle_loss_sets_absolute_life_and_flags() {
 }
 
 #[test]
+fn role_bottle_keeps_empty_slots_ahead_of_later_elements() {
+    let mut cfg = config(199);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(3_000_006, 1).unwrap();
+    let mut m = attached_economy_match(cfg);
+    for slots in [[0, 7_000_029, 0], [0, 0, 7_000_109], [7_000_036, 0, 7_000_029]] {
+        m.seats[0].bottle_cards = slots;
+        let f = m.build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1).unwrap();
+        assert_eq!(f.players.p1.talent_card_params["199"], slots);
+        run_replay_fixture(&f).unwrap();
+    }
+}
+
+#[test]
+fn role_scales_apply_on_a_win_and_wait_for_an_eligible_card() {
+    let mut cfg = config(27);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_003, 1).unwrap();
+    let mut m = attached_economy_match(cfg);
+    m.seats[0].talents.push(27);
+    m.seats[0].life = 4;
+    m.seats[0].grid = vec![10_015, 0, 0];
+    m.apply_win(0, Some(4));
+    assert_eq!(m.preparation_counters(&m.seats[0])["27"], 1);
+    m.seats[0].grid = vec![1_000_001, 16, 10_015];
+    m.apply_win(0, Some(4));
+    assert_eq!(m.seats[0].grid, [1_000_001, 10_016, 10_015]);
+    assert_eq!(m.preparation_counters(&m.seats[0])["27"], 0);
+    m.apply_win(0, Some(4));
+    assert_eq!(m.seats[0].grid[0], 1_000_001);
+}
+
+#[test]
+fn role_nourish_counts_upgraded_elements_and_replaces_the_opening_talent() {
+    let mut cfg = config(133);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(3_000_003, 1).unwrap();
+    cfg.max_rounds = 20;
+    let mut m = attached_economy_match(cfg);
+    m.seats[0].talents = vec![133, 98];
+    m.seats[0].nourish_accumulated_life = 14;
+    m.seats[0].grid = vec![7_010_001, 7_000_002, 7_020_021];
+    let exp = m.seats[0].exp;
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].talents, [134, 98]);
+    assert_eq!((m.seats[0].life, m.seats[0].exp), (102, exp + 3));
+    assert!(!m.seats[0].perms.contains_key("10021"));
+    let f = m.build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1).unwrap();
+    assert_eq!(f.players.p1.talent_temp_datas["133"], 16);
+    assert!(f.players.p1.talents.contains(&134));
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].life, 102);
+}
+
+#[test]
+fn role_five_elements_draws_one_per_element_in_cycle_order() {
+    let mut cfg = config(83);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(3_000_001, 1).unwrap();
+    let mut m = attached_economy_match(cfg);
+    m.seats[0].level = 5;
+    m.seats[0].talents.push(83);
+    m.seats[0].life = 8;
+    m.seats[0].hand.clear();
+    m.seats[0].exp = 54;
+    m.pools[0].as_mut().unwrap().unlock(3, None, 5);
+    m.apply_exact_battle_loss(0, 1, 7, Some(83), false).unwrap();
+    assert_eq!(m.seats[0].exp, 49);
+    assert_eq!(m.seats[0].hand.len(), 5);
+    let cards = m.cards.as_ref().unwrap();
+    for (&card, name) in m.seats[0].hand.iter().zip(["木灵", "火灵", "土灵", "金灵", "水灵"]) {
+        assert!(cards.get(card).unwrap().name.contains(name));
+        assert!(cards.realm(card) >= 4);
+    }
+}
+
+#[test]
+fn role_recorded_speed_is_not_a_second_copy_of_the_character_bonus() {
+    let mut m = attached_economy_match(config(178));
+    for (id, round, expected) in [(178, 2, 3), (178, 3, 0), (270, 2, 3), (191, 3, 8)] {
+        m.seats[0].talents = vec![id];
+        m.seats[0].hand = vec![1_000_001; 9];
+        m.seats[0].perms.clear();
+        assert_eq!(m.seat_speed_for(&m.seats[0], &[], round), expected);
+        m.seats[0].perms.insert("369".into(), expected);
+        assert_eq!(m.seat_speed_for(&m.seats[0], &[], round), expected);
+    }
+}
+
+#[test]
+fn role_preparation_remainders_round_trip_to_the_fighter() {
+    let mut m = attached_economy_match(config(151));
+    let s = &mut m.seats[0];
+    s.talents = vec![18, 29, 89, 129, 151, 204];
+    s.first_replace_free = true;
+    s.refine_count = 17;
+    s.wood_body_extra_hp = 6;
+    s.curiosity_triggers = 3;
+    s.loss_chance_counter = 5;
+    s.fanqu_skipped_exp = 13;
+    let chance = s.chance;
+    m.apply_life_damage(0, 8).unwrap();
+    assert_eq!(m.seats[0].chance, chance + 2);
+    let f = m.build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1).unwrap();
+    for (id, value) in [("18", 1), ("29", 1), ("89", 6), ("129", 6), ("151", 1), ("204", 13)] {
+        assert_eq!(f.players.p1.talent_temp_datas[id], value);
+    }
+}
+
+#[test]
 fn exact_battle_loss_applies_survival_rewards() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut m = MatchState::new(config(102)).unwrap();

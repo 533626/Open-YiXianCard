@@ -657,9 +657,7 @@ impl MatchState {
                 let exp = self.seats[seat].exp;
                 let chance = self.seats[seat].chance;
                 let actor = &self.seats[seat];
-                let refine_gives_exp = self.talents.as_deref().and_then(|table| {
-                    crate::talents::refine_physique_rewrite(table, &actor.talents)
-                }).is_none();
+                let refine_gives_exp = actor.refine_physique_gain(self.talents.as_deref()).is_none();
                 let shortfall = self.breakthrough_shortfall(actor, self.round);
                 let mut opp_exps: Vec<i64> = self.planning_rivals()
                     .iter()

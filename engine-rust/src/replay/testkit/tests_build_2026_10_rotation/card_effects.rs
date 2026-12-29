@@ -533,6 +533,27 @@ fn build_27644787_card_updates_201_413_485_1000117() {
 }
 
 #[test]
+fn temporary_upgrade_precedes_pending_downgrade_on_a_one_star_card() {
+    let mut battle = fixture(deck(basic_attack()), deck(original(11_000_020)));
+    battle.source = Some(crate::fixture::FixtureSource {
+        round: Some(6),
+        ..Default::default()
+    });
+    battle.players.p1.xian_mo_strategies = vec![13007];
+    battle.players.p2.xian_mo_strategies = vec![31010];
+    battle.players.p2.talents = vec![30_096];
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(state.p2.fate.next_card_temporary_upgrade, 1);
+    assert_eq!(state.p2.fate.next_card_downgrade, 1);
+
+    state.test_execute_one_card(PlayerSide::P2);
+    assert_eq!(state.test_events().last().unwrap().card_id, Some(11_000_020));
+    assert_eq!(state.p2.fate.next_card_temporary_upgrade, 0);
+    assert_eq!(state.p2.fate.next_card_downgrade, 0);
+}
+
+#[test]
 fn build_27644787_xianmo_31003_31005_31010_31011_31025_31029_31034_31045_33007() {
     // 31003: round 6 refunds 20% (floor), round 13 refunds 100%.
     let mut b3 = fixture(deck(basic_attack()), deck(basic_attack()));

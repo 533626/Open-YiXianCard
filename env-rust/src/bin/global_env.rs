@@ -135,14 +135,7 @@ fn seat_view(m: &MatchState, index: usize) -> SeatView<'_> {
     SeatView {
         seat,
         // Own preparation counters, including the one read by Card_19.UpdateCardFace.
-        talent_temp_datas: [
-            seat.talents.contains(&19).then_some(("19", seat.blood_loss_counter)),
-            (seat.sword_forging_attack > 0).then_some(("92", seat.sword_forging_attack)),
-            seat.talents.contains(&114).then_some(("114", seat.blood_damage_counter)),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
+        talent_temp_datas: m.preparation_counters(seat),
         pool_remaining,
         chance_cap: m.effective_chance_cap_for_seat(index),
         hand_cap: m.effective_hand_cap_for_seat(index),

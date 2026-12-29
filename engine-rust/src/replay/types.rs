@@ -155,6 +155,7 @@ pub struct ReplayPlayerSnapshot {
     pub next_turn_defense: i64,
     pub ignore_defense_attacks: i64,
     pub next_attack_shatter_defense: i64,
+    pub next_card_temporary_upgrade: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]

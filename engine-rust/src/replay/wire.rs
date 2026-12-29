@@ -190,6 +190,7 @@ define_gap_snapshot!([
     next_turn_defense,
     ignore_defense_attacks,
     next_attack_shatter_defense,
+    next_card_temporary_upgrade,
 ]);
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]

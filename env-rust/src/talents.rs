@@ -251,8 +251,13 @@ pub(crate) fn transform_on_breakthrough(
             continue;
         }
         for card in player.hand.iter_mut().chain(&mut player.grid) {
-            if let Some((_, new)) = change.filter(|&(old, _)| *card == old) {
-                *card = new;
+            if let Some((old, new)) = change.filter(|&(old, _)| crate::cards::base_id(*card) == old) {
+                // 204 changes the nunchaku family before 208 removes 204.
+                // Keep already earned stars on both held and deployed copies.
+                let target = new + (*card - old);
+                if *card == old || cards.is_some_and(|ct| ct.contains(target)) {
+                    *card = target;
+                }
             } else if upgrade == Some(crate::cards::base_id(*card))
                 && cards.is_some_and(|ct| ct.contains(*card + 10_000))
             {

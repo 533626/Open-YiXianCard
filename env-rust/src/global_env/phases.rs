@@ -107,6 +107,7 @@ impl MatchState {
             if self.seats[seat].eliminated {
                 continue;
             }
+            self.settle_sword_forging(seat);
             if let Some(base) = self.seats[seat].profile.natural_physique_limit(done_round) {
                 *self.seats[seat].perms.entry(super::PHYSIQUE_LIMIT.into()).or_insert(base)
                     += super::CAP_PER_ROUND;
@@ -163,7 +164,7 @@ impl MatchState {
                     let threshold = info.other_params.first().copied().unwrap_or(15);
                     let mut elements = std::collections::HashSet::new();
                     for &cid in self.seats[seat].grid.iter().filter(|&&c| c != 0) {
-                        if let Some(traits) = self.card_traits.get(&cid) {
+                        if let Some(traits) = self.card_traits.get(&crate::cards::base_id(cid)) {
                             for tr in traits {
                                 if tr.starts_with("element:") {
                                     elements.insert(tr.clone());
@@ -171,22 +172,24 @@ impl MatchState {
                             }
                         }
                     }
-                    let count = elements.len() as i64;
+                    // 混元归一 treats the board as having all five elements.
+                    let count = if self.seats[seat].talents.contains(&278) {
+                        5
+                    } else {
+                        elements.len() as i64
+                    };
                     if count > 0 {
                         self.seats[seat].life += count;
                         self.seats[seat].nourish_accumulated_life += count;
                         if self.seats[seat].nourish_accumulated_life >= threshold {
                             self.seats[seat].exp += 1;
-                            *self.seats[seat]
-                                .perms
-                                .entry("10021".to_string())
-                                .or_insert(0) += 1;
-                            self.seats[seat].talents.retain(|&t| {
-                                table_t
-                                    .get(t)
-                                    .map(|info| info.talent_id != 133)
-                                    .unwrap_or(true)
-                            });
+                            // The engine checks 134 at battle start. Keep the
+                            // earned total under 133, including any overshoot.
+                            if let Some(slot) = self.seats[seat].talents.iter_mut()
+                                .find(|id| table_t.get(**id).is_some_and(|t| t.talent_id == 133))
+                            {
+                                *slot = 134;
+                            }
                         }
                     }
                 }

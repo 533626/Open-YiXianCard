@@ -45,16 +45,29 @@ impl EnvTables {
         let cards_path = root.join("shared/data/original-card-configs.json");
         let character_path = extracted.join("CharacterConfig.json");
         let sect_talent_path = extracted.join("SectTalentConfig.json");
+        let cards = CardTable::load(&cards_path)?;
+        let mut card_traits = crate::cards::load_card_traits(
+            &root.join("shared/data/base-card-traits.json"),
+        )?;
+        // Rotation cards such as 7000112..116 have names but no trait row.
+        // Fill missing elements once so 109, 128 and 133 use the same tags.
+        let tags = ["element:metal", "element:wood", "element:water", "element:fire", "element:earth"];
+        for cid in cards.star1_ids_where(|c| crate::xian_mo::wuxing_element_index(c).is_some()) {
+            let traits = card_traits.entry(cid).or_default();
+            if !traits.iter().any(|t| t.starts_with("element:")) {
+                if let Some(index) = cards.get(cid).and_then(crate::xian_mo::wuxing_element_index) {
+                    traits.push(tags[index].into());
+                }
+            }
+        }
         Ok(Self {
-            cards: Arc::new(CardTable::load(&cards_path)?),
+            cards: Arc::new(cards),
             talents: Arc::new(TalentTable::load(
                 &root.join(TALENT_ARCHIVE),
             )?),
             levels: Arc::new(crate::levels::load_levels(&extracted.join("LevelConfig.json"))?),
             offers: Arc::new(TalentPools::load(&character_path, &sect_talent_path)?),
-            card_traits: Arc::new(crate::cards::load_card_traits(
-                &root.join("shared/data/base-card-traits.json"),
-            )?),
+            card_traits: Arc::new(card_traits),
             xianmo: Arc::new(crate::xian_mo::XianMoTables::load(extracted)?),
             cards_path,
             sect_talent_path,

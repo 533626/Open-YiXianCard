@@ -106,6 +106,7 @@ impl ReplayPlayer {
             next_turn_defense: self.turn.next_turn_defense,
             ignore_defense_attacks: self.turn.ignore_defense_attacks,
             next_attack_shatter_defense: self.turn.next_attack_shatter_defense,
+            next_card_temporary_upgrade: self.fate.next_card_temporary_upgrade,
         }
     }
 
@@ -838,6 +839,13 @@ impl ReplayPlayer {
             "paintFinishingTouch",
             "画龙点睛",
             self.fate.paint_finishing_touch,
+        );
+        push_nonzero(
+            &mut entries,
+            "仙命",
+            "nextCardTemporaryUpgrade",
+            "下张牌临时升级",
+            self.fate.next_card_temporary_upgrade,
         );
 
         push_nonzero(
