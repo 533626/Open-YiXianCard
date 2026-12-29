@@ -18,9 +18,12 @@ fn apply_refine_physique_hooks(
     talents: Option<&crate::talents::TalentTable>,
     xianmo: Option<&crate::xian_mo::XianMoTables>,
 ) {
-    // CardPanel.OnRefineSucceed tests numeric physique, then applies 23060 before 258.
+    // Only a card with a positive physique stat triggers these effects.
     if !cards.get(card).is_some_and(|c| c.physique > 0.0) {
         return;
+    }
+    if seat.talent_resonance_id == Some(102) {
+        seat.add_clamped_physique(2);
     }
     if seat.xian_mo.held().contains(&23060) {
         let gain = xianmo
@@ -664,15 +667,15 @@ impl MatchState {
                             }
                         }
                     }
-                    if self.seats[seat].innate_element.is_some() {
-                        let element = self.seats[seat].innate_element.clone().unwrap();
+                    if let Some(element) = &self.seats[seat].innate_element {
+                        let tag = format!("element:{element}");
                         let prev_realm = self.seats[seat].level - 1;
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
                             let traits = &self.card_traits;
                             let drawn = pool.draw_talent(personal, |cid| {
                                 traits
-                                    .get(&cid)
-                                    .map(|ts| ts.iter().any(|t| t == &format!("element:{element}")))
+                                    .get(&crate::cards::base_id(cid))
+                                    .map(|ts| ts.contains(&tag))
                                     .unwrap_or(false)
                                     && self
                                         .cards

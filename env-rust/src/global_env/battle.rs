@@ -1443,7 +1443,7 @@ impl MatchState {
                             }
                         }
                     }
-                    if pure && elem.is_some() {
+                    if seat.talents.contains(&278) || (pure && elem.is_some()) {
                         speed += info.other_params.first().copied().unwrap_or(0);
                     }
                 }

@@ -64,10 +64,10 @@ impl MatchState {
         let pool_debit = crate::cards::replace_pool_debit(table, card, self.config.season_mechanism);
         let gain = crate::cards::replace_chance_gain(table, card);
         let s = &mut self.seats[seat];
-        let chance_before = s.chance;
-        let was_free = matches!(payment, Replacement::Free);
-        let prefer_same_realm = s.first_replace_free
-            && self.talents.as_ref().is_some_and(|t| t.held_has_talent_id(&s.talents, 141));
+        let paid_last = matches!(payment, Replacement::Chance) && s.chance == 1;
+        let has_141 = self.talents.as_ref().is_some_and(|t| t.held_has_talent_id(&s.talents, 141));
+        let first_141 = s.first_replace_free && has_141;
+        let resonant_141 = has_141 && s.talent_resonance_id == Some(32);
         match payment {
             Replacement::Free => s.xian_mo.talent18_used_round = self.round,
             Replacement::Chance => s.chance -= 1,
@@ -86,6 +86,10 @@ impl MatchState {
         // 融汇宝珠, 玄冥之水 and 算无遗策 pay out after that check.
         let late = if matches!(family, 421 | 155) { gain } else { 0 };
         s.chance += gain - late;
+        // Life, physique and early refunds cannot spend the last chance.
+        let last = paid_last && s.chance == 0;
+        let prefer_same_realm = first_141 || (last && (resonant_141 || s.xian_mo.held().contains(&7108)));
+        let upgrade_first = first_141 && resonant_141 && self.round >= 12;
         // ReplaceArea.ReplaceCard checks the card family, then resonance 121.
         let strategy_refund = if family == 22 {
             self.talents.as_ref()
@@ -103,15 +107,19 @@ impl MatchState {
                     s.chance += 1;
                     let seed = stream_seed(self.config.seed, seat, self.round,
                         &format!("curiosity:{}", s.curiosity_triggers));
-                    surprise = Some(curiosity::reward(table, card, s.level, seed,
-                        s.curiosity_triggers == cap && !s.received_catnip_by_exchange));
+                    let mut reward = curiosity::reward(table, card, s.level, seed,
+                        s.curiosity_triggers == cap && !s.received_catnip_by_exchange);
+                    if s.talent_resonance_id == Some(110) && s.curiosity_upgrade_round != Some(self.round) {
+                        s.curiosity_upgrade_round = Some(self.round);
+                        if crate::cards::is_random_upgrade_target(table, reward) {
+                            reward += 10_000;
+                        }
+                    }
+                    surprise = Some(reward);
                 }
             }
         }
         s.chance += late + strategy_refund;
-        let prefer_realm_7108 = self.seats[seat].xian_mo.held().contains(&7108)
-            && !was_free
-            && chance_before == 1;
         let prefer_realm_xianmo = self.seats[seat].xian_mo.prefer_realm_remaining > 0
             && self.seats[seat].xian_mo.prefer_realm_round == self.round;
         let prefer_career_xianmo = self.seats[seat].xian_mo.prefer_career_remaining > 0
@@ -298,7 +306,7 @@ impl MatchState {
             self.seats[seat].hand.push(gen);
         } else if let Some(gifted) = gift {
             self.seats[seat].hand.push(gifted);
-        } else if prefer_career_xianmo || prefer_realm_7108 || prefer_realm_xianmo || prefer_same_realm {
+        } else if prefer_career_xianmo || prefer_realm_xianmo || prefer_same_realm {
             let drawn = if prefer_career_xianmo {
                 match career {
                     Some(c) => pool.draw(None, Some(c), level),
@@ -311,7 +319,12 @@ impl MatchState {
                 pool.draw_talent(personal, |cid| table.realm(cid) == level)
                     .or_else(|| pool.draw_any(sect, career, level))
             };
-            self.seats[seat].hand.push(drawn.unwrap_or(-1));
+            // The round-12 upgrade applies to the ordinary exchange only.
+            let mut card = drawn.unwrap_or(-1);
+            if upgrade_first && crate::cards::is_random_upgrade_target(table, card) {
+                card += 10_000;
+            }
+            self.seats[seat].hand.push(card);
         } else {
             self.seats[seat]
                 .hand

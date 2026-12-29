@@ -123,6 +123,10 @@ impl MatchState {
                     if dh != 0 {
                         self.seats[seat].extra_max_hp += dh;
                     }
+                    // The opening deal does not pass through settle_round.
+                    if self.round == 1 {
+                        self.seats[seat].chance += crate::talents::per_round_effects(t, &[opening]).odd_chance;
+                    }
                 }
             }
             let extra = self

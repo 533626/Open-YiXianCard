@@ -7,6 +7,84 @@ fn role_match(character: i64) -> MatchState {
 }
 
 #[test]
+fn role_178_has_the_odd_round_exchange_on_the_opening_deal() {
+    let mut m = role_match(4_000_003);
+    assert_eq!(m.seats[0].talents, [178]);
+    assert_eq!(m.seats[0].chance, 4);
+    for (round, extra, speed) in [(2, 0, 3), (3, 1, 0)] {
+        m.seats[0].chance = 0;
+        m.phase = GamePhase::RoundSettle;
+        m.settle_round().unwrap();
+        assert_eq!(m.seats[0].chance, crate::levels::chance_income(round) + extra);
+        assert_eq!(m.seat_speed_for(&m.seats[0], &[], round), speed);
+    }
+}
+
+#[test]
+fn role_109_can_draw_the_five_new_rotation_cards_from_personal_stock() {
+    let start = role_match(3_000_002);
+    for (element, id) in [
+        ("wood", 7_000_112), ("fire", 7_000_113), ("earth", 7_000_114),
+        ("water", 7_000_115), ("metal", 7_000_116),
+    ] {
+        let mut m = start.clone();
+        let s = &mut m.seats[0];
+        s.innate_element = Some(element.into());
+        s.level = 4;
+        s.exp = 55;
+        s.hand.clear();
+        s.talent_candidates = vec![66];
+        let stock = (7_000_112..=7_000_116).map(|card_id| crate::card_pool::PoolEntry {
+            card_id, remaining: 1, min_realm: 5, sect: Some(3), career: None, owner: None,
+            name: card_id.to_string(),
+        }).collect();
+        m.pools[0] = Some(crate::card_pool::CardPool::from_entries(stock, 16));
+        m.phase = GamePhase::TalentSelect;
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].hand, [id], "{element}");
+        assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), 4);
+    }
+}
+
+#[test]
+fn role_rotating_elements_count_once_for_nourishment_and_affect_initiative() {
+    let mut m = role_match(3_000_003);
+    m.seats[0].talents = vec![133, 128];
+    m.seats[0].grid = vec![7_010_112, 7_000_112, 7_020_113, 0];
+    let s = &m.seats[0];
+    let base = m.seat_speed_for(s, &[], 9);
+    assert_eq!(m.seat_speed_for(s, &[7_010_112, 7_000_112], 9), base + 3);
+    assert_eq!(m.seat_speed_for(s, &s.grid, 9), base);
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].nourish_accumulated_life, 2);
+    m.seats[0].talents.push(278);
+    let s = &m.seats[0];
+    assert_eq!(m.seat_speed_for(s, &s.grid, 9), base + 3);
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].nourish_accumulated_life, 7);
+}
+
+#[test]
+fn role_physique_resonance_stacks_on_actual_physique_cards_before_cap_growth() {
+    let mut m = role_match(4_000_003);
+    m.phase = GamePhase::Arrange;
+    let s = &mut m.seats[0];
+    s.hand = vec![10_000_005, 10_000_004, 10_000_004];
+    s.talents = vec![258];
+    s.talent_resonance_id = Some(102);
+    s.xian_mo.strategies.push(strategy_pick(23060));
+    s.physique_noheal = 1;
+    s.perms.insert("10024".into(), 6);
+    for (physique, cap) in [(1, 6), (5, 7), (8, 8)] {
+        m.step(0, GlobalAction::Refine { hand_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].physique_noheal, physique);
+        assert_eq!(m.seats[0].perms["10024"], cap);
+    }
+}
+
+#[test]
 fn role_fixed_gifts_use_the_right_count_and_parameter_index() {
     // Exclude opening cards, realm-filtered draws and deferred death rewards.
     let base = role_match(1_000_001);
@@ -140,6 +218,68 @@ fn role_204_transforms_each_existing_nunchaku_tier_before_208() {
         assert_eq!(s.hand, [20_220, 10_220, 220, 10_220]);
         assert_eq!(s.exp, if picked == 208 { 47 } else { 40 });
         assert_eq!(s.talents[0], if picked == 208 { 209 } else { 204 });
+    }
+}
+
+#[test]
+fn role_141_resonance_distinguishes_first_and_last_paid_exchanges() {
+    let mut m = role_match(2_000_005);
+    m.phase = GamePhase::Arrange;
+    let s = &mut m.seats[0];
+    s.first_replace_free = true;
+    s.talents = vec![141];
+    s.talent_resonance_id = Some(32);
+    s.chance = 2;
+    s.level = 2;
+    s.hand = vec![4_000_001, 4_000_002];
+    m.pools[0].as_mut().unwrap().unlock(2, s.career_id, 2);
+    for (round, star) in [(11, 1), (12, 2)] {
+        let mut game = m.clone();
+        game.round = round;
+        let table = game.cards.clone().unwrap();
+        for expected in [star, 1] {
+            game.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+            let received = *game.seats[0].hand.last().unwrap();
+            assert_eq!(table.realm(received), 2);
+            assert_eq!(crate::cards::card_star(received), expected);
+        }
+        assert_eq!(game.seats[0].chance, 0);
+    }
+}
+
+#[test]
+fn role_7108_does_not_use_last_chance_when_30019_pays_life_instead() {
+    let mut m = role_match(2_000_005);
+    m.phase = GamePhase::Arrange;
+    let s = &mut m.seats[0];
+    s.level = 2;
+    s.hand = vec![4_000_001];
+    s.chance = 1;
+    s.xian_mo.strategies = vec![strategy_pick(30019)];
+    m.pools[0].as_mut().unwrap().unlock(2, s.career_id, 2);
+    let mut both = m.clone();
+    both.seats[0].xian_mo.strategies.push(strategy_pick(7108));
+    for game in [&mut m, &mut both] {
+        game.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+        assert_eq!(game.seats[0].chance, 1);
+        assert_eq!(game.seats[0].life, 98);
+    }
+    assert_eq!(m.seats[0].hand, both.seats[0].hand);
+}
+
+#[test]
+fn role_curiosity_resonance_upgrades_one_surprise_each_round() {
+    let mut m = role_match(1_000_004);
+    m.phase = GamePhase::Arrange;
+    m.seats[0].talent_resonance_id = Some(110);
+    m.seats[0].chance = 1;
+    for (round, star) in [(1, 2), (1, 1), (2, 2)] {
+        m.round = round;
+        m.seats[0].hand = vec![1_000_001];
+        m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+        let reward = m.seats[0].hand[0];
+        assert_eq!(crate::cards::card_star(reward), star, "reward {reward}");
+        assert_eq!(m.seats[0].chance, 1);
     }
 }
 

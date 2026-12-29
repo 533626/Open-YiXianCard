@@ -172,7 +172,12 @@ impl MatchState {
                             }
                         }
                     }
-                    let count = elements.len() as i64;
+                    // 混元归一 treats the board as having all five elements.
+                    let count = if self.seats[seat].talents.contains(&278) {
+                        5
+                    } else {
+                        elements.len() as i64
+                    };
                     if count > 0 {
                         self.seats[seat].life += count;
                         self.seats[seat].nourish_accumulated_life += count;

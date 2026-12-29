@@ -384,6 +384,9 @@ pub struct SeatState {
     pub life_lock_used: bool,
     pub innate_element: Option<String>,
     pub curiosity_triggers: i64,
+    /// Resonance 110 only upgrades the first surprise of a round.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub curiosity_upgrade_round: Option<u32>,
     /// Only a replacement receipt counts, even if the card later leaves the hand.
     #[serde(default)]
     pub received_catnip_by_exchange: bool,
@@ -573,6 +576,7 @@ impl SeatState {
             life_lock_used: false,
             innate_element: None,
             curiosity_triggers: 0,
+            curiosity_upgrade_round: None,
             received_catnip_by_exchange: false,
             sword_embryo_choices: Vec::new(),
             sword_forging_attack: 0,
