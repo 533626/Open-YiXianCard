@@ -61,6 +61,23 @@ fn chain_copy_preserves_the_outer_first_use_for_pursuit_only_once() {
 }
 
 #[test]
+fn card_262_preserves_outer_first_use_for_pursuit_only_on_ranked_server() {
+    for (ranked, expected) in [(false, 0), (true, 1)] {
+        let mut battle = fixture(ranked);
+        battle.decision_tape = vec![1_000_063];
+        let player = &mut battle.players.p1;
+        player.cards[0] = original_card(262);
+        player.xian_mo_strategies = vec![13006];
+        player.xian_mo_temp_datas.insert("13006".into(), 0);
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.p1.deck.queue = vec![0];
+        state.test_execute_one_card(P1);
+        assert_eq!(state.p1.fate.xian_mo_13006_triggered, expected);
+        assert!(state.p1.deck.slots[0].used);
+    }
+}
+
+#[test]
 fn strategy_7149_uses_live_physique_only_for_ranked_non_mirrors() {
     for (ranked, mirror, gain) in [(false, false, 2), (true, false, 3), (true, true, 2)] {
         let mut battle = fixture(ranked);
