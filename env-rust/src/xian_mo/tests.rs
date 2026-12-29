@@ -544,7 +544,7 @@ fn engine_owned_effect_rounds_do_not_mutate_match_economy() {
                 &t, &mut state, character, r, None, None, &mut hand, &mut grid,
                 &mut life, &mut extra, &mut exp, &mut chance, 3, None, &mut rng,
             ).unwrap();
-            assert_eq!(state.counters.get(&id), (r == round && id != 30023).then_some(&0));
+            assert_eq!(state.counters.get(&id), (r == round).then_some(&0));
         }
         assert_eq!(fixture_strategies(&state).unwrap().0, vec![id]);
         assert_eq!((hand, grid, life, extra, exp, chance), (vec![19], [19], 77, 13, 42, 3));

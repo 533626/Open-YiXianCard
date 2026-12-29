@@ -339,6 +339,9 @@ pub fn fire_round_start_in_context(
                     }
                 }
             }
+            if picked == 5001 {
+                super::picker::open_lianqi_pick(state, cards, exp)?;
+            }
             let entry = state
                 .strategies
                 .iter_mut()
@@ -346,6 +349,9 @@ pub fn fire_round_start_in_context(
                 .expect("pending suanNi reborrow");
             entry.selected = picked;
             state.temp_datas.insert(picked, 0);
+            if picked == 30005 {
+                state.temp_arr_datas.insert(picked, vec![0]);
+            }
             if let Some((add, floor)) = tables.landing_life_floor(picked) {
                 *life = (*life + add).max(floor);
             } else if let Some(amount) = tables.landing_life_grant(picked) {
@@ -538,8 +544,15 @@ pub fn fire_round_start_in_context(
         ) {
             continue;
         }
-        // 30023 doubles its attack modifier in battle (BattleCharacter.cs:12358,12513).
-        if *id == 30023 || row.effect_round != Some(round) {
+        // Grid slots and switch choices live in tempDatas, even before the
+        // battle effect unlocks. The due round adds only a zero counter.
+        if matches!(row.category.as_str(), "FuMo" | "SwitchEffect") {
+            if row.effect_round.is_some_and(|due| round >= due) {
+                state.counters.entry(*id).or_insert(0);
+            }
+            continue;
+        }
+        if row.effect_round != Some(round) {
             continue;
         }
         if matches!(row.category.as_str(), "GetCardOnRound" | "AddCardPool") {
@@ -547,12 +560,6 @@ pub fn fire_round_start_in_context(
             continue;
         }
         if state.counters.get(id) == Some(&1) {
-            continue;
-        }
-        if *id == 30005 {
-            // The selector can remain open across battles. The server sends
-            // counter zero from R10, even once tempArrDatas contains a choice.
-            state.counters.insert(*id, 0);
             continue;
         }
         if *id == 7045 {

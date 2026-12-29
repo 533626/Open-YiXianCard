@@ -360,6 +360,27 @@ pub fn apply_card_pick(
     Ok(granted)
 }
 
+/// 5001 grants one public LianQi normal card when the strategy is selected.
+pub(super) fn open_lianqi_pick(
+    state: &mut XianMoState,
+    cards: Option<&crate::cards::CardTable>,
+    exp: &mut i64,
+) -> GlobalResult<()> {
+    if state.pending_card_pick.is_some() {
+        return Err(GlobalError::IllegalAction("5001 cannot replace a pending card pick".into()));
+    }
+    let table = cards_required(cards, 5001)?;
+    let candidates = table.star1_ids_where(|c| {
+        c.realm == 1 && (c.sect.is_some() || c.career.is_some()) && is_public_s10_card(c)
+    });
+    if candidates.is_empty() {
+        return Err(GlobalError::Unmodeled("5001 needs LianQi normal cards".into()));
+    }
+    *exp -= 1;
+    open_static_pick(state, 5001, candidates);
+    Ok(())
+}
+
 /// Open a pending pick for a select-time/effectRound picker without
 /// paying a use cost (`19001..=19004` at select, `7045` at R13).
 pub fn open_static_pick(state: &mut XianMoState, strategy_id: i64, candidates: Vec<i64>) {

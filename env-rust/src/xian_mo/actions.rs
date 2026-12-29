@@ -357,6 +357,9 @@ pub fn apply_select(
             }
         }
     }
+    if picked == 5001 {
+        super::picker::open_lianqi_pick(state, cards, exp)?;
+    }
     let entry = state
         .pending_round_mut(round)
         .expect("pending offer reborrow");
@@ -404,6 +407,9 @@ pub fn apply_select(
         }
         "ActiveCoolDown" if picked == 7044 => {
             state.counters.insert(picked, i64::from(row.effect_round.unwrap_or(11)));
+        }
+        "SwitchEffect" | "FuMo" if row.effect_round.is_some_and(|due| round >= due) => {
+            state.counters.insert(picked, 0);
         }
         _ => {}
     }
@@ -500,7 +506,7 @@ pub(crate) fn check_selectable(tables: &XianMoTables, row: &XianMoStrategy) -> G
     ) {
         return Ok(());
     }
-    if row.category == "Switch" {
+    if matches!(row.category.as_str(), "Switch" | "SwitchEffect") {
         return Ok(());
     }
     if row.category == "FuMo" {
@@ -726,7 +732,7 @@ pub fn apply_fumo_grid(
             row.category
         )));
     }
-    let cap = grid_cap.max(1);
+    let cap = grid_cap;
     if grid >= cap {
         return Err(GlobalError::IllegalAction(format!(
             "fumo grid {grid} out of range (cap {grid_cap})"
@@ -843,11 +849,16 @@ pub fn apply_use(
     }
     let held = state.held().contains(&strategy_id);
     match row.category.as_str() {
-        "Switch" => {
+        "Switch" | "SwitchEffect" => {
             if !held {
                 return Err(GlobalError::IllegalAction(format!(
                     "xianmo {strategy_id} is not held"
                 )));
+            }
+            if strategy_id == 30003 && level < 4 {
+                return Err(GlobalError::IllegalAction(
+                    "xianmo 30003 needs YuanYing or above to switch effects".into(),
+                ));
             }
             let cur = state.temp_datas.get(&strategy_id).copied().unwrap_or(0);
             state

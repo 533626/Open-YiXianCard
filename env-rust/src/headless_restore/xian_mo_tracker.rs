@@ -427,7 +427,7 @@ impl XianMoTracker {
                 .unwrap_or("?");
             if !matches!(
                 category,
-                "ActiveCountable" | "ActiveCoolDown" | "JiCard" | "Switch"
+                "ActiveCountable" | "ActiveCoolDown" | "JiCard" | "Switch" | "SwitchEffect"
             ) {
                 return diverge(
                     index,
@@ -956,7 +956,7 @@ impl XianMoTracker {
                         return diverge(index, "xianmoCounter", expected, value);
                     }
                 }
-                "Switch" => {
+                "Switch" | "SwitchEffect" => {
                     if *value != 0 {
                         return diverge(index, "xianmoCounter", 0, value);
                     }
@@ -1011,7 +1011,7 @@ impl XianMoTracker {
                 .strategy(strategy)
                 .map(|row| row.category.as_str())
                 .unwrap_or("?");
-            if category == "Switch" {
+            if matches!(category, "Switch" | "SwitchEffect") {
                 let flipped = 1 - pre_temp.unwrap_or(0);
                 if temp_datas.get(&strategy) == Some(&flipped) {
                     continue;
@@ -1166,6 +1166,9 @@ impl XianMoTracker {
                         })
                     }),
                     "Switch" => select_round.map(|s| (s + 1, 0)),
+                    "SwitchEffect" | "FuMo" => select_round.map(|s| {
+                        (row.effect_round.map_or(s + 1, |due| due.max(s)), 0)
+                    }),
                     "ActiveCoolDown" => None,
                     "AddCardPool" if select_round.zip(row.effect_round).is_some_and(|(s, e)| s >= e) => {
                         select_round.map(|round| (round, 1))

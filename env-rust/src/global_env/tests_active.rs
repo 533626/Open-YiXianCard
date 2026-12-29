@@ -1,4 +1,141 @@
 #[test]
+fn fumo_and_switch_effect_catalog_reaches_the_battle_fixture() {
+    let mut template = audit_s10(9462, Some(1_000_001));
+    template.seats[0].xian_mo.strategies.clear();
+    let tables = template.xianmo.as_ref().unwrap();
+    let mut seen = [0; 2];
+    for row in tables.strategies.iter().filter(|r| r.is_available) {
+        let switch = match row.category.as_str() {
+            "FuMo" => false,
+            "SwitchEffect" => true,
+            _ => continue,
+        };
+        seen[usize::from(switch)] += 1;
+        let id = row.id;
+        let mut m = template.clone();
+        m.round = 1;
+        m.phase = GamePhase::Arrange;
+        m.seats[0].grid = vec![0; 8];
+        push_xianmo(&mut m, 1, id, 0);
+        let hp = m.seats[0].extra_max_hp;
+        let exp = m.seats[0].exp;
+        let stock = m.pools[0].as_ref().unwrap().remaining_total();
+        m.step(0, GlobalAction::SelectXianMo { choice_index: 0 })
+            .unwrap();
+        assert_eq!(m.seats[0].xian_mo.temp_datas[&id], 0, "{id}");
+        if id == 5001 {
+            let pick = m.seats[0].xian_mo.pending_card_pick.as_ref().unwrap();
+            assert_eq!(pick.strategy_id, id);
+            let card = pick.candidates[0];
+            assert_eq!(m.seats[0].exp, exp - 1);
+            m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 })
+                .unwrap();
+            assert_eq!(m.seats[0].hand.last(), Some(&card));
+            assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), stock);
+        }
+        if (35001..=35003).contains(&id) {
+            assert_eq!(
+                m.seats[0].extra_max_hp,
+                hp + if id == 35001 { 10 } else { 30 }
+            );
+        }
+        let expected = if switch {
+            let action = GlobalAction::UseXianMo { strategy_id: id };
+            m.seats[0].level = 3;
+            if id == 30003 {
+                assert!(m.step(0, action.clone()).is_err());
+                m.seats[0].level = 4;
+            }
+            m.step(0, action.clone()).unwrap();
+            m.step(0, action.clone()).unwrap();
+            assert_eq!(m.seats[0].xian_mo.temp_datas[&id], 0);
+            m.step(0, action).unwrap();
+            1
+        } else {
+            for grid in 0..=8 {
+                let valid = match id {
+                    13008 => (2..8).contains(&grid),
+                    13021 => (6..8).contains(&grid),
+                    13022 | 13023 => grid < 6,
+                    _ => grid < 8,
+                };
+                let act = GlobalAction::SelectFuMoGrid {
+                    strategy_id: id,
+                    grid,
+                    effect: None,
+                };
+                assert_eq!(m.step(0, act).is_ok(), valid, "{id} grid {grid}");
+            }
+            if matches!(id, 13022 | 13023) {
+                5
+            } else {
+                7
+            }
+        };
+        if let Some(due) = row.effect_round {
+            m.round = due - 1;
+            m.xianmo_round_start().unwrap();
+            assert!(!m.seats[0].xian_mo.counters.contains_key(&id), "{id}");
+            m.round = due;
+            m.xianmo_round_start().unwrap();
+            assert_eq!(m.seats[0].xian_mo.counters.get(&id), Some(&0), "{id}");
+        }
+        if id == 30005 {
+            m.step(
+                0,
+                GlobalAction::SelectFuMoGrid {
+                    strategy_id: id,
+                    grid: 0,
+                    effect: Some(6),
+                },
+            )
+            .unwrap();
+        }
+        m.phase = GamePhase::Battle;
+        let p = m
+            .build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1)
+            .unwrap()
+            .players
+            .p1;
+        assert!(p.xian_mo_strategies.contains(&id));
+        assert_eq!(p.xian_mo_temp_datas[&id.to_string()], expected, "{id}");
+        if id == 30005 {
+            assert_eq!(p.xian_mo_temp_arr_datas["30005"], [6]);
+        }
+    }
+    assert_eq!(seen, [34, 2]);
+}
+
+#[test]
+fn fumo_auto_selection_applies_landing_rewards_once() {
+    let mut template = audit_s10(9463, Some(1_000_001));
+    template.seats[0].xian_mo.strategies.clear();
+    for (id, gain) in [(5001, 0), (30005, 0), (35001, 10), (35002, 30), (35003, 30)] {
+        let mut m = template.clone();
+        push_xianmo(&mut m, 1, id, 0);
+        let s = &mut m.seats[0];
+        s.xian_mo.suan_ni = Some(s.xian_mo.strategies[0].clone());
+        let (exp, hp) = (s.exp, s.extra_max_hp);
+        for round in [2, 3] {
+            m.round = round;
+            m.xianmo_round_start().unwrap();
+            let s = &m.seats[0];
+            assert_eq!(s.extra_max_hp, hp + gain, "{id}");
+            if id == 5001 {
+                assert_eq!(s.exp, exp - 1);
+                assert_eq!(
+                    s.xian_mo.pending_card_pick.as_ref().unwrap().strategy_id,
+                    id
+                );
+            }
+            if id == 30005 {
+                assert_eq!(s.xian_mo.temp_arr_datas[&id], [0]);
+            }
+        }
+    }
+}
+
+#[test]
 fn active_strategy_catalog_accepts_current_manual_uses_and_enforces_limits() {
     let templates =
         [1_000_001, 2_000_001, 3_000_001, 4_000_001].map(|ch| audit_s10(9450, Some(ch)));

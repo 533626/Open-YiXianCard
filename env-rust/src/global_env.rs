@@ -1276,12 +1276,11 @@ impl MatchState {
             {
                 return Err(GlobalError::IllegalAction("invalid 30005 effect selection".into()));
             }
-        }
-        crate::xian_mo::apply_fumo_grid(&tables, &mut s.xian_mo, strategy_id, grid, cap)?;
-        if let Some(choice) = effect {
+            // The effect command's grid=0 is a placeholder, not a move.
             s.xian_mo.temp_arr_datas.insert(strategy_id, vec![choice]);
+            return Ok(());
         }
-        Ok(())
+        crate::xian_mo::apply_fumo_grid(&tables, &mut s.xian_mo, strategy_id, grid, cap)
     }
 
     fn step_use_xian_mo(&mut self, seat: usize, strategy_id: i64) -> GlobalResult<()> {
