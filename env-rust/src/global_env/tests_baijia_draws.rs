@@ -84,3 +84,80 @@ fn baijia_late_and_bonus_slots_can_draw_from_the_career_pile() {
         assert!(hand[2..].iter().all(|&id| id == b), "{hand:?}");
     }
 }
+
+#[test]
+fn baijia_opening_skills_and_breakthroughs_use_the_character_rules() {
+    use yixian_engine::PlayerSide;
+    let mut cfg = config(109);
+    cfg.season_mechanism = XIAN_MO_SEASON_MECHANISM;
+    for (i, id) in [
+        2_000_005, 3_000_002, 1_000_006, 1_000_001, 1_000_005, 4_000_005,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        cfg.roster[i] = ProfileId::new(id, 1).unwrap();
+    }
+    let mut m = attached_economy_match(cfg);
+    for (seat, id) in [(0, 22), (4, 19), (5, 219)] {
+        assert_eq!(m.seats[seat].hand.len(), 6);
+        assert_eq!(m.seats[seat].hand.iter().filter(|&&c| c == id).count(), 1);
+    }
+    assert!(m.seats[3].first_replace_free);
+    let element = m.seats[1].innate_element.clone().unwrap();
+    let learned = m.seats[2].xian_mo.wujian_learned.clone();
+    assert_eq!(learned.len(), 3);
+    m.seats[2].talents.push(192);
+    let pair = m
+        .build_battle_fixture(1, 2, PlayerSide::P1)
+        .unwrap()
+        .players;
+    assert_eq!(
+        pair.p1.talents,
+        crate::talents::battle_talents(&[109], Some(&element))
+    );
+    assert_ne!(pair.p1.talents, vec![109]);
+    assert_eq!(pair.p2.talent_card_params["189"], learned);
+    m.seats[2].xian_mo.wujian_learned.push(1_000_001); // Prior lesson from another source.
+    for (i, id) in [(0, 1), (1, 111), (2, 190)] {
+        m.phase = GamePhase::TalentSelect;
+        m.seats[i].talent_candidates = vec![id];
+        m.step(i, GlobalAction::SelectTalent { choice_index: 0 })
+            .unwrap();
+    }
+    assert!(m.seats[0].hand.contains(&10_022));
+    let formation = crate::xian_mo::innate_lingzhen_card(&element).unwrap() + 10_000;
+    assert!(m.seats[1].hand.contains(&formation));
+    let choices = m.seats[2]
+        .xian_mo
+        .pending_card_pick
+        .as_ref()
+        .unwrap()
+        .candidates
+        .clone();
+    assert_eq!(choices.len(), 2);
+    assert!(choices.iter().all(|c| !learned.contains(c)));
+    m.phase = GamePhase::Arrange;
+    m.step(2, GlobalAction::PickXianMoCard { choice_index: 0 })
+        .unwrap();
+    assert_eq!(m.seats[2].xian_mo.wujian_learned.last(), Some(&choices[0]));
+    assert_eq!(m.seats[2].hand.len(), 5);
+    assert_eq!(m.seats[2].daoyun_owed, [choices[0]]);
+    for level in 3..=5 {
+        m.phase = GamePhase::TalentSelect;
+        m.seats[2].talent_candidates = vec![if level == 3 {
+            1
+        } else if level == 4 {
+            10001
+        } else {
+            20001
+        }];
+        m.step(2, GlobalAction::SelectTalent { choice_index: 0 })
+            .unwrap();
+        assert!(m.seats[2].hand.contains(&learned[level - 3]));
+    }
+    assert_eq!(
+        m.seats[2].hand.iter().filter(|&&c| c == choices[0]).count(),
+        1
+    );
+}

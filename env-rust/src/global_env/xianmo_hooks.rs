@@ -891,19 +891,21 @@ impl MatchState {
         choice_index: usize,
     ) -> GlobalResult<()> {
         let peeked = self.seats[seat].xian_mo.pending_card_pick.clone();
-        if self.config.season_mechanism == NO_SEASON_MECHANISM {
-            if let Some(p) = peeked.as_ref().filter(|p| p.strategy_id == 190) {
-                let &chosen = p.candidates.get(choice_index).ok_or_else(|| {
-                    GlobalError::IllegalAction("sword choice out of range".into())
-                })?;
-                let s = &mut self.seats[seat];
-                s.xian_mo.wujian_learned.push(chosen);
-                if self.cards.as_ref().is_some_and(|ct| ct.realm(chosen) <= s.level) {
-                    s.hand.push(chosen);
-                }
-                s.xian_mo.pending_card_pick = None;
-                return Ok(());
+        if let Some(p) = peeked.as_ref().filter(|p| p.strategy_id == 190) {
+            let &chosen = p.candidates.get(choice_index).ok_or_else(|| {
+                GlobalError::IllegalAction("sword choice out of range".into())
+            })?;
+            let s = &mut self.seats[seat];
+            s.xian_mo.wujian_learned.push(chosen);
+            if self.cards.as_ref().is_some_and(|ct| ct.realm(chosen) <= s.level) {
+                s.hand.push(chosen);
+            } else {
+                // Release this exact choice on reaching its realm. Other lessons
+                // (e.g. 7015) may already occupy the fourth learned-sword slot.
+                s.daoyun_owed.push(chosen);
             }
+            s.xian_mo.pending_card_pick = None;
+            return Ok(());
         }
         if self.config.season_mechanism != XIAN_MO_SEASON_MECHANISM
             && !peeked.as_ref().is_some_and(|p| p.strategy_id == 136)

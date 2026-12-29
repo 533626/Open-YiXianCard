@@ -443,7 +443,7 @@ impl MatchState {
                     if let Some(info) = table.find_by_talent_id(&[picked], 111) {
                         let s = &mut self.seats[seat];
                         if let Some(grant) = s.innate_element.as_deref().and_then(|element|
-                            crate::talents::innate_grant(info, element, personal.is_some()))
+                            crate::talents::innate_grant(info, element))
                         {
                             s.hand.push(grant);
                         }
@@ -482,27 +482,9 @@ impl MatchState {
                             Self::init_swords(&mut self.seats[seat], cards, self.config.seed, seat, pool);
                         }
                     }
-                    if let Some(count) = crate::talents::sword_offer_count(table, picked)
-                        .filter(|_| personal.is_some())
-                    {
-                        // TalentDesc_190's +1 is already in immediate_gains.
+                    if let Some(count) = crate::talents::sword_offer_count(table, picked) {
+                        // 190 adds a lesson, not a random draw from the live deck.
                         self.offer_sword(seat, count);
-                    } else if table.held_has_talent_id(&[picked], 190) {
-                        // TalentDesc_190's +1 exp is already applied by `immediate_gains_with_physique_cap`.
-                        if let Some(ct) = &self.cards {
-                            let names = ct.names_by_id();
-                            if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                if let Some(drawn) = pool.draw_talent(personal, |cid| {
-                                    ct.realm(cid) >= 3
-                                        && names
-                                            .get(&cid)
-                                            .map(|n| n.contains('剑'))
-                                            .unwrap_or(false)
-                                }) {
-                                    self.seats[seat].hand.push(drawn);
-                                }
-                            }
-                        }
                     }
                     if let Some(draw_fx) = draw_effect {
                         let sect = self.seats[seat].profile.character_id / 1_000_000;
@@ -769,14 +751,6 @@ impl MatchState {
                     }
                     let lvl = self.seats[seat].level;
                     if (3..=5).contains(&lvl) {
-                        if personal.is_some() {
-                            let s = &mut self.seats[seat];
-                            if let Some(&extra) = s.xian_mo.wujian_learned.get(s.wujian_cards.len()) {
-                                if self.cards.as_ref().is_some_and(|ct| ct.realm(extra) == lvl) {
-                                    s.hand.push(extra);
-                                }
-                            }
-                        }
                         let card = self.seats[seat].wujian_cards[(lvl - 3) as usize];
                         if card != 0 {
                             let grant = if self.seats[seat].xian_mo.held().contains(&23077) {

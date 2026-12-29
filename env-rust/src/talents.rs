@@ -347,10 +347,10 @@ pub(crate) fn battle_talents(held: &[i64], element: Option<&str>) -> Vec<i64> {
     ids
 }
 
-pub(crate) fn innate_grant(info: &TalentInfo, element: &str, no_season: bool) -> Option<i64> {
+pub(crate) fn innate_grant(info: &TalentInfo, element: &str) -> Option<i64> {
     // TalentDesc_111 lists the base ids but explicitly gives a tier.
     let base = crate::xian_mo::innate_lingzhen_card(element)?;
-    let grade = if no_season { desc_number(&info.desc, "对应的", info)? } else { 1 };
+    let grade = desc_number(&info.desc, "对应的", info)?;
     Some(base + (grade - 1) * 10_000)
 }
 
