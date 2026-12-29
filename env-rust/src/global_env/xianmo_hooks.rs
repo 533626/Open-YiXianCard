@@ -399,6 +399,7 @@ impl MatchState {
                 "feed hand index out of range".into(),
             ));
         };
+        let held = s.xian_mo.held();
         // CardItem.TryDropOnHandCard checks the feather itself. This material
         // only works in hand, never on a deployed target.
         let feather_target = |other: i64| {
@@ -413,7 +414,9 @@ impl MatchState {
             let &other = s.hand.get(target).ok_or_else(|| {
                 GlobalError::IllegalAction("linked target index out of range".into())
             })?;
-            if let Some(output) = crate::cards::kunlun_fusion(table, s.relic_type, card, other) {
+            if let Some(output) = crate::cards::kunlun_fusion(table, s.relic_type, card, other)
+                .or_else(|| crate::cards::pill_fusion(table, &held, card, other))
+            {
                 s.hand[target] = output;
                 s.hand.remove(hand_index);
                 s.exp += 1;
@@ -425,7 +428,12 @@ impl MatchState {
                     c.subcategory == 7 && c.linkage_id == Some(other)
                 })
                 && crate::cards::hand_fuse_valid(table, other);
-            if !linked && !feather_target(other) && !crate::cards::material_pair(table, card, other) {
+            let sword = held.contains(&7014)
+                && table.realm(card) == table.realm(other)
+                && table.get(card).is_some_and(|c| c.rarity == 1 && c.name.contains('剑'))
+                && table.get(other).is_some_and(|c| c.rarity == 0 && c.name.contains('剑'))
+                && crate::cards::hand_fuse_valid(table, other);
+            if !linked && !sword && !feather_target(other) && !crate::cards::material_pair(table, card, other) {
                 return Err(GlobalError::IllegalAction(format!(
                     "invalid linked hand fusion {card}->{other}"
                 )));
@@ -440,18 +448,6 @@ impl MatchState {
         {
             {
                 let realm = table.realm(card);
-                let rarity = crate::cards::card_star(card) - 1;
-                let pill_base = match (
-                    realm,
-                    s.xian_mo.held().contains(&36001),
-                    s.xian_mo.held().contains(&36002),
-                    s.xian_mo.held().contains(&36003),
-                ) {
-                    (2, true, _, _) => Some(2_000_006),
-                    (5, _, true, _) => Some(2_000_015),
-                    (5, _, _, true) => Some(2_000_014),
-                    _ => None,
-                };
                 let find = |pred: &dyn Fn(i64) -> bool| {
                     s.hand
                         .iter()
@@ -459,31 +455,17 @@ impl MatchState {
                         .find(|(i, c)| *i != hand_index && **c != 0 && pred(**c))
                         .map(|(i, _)| i)
                 };
-                if let Some(pill_base) = pill_base {
-                    let eligible = |id| crate::xian_mo::is_normal_keyword_card(table, id)
-                        && !crate::cards::is_lingzhi_growing(table, id);
-                    let pi = eligible(card).then(|| {
-                        find(&|c| {
-                            crate::cards::base_id(c) != crate::cards::base_id(card)
-                                && table.realm(c) == realm
-                                && crate::cards::card_star(c) - 1 == rarity
-                                && eligible(c)
-                        })
-                    });
-                    if let Some(Some(pi)) = pi {
-                        let out = pill_base + rarity * 10_000;
-                        if table.contains(out) {
-                            self.fuse_consume(seat, hand_index, pi, out)?;
-                            return Ok(());
-                        }
-                    }
+                if let Some((pi, out)) = s.hand.iter().enumerate().find_map(|(i, &other)| {
+                    crate::cards::pill_fusion(table, &held, card, other).map(|out| (i, out))
+                }) {
+                    return self.fuse_consume(seat, hand_index, pi, out);
                 }
                 if let Some(ti) = find(&feather_target) {
                     let target = s.hand[ti];
                     self.fuse_consume(seat, hand_index, ti, target + 10_000)?;
                     return Ok(());
                 }
-                if s.xian_mo.held().contains(&7014)
+                if held.contains(&7014)
                     && crate::cards::card_star(card) == 1
                     && table.get(card).map(|i| !i.no_upgrade && i.name.contains('剑')).unwrap_or(false)
                     && table.contains(card + 10_000)
@@ -648,12 +630,10 @@ impl MatchState {
                 }
             }
             s.refine_count += 1;
-            if s.xian_mo.held().contains(&23044)
-                && s.xian_mo
-                    .wujian_learned
-                    .contains(&crate::cards::base_id(card))
-            {
-                s.chance += 1;
+        if s.xian_mo.held().contains(&23044) && s.talents.contains(&189) {
+            // CardPanel walks the learned slots, including repeated entries.
+            let base = crate::cards::base_id(card);
+            s.chance += s.xian_mo.wujian_learned.iter().filter(|&&id| id == base).count() as i64;
             }
             if let Some(table_t) = &self.talents {
                 if let Some(info) = table_t.find_by_talent_id(&s.talents, 29) {
@@ -1368,21 +1348,7 @@ impl MatchState {
                 }
                 s.xian_mo.counters.insert(23053, 1);
             }
-            if round >= 12 && held.contains(&30018) {
-                self.seats[seat].exp -= 1;
-                if let Some(ct) = &self.cards {
-                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                        let lvl = self.seats[seat].level;
-                        if let Some(c) = pool.draw_filtered(None, Some(6), lvl, |cid| {
-                            crate::cards::card_star(cid) == 2
-                                && crate::cards::is_lingzhi_growing(ct, cid)
-                        }) {
-                            self.seats[seat].hand.push(c);
-                            self.seats[seat].xian_mo.note_card(c);
-                        }
-                    }
-                }
-            }
+            self.generate_strategy_cards(seat, &held, &tables)?;
             if held.contains(&7137) && self.seats[seat].xian_mo.bottle7137_round != round {
                 let from = tables
                     .strategy(7137)
@@ -1535,6 +1501,11 @@ impl MatchState {
             // A defaulted SuanNi pick also grants charges.
             if prior != (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining) {
                 s.sync_daoyun_charges();
+            }
+            if let Some(picked) = s.xian_mo.strategies.iter()
+                .map(|entry| entry.selected).find(|id| *id >= 1000 && !held.contains(id))
+            {
+                self.apply_strategy_selection(seat, picked, &tables)?;
             }
         }
         self.fire_1900_grants()?;

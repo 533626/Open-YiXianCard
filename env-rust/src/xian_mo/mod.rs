@@ -708,6 +708,12 @@ pub struct XianMoState {
     /// Odd rounds credit at deal time, even rounds debit on battle entry.
     #[serde(default)]
     pub chance30021_round: u32,
+    #[serde(default)]
+    pub bonus30020_round: u32,
+    #[serde(default)]
+    pub growth30018_round: u32,
+    #[serde(default)]
+    pub bottle31036_round: u32,
     /// 23052 `选择后累计胜利{otherParams[0]}场战斗可使用`: cumulative
     /// battle wins since 23052 was selected (incremented in
     /// `global_env/battle.rs` per real win).
@@ -1362,7 +1368,8 @@ mod trait_draws;
 mod transforms;
 mod use_effects;
 pub(crate) use use_effects::{
-    breakthrough_shortfall, breakthrough_threshold, is_normal_keyword_card, stable_breakthrough_open,
+    breakthrough_shortfall, breakthrough_threshold, stable_breakthrough_open,
+    strategy_breakthrough_discount,
 };
 
 pub(crate) use actions::{ensure_talent_candidates_with_resonance, foreseen_daoyun};
@@ -1382,7 +1389,7 @@ pub use round::{
     normal_effr_counter_value,
 };
 pub use trait_draws::wuxing_element_index;
-pub(crate) use transforms::transform_34001;
+pub(crate) use transforms::{apply_post_battle_7011_with_frenzy, transform_34001};
 pub use transforms::{
     apply_post_battle_7011, apply_post_battle_7038, apply_transform_active,
     apply_transform_cooldown, apply_8006_round_start, apply_8006_effect_round, is_transform_active_id,

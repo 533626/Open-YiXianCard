@@ -831,6 +831,8 @@ impl MatchState {
                                     end_debuff_stacks: 0,
                                     end_anima: 0,
                                     end_hexagram: 0,
+                                    end_7011_frenzy: 0,
+                                    end_7110_upgrades: 0,
                                     end_physique: 0,
                                     physique_cap_gain: 0,
                                     permanent_changes: Vec::new(),
@@ -849,6 +851,8 @@ impl MatchState {
                                     end_debuff_stacks: 0,
                                     end_anima: 0,
                                     end_hexagram: 0,
+                                    end_7011_frenzy: 0,
+                                    end_7110_upgrades: 0,
                                     end_physique: 0,
                                     physique_cap_gain: 0,
                                     permanent_changes: Vec::new(),
@@ -969,8 +973,8 @@ impl MatchState {
         for &(seat, _, _, intents) in real {
             self.apply_battle_end_intents(seat, intents, false);
         }
-        for &(seat, _, _, _) in real {
-            self.apply_post_battle_hooks(seat);
+        for &(seat, _, _, intents) in real {
+            self.apply_post_battle_hooks(seat, intents.end_7011_frenzy > 0);
         }
         for &(seat, won, _, _) in real {
             self.record_sword_forging_after_battle(seat, won);
@@ -1151,7 +1155,7 @@ impl MatchState {
     /// Post-battle hooks for one real fighter: `7038` Lv1 palm upgrade
     /// and `7011` adjacent-sword draws. Mirror ghosts (p2) never call
     /// this (they did not fight).
-    pub(super) fn apply_post_battle_hooks(&mut self, seat: usize) {
+    pub(super) fn apply_post_battle_hooks(&mut self, seat: usize, pending_frenzy: bool) {
         let cards = self.cards.clone();
         let cards_ref = cards.as_deref();
         {
@@ -1174,7 +1178,7 @@ impl MatchState {
         let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
         {
             let s = &mut self.seats[seat];
-            crate::xian_mo::apply_post_battle_7011(
+            crate::xian_mo::apply_post_battle_7011_with_frenzy(
                 &s.xian_mo,
                 cards_ref,
                 pool,
@@ -1182,6 +1186,7 @@ impl MatchState {
                 &mut s.hand,
                 &mut s.exp,
                 &mut rng,
+                pending_frenzy,
             );
         }
     }
@@ -1204,6 +1209,10 @@ impl MatchState {
             self.resonance_named(seat, "狂剑", 1, 1);
         }
         let s = &mut self.seats[seat];
+        if s.xian_mo.held().contains(&7110) {
+            // The engine counts actual upgrades, not cards attempted.
+            s.xian_mo.temp_datas.insert(7110, side.end_7110_upgrades);
+        }
         s.hand.extend_from_slice(&side.pearl_copies);
         s.exp += side.pearl_exp_delta;
         s.chance += side.pearl_exchanges;
@@ -1294,6 +1303,16 @@ impl MatchState {
             }
             Some(137) if self.round >= 9 && side.end_anima >= 4 => s.exp += 1,
             _ => {}
+        }
+        if s.talent_resonance_id != Some(122) && s.xian_mo.held().contains(&7024) {
+            let cap = self.xianmo.as_ref().and_then(|t| t.strategy(7024))
+                .and_then(|row| row.other_params.first()).copied().unwrap_or(6);
+            let saved = side.end_hexagram.clamp(0, cap);
+            if saved > 0 {
+                s.perms.insert("10037".into(), saved);
+            } else {
+                s.perms.remove("10037");
+            }
         }
         if self.seats[seat].xian_mo.held().contains(&7121) {
             let per = self
@@ -1664,7 +1683,8 @@ impl MatchState {
                 191 if !recorded_speed => {
                     let p0 = info.other_params.first().copied().unwrap_or(0);
                     let p1 = info.other_params.get(1).copied().unwrap_or(0);
-                    speed += p0 + hand_size.min(p1);
+                    // 29001 already counted every retained card. Only 191's flat point stacks.
+                    speed += p0 + if dynamic_hand { 0 } else { hand_size.min(p1) };
                 }
                 178
                     if !recorded_speed && round.is_multiple_of(2) => {

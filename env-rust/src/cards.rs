@@ -236,6 +236,27 @@ pub fn upgrade_material(card_id: i64) -> bool {
     card_id == 1 || matches!(base_id(card_id), 59 | 299)
 }
 
+/// CardItem.GetMiJuePillCardId keeps the material rarity, including three stars.
+pub(crate) fn pill_fusion(table: &CardTable, held: &[i64], a: i64, b: i64) -> Option<i64> {
+    if a == 0 || b == 0 || base_id(a) == base_id(b) {
+        return None;
+    }
+    let (left, right) = (table.get(a)?, table.get(b)?);
+    if left.realm != right.realm || left.rarity != right.rarity
+        || [left, right].iter().any(|c| c.hidden || c.subcategory == SUBCAT_GROWTH)
+    {
+        return None;
+    }
+    let base = match left.realm {
+        2 if held.contains(&36001) => 2_000_006,
+        5 if held.contains(&36002) => 2_000_015,
+        5 if held.contains(&36003) => 2_000_014,
+        _ => return None,
+    };
+    let output = base + left.rarity * 10_000;
+    table.contains(output).then_some(output)
+}
+
 pub fn hand_fuse_valid(table: &CardTable, card_id: i64) -> bool {
     table.contains(card_id)
         && !BASIC_ATTACK_IDS.contains(&card_id)
@@ -674,6 +695,7 @@ pub const SUBCAT_JIYUAN: i64 = 1;
 pub const SUBCAT_ARTIFACT: i64 = 2;
 pub const SUBCAT_PET: i64 = 3;
 pub const SUBCAT_MISHU: i64 = 4;
+pub const SUBCAT_GROWTH: i64 = 5;
 
 impl CardTable {
     pub(crate) fn star1_ids_where(&self, pred: impl Fn(&CardInfo) -> bool) -> Vec<i64> {

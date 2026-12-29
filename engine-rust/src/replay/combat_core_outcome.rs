@@ -86,6 +86,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             end_debuff_stacks: self.negative_status_stack_count(side),
             end_anima: actor.core.anima,
             end_hexagram: actor.astrology.hexagram,
+            end_7110_upgrades: i64::from(actor.fate.xian_mo_7110_upgrades),
+            end_7011_frenzy: i64::from(
+                actor.identity.xian_mo_strategies.contains(&7011)
+                    && super::support::has_temporary_frenzy_sword_identity(actor),
+            ),
             end_physique: actor.core.physique,
             physique_cap_gain: actor.core.physique_limit - initial_physique_cap,
             permanent_changes: actor

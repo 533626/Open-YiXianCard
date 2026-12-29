@@ -526,18 +526,21 @@ impl SeatState {
 
     /// PlayerSelfInfoItem checks the two positive reductions independently,
     /// with LinZhenDunWu on both paths. This does not grant actual resources.
-    fn breakthrough_inputs(&self) -> (i64, i64) {
+    fn breakthrough_inputs(&self, tables: Option<&crate::xian_mo::XianMoTables>) -> (i64, i64) {
         let physique = self.effective_physique();
         let reduction = |key: &str| self.perms.get(key).copied().unwrap_or(0).max(0);
         let shared = reduction(LIN_ZHEN_DUN_WU);
+        // The strategy threshold also supports legacy states without 10041/10042.
+        // Only the excess of a recorded permanent over that discount is additive.
+        let discount = crate::xian_mo::strategy_breakthrough_discount(tables, &self.xian_mo);
         // Resonance 130 blocks only the physique path, including its discounts.
         let body = if self.talent_resonance_id == Some(130) {
             0
         } else {
-            physique + shared + reduction(LESS_PHYSIQUE)
+            physique + shared + (reduction(LESS_PHYSIQUE) - discount).max(0)
         };
         let insight = i64::from(self.talent_resonance_id == Some(88));
-        (self.exp + shared + reduction(LESS_EXP) + insight, body)
+        (self.exp + shared + (reduction(LESS_EXP) - discount).max(0) + insight, body)
     }
 
     fn spend_physique(&mut self, cost: i64) -> bool {
@@ -817,7 +820,7 @@ impl MatchState {
         {
             return Some(0);
         }
-        let (exp, physique) = s.breakthrough_inputs();
+        let (exp, physique) = s.breakthrough_inputs(self.xianmo.as_deref());
         crate::xian_mo::breakthrough_shortfall(
             self.xianmo.as_deref(), &s.xian_mo, s.level, exp, &self.levels, round, physique,
         )
@@ -1187,21 +1190,7 @@ impl MatchState {
             // selection. Expose the guarantee before the caller picks an index.
             self.apply_mandatory_talents(seat);
         }
-        if picked_id == 7049 {
-            // XianMoStrategyDesc_7049: switch career to QinShi (3) and add countParam copies
-            // of otherParams[0..2] (1000035, 5000014) to the seat card pool.
-            let sect = character / 1_000_000;
-            self.seats[seat].career_id = Some(3);
-            if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                pool.unlock(sect, Some(3), level);
-                if let Some(row) = tables.strategy(7049) {
-                    let count = row.count_param.unwrap_or(4);
-                    for &cid in &row.other_params {
-                        let _ = pool.add_copies(cid, count, self.cards.as_deref());
-                    }
-                }
-            }
-        }
+        self.apply_strategy_selection(seat, picked_id, &tables)?;
         if picked_id == 7102 {
             if let Some(&gain) = tables.strategy(7102).and_then(|r| r.other_params.first()) {
                 self.seats[seat].apply_physique_gain(gain, gain);
@@ -1492,6 +1481,7 @@ mod phases;
 mod resonances;
 mod role_resonances;
 mod special_talents;
+mod strategy_rewards;
 mod xianmo_hooks;
 mod curiosity;
 

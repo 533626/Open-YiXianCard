@@ -265,6 +265,20 @@ fn resonance_51_counts_pairs_and_122_carries_only_the_last_battle() {
     end.end_hexagram = 0;
     m.apply_battle_end_intents(0, &end, false);
     assert_eq!(m.seats[0].perms["10037"], 0);
+    m.seats[0].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 1, pendings: vec![7024], selected: 7024,
+    });
+    end.end_hexagram = 11;
+    m.apply_battle_end_intents(0, &end, false);
+    assert_eq!(m.seats[0].perms["10037"], 8);
+    m.seats[0].talent_resonance_id = None;
+    m.apply_battle_end_intents(0, &end, false);
+    assert_eq!(m.seats[0].perms["10037"], 6);
+    let f = m.build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1).unwrap();
+    assert_eq!(m.run_battle(&f).unwrap().battle_end_intents.p1.end_hexagram, 6);
+    end.end_hexagram = 0;
+    m.apply_battle_end_intents(0, &end, false);
+    assert!(!m.seats[0].perms.contains_key("10037"));
 }
 
 #[test]
@@ -628,9 +642,9 @@ fn resonance_86_87_88_97_and_103_thresholds_and_parity() {
         assert_eq!(m.seats[0].life, life.max(30));
     }
     let mut m = base.clone();
-    let (exp, body) = m.seats[0].breakthrough_inputs();
+    let (exp, body) = m.seats[0].breakthrough_inputs(m.xianmo.as_deref());
     m.select_resonance(0, 88).unwrap();
-    assert_eq!(m.seats[0].breakthrough_inputs(), (exp + 1, body));
+    assert_eq!(m.seats[0].breakthrough_inputs(m.xianmo.as_deref()), (exp + 1, body));
     for (saved, expected) in [(5, 7), (6, 6)] {
         let mut m = base.clone();
         m.select_resonance(0, 97).unwrap();

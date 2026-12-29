@@ -60,6 +60,12 @@ pub struct SideEndIntents {
     pub end_anima: i64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub end_hexagram: i64,
+    /// Unspent upgrades for the current battle's strategy 7110 receipt.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub end_7110_upgrades: i64,
+    /// Final temporary card classification for 7011. Never carried to the next battle.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub end_7011_frenzy: i64,
     #[serde(default)]
     pub end_physique: i64,
     #[serde(default, skip_serializing_if = "is_zero")]

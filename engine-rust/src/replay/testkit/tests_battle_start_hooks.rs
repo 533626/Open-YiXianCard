@@ -316,6 +316,46 @@ fn xian_mo_16024_battle_start_param_branches() {
 }
 
 #[test]
+fn xian_mo_16024_generated_games_use_a_seed_only_when_the_tape_is_empty() {
+    let mut fixture = minimal_fixture(
+        filler_cards(basic_attack_test_card()),
+        filler_cards(basic_attack_test_card()),
+        FixtureExpected {
+            winner_side: PlayerSide::P1,
+            actor_turn_count: 1,
+            hp_delta_p1_minus_p2: 0,
+            final_hp: None,
+            final_life: None,
+            life_damage: None,
+        },
+    );
+    fixture.players.p1.xian_mo_strategies = vec![16024];
+    let outcome = |f: &BattleFixture| {
+        let state = ReplayState::test_from_fixture(f);
+        let p = state.p1;
+        (
+            p.core.hp,
+            p.core.defense,
+            p.chance.card_rewards.exchanges,
+            p.status.weakness,
+        )
+    };
+    let options = [(33, 0, 0, 0), (30, 3, 0, 0), (30, 0, 1, 0), (30, 0, 0, 1)];
+    let mut seen = [false; 4];
+    for seed in 0..64 {
+        fixture.source.get_or_insert_with(Default::default)
+            .synthetic_decision_fallback_seed = Some(seed);
+        fixture.decision_tape.clear();
+        let choice = outcome(&fixture);
+        assert_eq!(choice, outcome(&fixture));
+        seen[options.iter().position(|&option| option == choice).unwrap()] = true;
+        fixture.decision_tape.push(2);
+        assert_eq!(outcome(&fixture), options[2]);
+    }
+    assert_eq!(seen, [true; 4]);
+}
+
+#[test]
 fn xian_mo_16024_two_sided_consumes_in_first_player_order() {
     // 首位完整开局先于次位（BattleExecuter.cs:1800-1801），双 16024 按
     // [first, second] 顺序各消费一个参数：tape [0,1] 首位取 0、次位取 1。

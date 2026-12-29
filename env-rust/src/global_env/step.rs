@@ -345,7 +345,7 @@ impl MatchState {
                 // Check the pre-payment threshold even when exp also qualifies.
                 if !retraining && s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
                     self.xianmo.as_deref(), &s.xian_mo, s.level, &self.levels,
-                ).is_some_and(|need| s.breakthrough_inputs().1 >= need) {
+                ).is_some_and(|need| s.breakthrough_inputs(self.xianmo.as_deref()).1 >= need) {
                     s.extra_max_hp += 1;
                 }
                 s.talents.push(picked);

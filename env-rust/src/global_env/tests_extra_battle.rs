@@ -340,6 +340,8 @@ fn settle_side_doubled(
         end_debuff_stacks: 0,
         end_anima: 0,
         end_hexagram: 0,
+        end_7011_frenzy: 0,
+        end_7110_upgrades: 0,
         end_physique: 0,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
@@ -959,7 +961,7 @@ fn batch3_23052_wins_and_post_battle_via_hooks() {
         selected: 7038,
     }];
     m2.seats[0].grid = vec![4000004, 0, 0];
-    m2.apply_post_battle_hooks(0);
+    m2.apply_post_battle_hooks(0, false);
     assert_eq!(m2.seats[0].grid[0], 4010004);
 }
 

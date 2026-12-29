@@ -36,8 +36,9 @@ impl MatchState {
     pub fn effective_hand_cap_for_seat(&self, seat: usize) -> usize {
         let s = &self.seats[seat];
         let base = crate::xian_mo::effective_hand_cap(self.xianmo.as_deref(), &s.xian_mo);
+        // 10044 already includes the 29001/23049 hand allowance.
         let bonus = s.perms.get(super::HAND_CAP_BONUS).copied().unwrap_or(0);
-        (base as i64 + bonus).max(0) as usize
+        base.max((12 + bonus).max(0) as usize)
     }
 
     /// Storage cap on leftover chances, before next round's income.

@@ -228,9 +228,9 @@ pub fn fire_round_start_in_context(
         }
         state.bonus23076_round = round;
     }
-    if state.held().contains(&30020) && state.temp_datas.get(&30020) != Some(&(round as i64)) {
+    if state.held().contains(&30020) && state.bonus30020_round != round {
         *extra_max_hp += 1;
-        state.temp_datas.insert(30020, round as i64);
+        state.bonus30020_round = round;
     }
     if round % 2 == 1 && state.chance30021_round != round
         && state.selection_round(30021).is_some_and(|selected| selected < round)
@@ -238,7 +238,7 @@ pub fn fire_round_start_in_context(
         *chance += super::op_param(tables, 30021, 0, 2);
         state.chance30021_round = round;
     }
-    if state.held().contains(&30011) {
+    if state.held().contains(&30011) && state.prefer_realm_round != round {
         state.prefer_realm_remaining = 1;
         state.prefer_realm_round = round;
     }
@@ -539,10 +539,13 @@ pub fn fire_round_start_in_context(
     }
     // XianMoStrategyDesc_31030 fixes the grant at round 6. The config's
     // effectRound gates QuanYong in XianMoStrategyFunctions.cs:644.
-    if round == 6 && !state.spring_granted && held.contains(&31030) {
+    if round == 6 && !state.spring_granted && held.contains(&31030)
+        && state.temp_datas.get(&31030) != Some(&1)
+    {
         *exp -= 1;
         hand.push(7_000_059);
         state.spring_granted = true;
+        state.temp_datas.insert(31030, 1);
     }
     for id in &held {
         let Some(row) = tables.strategy(*id) else {
@@ -648,17 +651,16 @@ pub fn fire_round_start_in_context(
             state.temp_datas.insert(*id, 1);
         }
     }
-    if round == 14 && held.contains(&31006) {
-        for card in hand.iter_mut() {
+    if held.contains(&31006) && state.temp_datas.get(&31006) != Some(&1)
+        && tables.strategy(31006).and_then(|row| row.free_params.get(1)).copied().unwrap_or(14)
+            == i64::from(round)
+    {
+        for card in hand.iter_mut().chain(grid.iter_mut()) {
             if *card == 15 {
                 *card += 10_000;
             }
         }
-        for card in grid.iter_mut() {
-            if *card == 15 {
-                *card += 10_000;
-            }
-        }
+        state.temp_datas.insert(31006, 1);
     }
     if round == 16 && held.contains(&6018) {
         for card in hand.iter_mut() {
@@ -732,7 +734,7 @@ pub fn fire_round_start_in_context(
 /// and 7137 → 0 (codeless, no payload, no grants; 2 obs R9-W2 + R10-V2).
 /// 23043 and 7137 settle in the seat-level battle and bottle hooks.
 pub fn normal_effr_counter_value(row: &XianMoStrategy) -> i64 {
-    if row.is_battle_effect || matches!(row.id, 23043 | 7137 | 7045) {
+    if row.is_battle_effect || matches!(row.id, 23043 | 7137 | 7045 | 30018) {
         0
     } else {
         1

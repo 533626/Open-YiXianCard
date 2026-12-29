@@ -517,7 +517,7 @@ fn has_temporary_cloud_sword_identity(actor: &ReplayPlayer) -> bool {
     actor.sword.next_card_as_cloud_sword > 0
 }
 
-fn has_temporary_frenzy_sword_identity(actor: &ReplayPlayer) -> bool {
+pub(super) fn has_temporary_frenzy_sword_identity(actor: &ReplayPlayer) -> bool {
     actor.sword.next_cards_as_frenzy_sword > 0
         && actor.sword.next_cards_as_frenzy_sword_effective_count
             <= actor.sword.next_cards_as_frenzy_sword

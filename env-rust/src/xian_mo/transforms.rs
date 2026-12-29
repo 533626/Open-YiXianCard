@@ -316,7 +316,7 @@ pub fn apply_post_battle_7038(
 /// `7011` post-battle: adjacent to card 19 in the grid — a cloud
 /// sword neighbor pays `exp -= 1` and draws 1 cloud sword; a crazy
 /// sword neighbor pays `exp -= 1` and draws 1 crazy sword (both can
-/// fire). Adjacency is grid index `i ± 1`. Skipped entirely without
+/// fire). On the full board slots one and eight are adjacent. Skipped without
 /// the strategy, a card table, or a pool (no partial pay).
 pub fn apply_post_battle_7011(
     state: &XianMoState,
@@ -327,39 +327,40 @@ pub fn apply_post_battle_7011(
     exp: &mut i64,
     rng: &mut crate::offers::OfferRng,
 ) {
+    apply_post_battle_7011_with_frenzy(state, cards, pool, grid, hand, exp, rng, false);
+}
+
+pub(crate) fn apply_post_battle_7011_with_frenzy(
+    state: &XianMoState,
+    cards: Option<&crate::cards::CardTable>,
+    pool: Option<&mut crate::card_pool::CardPool>,
+    grid: &[i64],
+    hand: &mut Vec<i64>,
+    exp: &mut i64,
+    rng: &mut crate::offers::OfferRng,
+    pending_frenzy: bool,
+) {
     if !state.held().contains(&7011) {
         return;
     }
     let (Some(table), Some(pool)) = (cards, pool) else {
         return;
     };
-    let name_is = |c: i64, token: &str| {
-        c != 0
-            && table
-                .get(c)
-                .map(|i| i.name.contains(token))
-                .unwrap_or(false)
-    };
+    let qin = state.held().contains(&7049);
+    let crazy = |info: &CardInfo| info.name.contains("狂剑") || (qin && info.career == Some(3));
     let mut has_cloud = false;
     let mut has_crazy = false;
     for (i, &c) in grid.iter().enumerate() {
         if crate::cards::base_id(c) != 19 {
             continue;
         }
-        if i > 0 {
-            if name_is(grid[i - 1], "云剑") {
-                has_cloud = true;
-            }
-            if name_is(grid[i - 1], "狂剑") {
-                has_crazy = true;
-            }
-        }
-        if i + 1 < grid.len() {
-            if name_is(grid[i + 1], "云剑") {
-                has_cloud = true;
-            }
-            if name_is(grid[i + 1], "狂剑") {
-                has_crazy = true;
+        // A partial input leaves the unprovided physical slots empty.
+        for neighbor in [(i + 7) % 8, (i + 1) % 8] {
+            if let Some(info) = grid.get(neighbor).filter(|&&id| id != 0).and_then(|&id| table.get(id)) {
+                has_cloud |= info.name.contains("云剑");
+                // The final temporary identity (331/546) applies to the
+                // neighbor check only. Pool candidates keep their own type.
+                has_crazy |= pending_frenzy || crazy(info);
             }
         }
     }
@@ -382,7 +383,7 @@ pub fn apply_post_battle_7011(
         if let Some(c) = super::trait_draws::draw_matching(
             pool,
             table,
-            |i: &CardInfo| i.name.contains("狂剑"),
+            crazy,
             None,
             false,
             None,

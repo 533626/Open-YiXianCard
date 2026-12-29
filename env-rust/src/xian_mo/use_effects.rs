@@ -1118,15 +1118,20 @@ pub(crate) fn breakthrough_threshold(
     level: i64,
     levels: &[crate::levels::LevelInfo],
 ) -> Option<i64> {
+    let reduction = state.next_breakthrough_reduction + strategy_breakthrough_discount(tables, state);
+    crate::levels::need_exp_for(level + 1, levels).map(|need| need.saturating_sub(reduction))
+}
+
+pub(crate) fn strategy_breakthrough_discount(tables: Option<&XianMoTables>, state: &XianMoState) -> i64 {
     let held = state.held();
-    let mut reduction = state.next_breakthrough_reduction;
+    let mut reduction = 0;
     if held.contains(&2008) {
         reduction += tables.map(|t| op_param(t, 2008, 0, 2)).unwrap_or(2);
     }
     if held.contains(&30009) {
         reduction += tables.map(|t| op_param(t, 30009, 0, 4)).unwrap_or(4);
     }
-    crate::levels::need_exp_for(level + 1, levels).map(|need| need.saturating_sub(reduction))
+    reduction
 }
 
 /// Sect normal-card predicate for 26002: 【常规牌】 in the 门派

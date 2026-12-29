@@ -476,6 +476,7 @@ fn wave11_refine_hooks_23044_and_23060() {
         selected: 23060,
     });
     m.seats[0].xian_mo.counters.insert(23060, 0);
+    m.seats[0].talents.push(189);
     m.seats[0].hand = vec![10000004];
     m.seats[0].xian_mo.wujian_learned = vec![10000004];
     m.seats[0].physique_noheal = 5;
@@ -682,7 +683,7 @@ fn victory_raises_physique_cap_before_carry_four_times() {
         played_base_ids: vec![], played_card_stars: vec![], doubled_effect_base_ids: vec![],
         doubled_effect_stars: vec![], jin_mao_shu_draws: 0, san_wei_huan_replace: 0,
         card_rewards: None,
-        end_debuff_stacks: 0, end_anima: 0, end_hexagram: 0, end_physique: 28,
+        end_debuff_stacks: 0, end_anima: 0, end_hexagram: 0, end_7011_frenzy: 0, end_7110_upgrades: 0, end_physique: 28,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
         pearl_copies: Vec::new(),
@@ -938,6 +939,8 @@ fn final_wave_7121_post_battle_and_cap() {
         end_debuff_stacks: 10,
         end_anima: 0,
         end_hexagram: 0,
+        end_7011_frenzy: 0,
+        end_7110_upgrades: 0,
         end_physique: 0,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
@@ -1207,6 +1210,7 @@ fn build_27644787_env_xianmo_30008_30013_30018_30019_31006_31010_31019() {
     .unwrap();
     assert_eq!(hand, vec![10_015]);
     assert_eq!(grid[0], 10_015);
+    assert_eq!(m.seats[0].xian_mo.temp_datas[&31006], 1);
 
     // 31010: external attack also works without the personal forging talent.
     let mut m = attached(27648);
