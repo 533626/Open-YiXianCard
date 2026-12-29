@@ -1275,7 +1275,10 @@ impl MatchState {
                 }
             }
             GlobalAction::Replace { hand_index } => {
+                let before = self.seats[seat].life;
                 self.step_replace(seat, hand_index)?;
+                // Active 30019 can spend life instead of one chance.
+                self.trigger_life_loss_since(seat, before);
             }
             GlobalAction::Feed { hand_index, .. } => self.step_feed(seat, hand_index, None)?,
             GlobalAction::FuseLinked { source, target } => {
@@ -1320,6 +1323,7 @@ impl MatchState {
             }
             GlobalAction::PickXianMoCard { choice_index } => {
                 self.step_pick_xian_mo_card(seat, choice_index)?;
+                self.resume_blood_picks(seat);
             }
             GlobalAction::RefreshXianMoStrategy { choice_index } => {
                 self.step_refresh_xian_mo_strategy(seat, choice_index)?;

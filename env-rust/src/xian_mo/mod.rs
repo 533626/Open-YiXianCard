@@ -798,6 +798,10 @@ pub struct XianMoState {
     /// so season-0 serialization stays unchanged.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_card_pick: Option<picker::PendingXianMoCardPick>,
+    /// 23041: realm at each unoffered blood draw. Sample after the preceding
+    /// choice has consumed its copy, including when another picker was open.
+    #[serde(default, skip_serializing_if = "std::collections::VecDeque::is_empty")]
+    pub pending_blood_realms: std::collections::VecDeque<i64>,
     /// Last round the 19001..=19004 "逍遥修行" next-round grants
     /// fired (idempotence guard, mirroring `replace_bonus_round`).
     #[serde(default)]

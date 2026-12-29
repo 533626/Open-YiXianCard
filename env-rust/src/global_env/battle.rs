@@ -324,6 +324,9 @@ impl MatchState {
                     tt.insert("183".to_string(), s.physique_cap_wins);
                 }
                 if let Some(table) = &self.talents {
+                    if table.held_has_talent_id(&s.talents, 19) {
+                        tt.insert("19".to_string(), s.blood_loss_counter);
+                    }
                     if table.held_has_talent_id(&s.talents, 114) {
                         tt.insert("114".to_string(), s.blood_damage_counter);
                     }
@@ -496,8 +499,8 @@ impl MatchState {
             if let Some(temp) = snap.talent_temp_datas {
                 s.physique_cap_wins = temp.get("183").copied().unwrap_or(0);
                 s.blood_damage_counter = temp.get("114").copied().unwrap_or(0);
+                s.blood_loss_counter = temp.get("19").copied().unwrap_or(0);
                 if self.config.season_mechanism == NO_SEASON_MECHANISM {
-                    s.blood_loss_counter = temp.get("19").copied().unwrap_or(0);
                     s.loss_chance_counter = temp.get("151").copied().unwrap_or(0);
                 }
             }
@@ -1250,6 +1253,9 @@ impl MatchState {
     }
 
     pub(crate) fn trigger_blood_damage(&mut self, seat: usize, base: i64) {
+        if self.seats[seat].replay_ai && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
+            return;
+        }
         if let Some(table) = &self.talents {
             let s = &mut self.seats[seat];
             if let Some(info) = table.find_by_talent_id(&s.talents, 114) {
@@ -1260,6 +1266,7 @@ impl MatchState {
                         .and_then(|t| t.other_params.first())
                         .copied()
                         .unwrap_or(0);
+                    // 115 advances 114 only. It does not change the loser's debit.
                     s.blood_damage_counter += base + bonus;
                     let draws = s.blood_damage_counter / threshold;
                     if draws > 0 {

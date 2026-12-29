@@ -136,6 +136,7 @@ fn seat_view(m: &MatchState, index: usize) -> SeatView<'_> {
         seat,
         // Own preparation counters, including the one read by Card_19.UpdateCardFace.
         talent_temp_datas: [
+            seat.talents.contains(&19).then_some(("19", seat.blood_loss_counter)),
             (seat.sword_forging_attack > 0).then_some(("92", seat.sword_forging_attack)),
             seat.talents.contains(&114).then_some(("114", seat.blood_damage_counter)),
         ]
@@ -817,6 +818,8 @@ mod tests {
         m.begin_round_economy(&plans).unwrap();
         m.seats[0].talents.push(114);
         m.seats[0].blood_damage_counter = 20;
+        m.seats[3].talents.push(19);
+        m.seats[3].blood_loss_counter = 17;
         let s = &mut m.seats[2];
         s.grid = vec![2, 0, 0];
         s.hand = vec![2];
@@ -828,6 +831,7 @@ mod tests {
         s.xian_mo.next_breakthrough_reduction = 2;
         let before = view(m);
         assert_eq!(before["seats"][0]["talentTempDatas"]["114"], 20);
+        assert_eq!(before["seats"][3]["talentTempDatas"]["19"], 17);
         assert_eq!(before["seats"][2]["talentTempDatas"]["92"], 4);
         assert!(before["seats"][1].get("talentTempDatas").is_none());
         assert_eq!(before["seats"][2]["handCap"], 16);
@@ -922,6 +926,9 @@ mod tests {
                 expected["handCap"] = json!(12);
                 expected["chanceCap"] = json!(if (mi, si) == (0, 4) { 31 } else { 25 });
                 assert_eq!(expected["bloodLossCounter"], seat.blood_loss_counter);
+                if (mi, si) == (0, 4) {
+                    expected["talentTempDatas"] = json!({"19": 12});
+                }
                 expected["expToNextBreakthrough"] = json!(9 - seat.exp);
                 if let Some(pool) = &m.pools[si] {
                     expected["poolRemaining"] = json!(pool.remaining_for_seat(2, Some(2)));
