@@ -402,6 +402,9 @@ pub fn apply_select(
                 .counters
                 .insert(picked, row.effect_round.unwrap_or(0) as i64);
         }
+        "ActiveCoolDown" if picked == 7044 => {
+            state.counters.insert(picked, i64::from(row.effect_round.unwrap_or(11)));
+        }
         _ => {}
     }
     if picked == 2037 {
@@ -768,8 +771,8 @@ pub fn apply_fumo_grid(
 /// - 22001 (count 1): life cost 2 (floored at 1); activates the
 ///   per-round refine heal (`refine_life_heal`: next 7 refines this
 ///   round `+4` life each, `refine_heal_remaining` in `XianMoState`).
-/// - 24010 (count 1): requires `life <= other_params[0]` (50, else
-///   `IllegalAction`); `chance += other_params[1]`,
+/// - 24010 (count 1): grants bonuses only at `life <= other_params[0]`:
+///   `chance += other_params[1]`,
 ///   `extra_max_hp += other_params[2]`.
 /// - 2004 (count 2): `exp -= other_params[0]` (3), draw
 ///   `other_params[1]` (3) cards from the seat pool.
@@ -938,14 +941,16 @@ pub fn apply_use(
                 };
                 let Some(pos) = grid
                     .iter()
-                    .position(|&c| crate::cards::is_random_upgrade_target(table, c))
+                    .position(|&c| c > 0 && table.contains(c + 10_000)
+                        && table.get(c).is_some_and(|info| !info.no_upgrade))
                 else {
                     return Err(GlobalError::IllegalAction(
-                        "xianmo 23052 needs a 1-star upgradeable grid card".into(),
+                        "xianmo 23052 needs an upgradeable grid card".into(),
                     ));
                 };
                 grid[pos] += 10_000;
                 state.used_23052 = true;
+                state.counters.insert(strategy_id, 0);
                 return Ok(());
             }
             let Some(limit) = row.count_param else {
@@ -1097,16 +1102,21 @@ pub fn apply_use(
                     } else {
                         *life -= pay;
                     }
+                    let eligible = |c| {
+                        super::use_effects::is_normal_keyword_card(table, c)
+                            && table.get(c).is_some_and(|info| !info.no_upgrade)
+                            && table.contains(c + 10_000)
+                    };
                     let upgrades = row.other_params.get(1).copied().unwrap_or(1).max(0);
                     for _ in 0..upgrades {
                         let mut slots: Vec<(bool, usize)> = Vec::new();
                         for (i, &c) in hand.iter().enumerate() {
-                            if crate::cards::is_random_upgrade_target(table, c) {
+                            if eligible(c) {
                                 slots.push((true, i));
                             }
                         }
                         for (i, &c) in grid.iter().enumerate() {
-                            if crate::cards::is_random_upgrade_target(table, c) {
+                            if eligible(c) {
                                 slots.push((false, i));
                             }
                         }
@@ -1143,13 +1153,10 @@ pub fn apply_use(
                 }
                 24010 => {
                     let threshold = row.other_params.first().copied().unwrap_or(50);
-                    if *life > threshold {
-                        return Err(GlobalError::IllegalAction(format!(
-                            "xianmo 24010 needs life <= {threshold} (life {life})"
-                        )));
+                    if *life <= threshold {
+                        *chance += row.other_params.get(1).copied().unwrap_or(4);
+                        *extra_max_hp += row.other_params.get(2).copied().unwrap_or(4);
                     }
-                    *chance += row.other_params.get(1).copied().unwrap_or(4);
-                    *extra_max_hp += row.other_params.get(2).copied().unwrap_or(4);
                     state.counters.insert(strategy_id, used + 1);
                 }
                 2004 => {
@@ -1197,11 +1204,7 @@ pub fn apply_use(
                     state.counters.insert(strategy_id, used + 1);
                 }
                 3013 => {
-                    if state.armed_3013 {
-                        return Err(GlobalError::IllegalAction(
-                            "xianmo 3013 already armed for the next battle".into(),
-                        ));
-                    }
+                    state.charges_3013 = if state.armed_3013 { state.charges_3013.max(1) + 1 } else { 1 };
                     state.armed_3013 = true;
                     state.counters.insert(strategy_id, used + 1);
                 }
@@ -1215,6 +1218,9 @@ pub fn apply_use(
                     state.counters.insert(strategy_id, used + 1);
                 }
                 _ => unreachable!(),
+            }
+            if (18001..=18004).contains(&strategy_id) {
+                state.temp_datas.insert(strategy_id, used + 1);
             }
             Ok(())
         }
@@ -1303,22 +1309,28 @@ pub fn apply_use(
                     state.sword_repick_armed = true;
                 }
                 7136 => {
-                    let Some(pool) = pool else {
-                        return Err(GlobalError::Unmodeled(
-                            "xianmo 7136 draw needs an attached card pool".into(),
-                        ));
-                    };
                     let Some(table) = cards else {
                         return Err(GlobalError::Unmodeled(
                             "xianmo 7136 draw needs an attached card table".into(),
                         ));
                     };
-                    *exp -= 1;
-                    if let Some(c) = pool.draw_filtered(None, None, level, |cid| {
-                        table.get(cid).map(|i| i.name.contains("狂剑")).unwrap_or(false)
-                    }) {
-                        hand.push(c);
+                    // A gift can include 盘龙 and 双龙 outside the personal stock.
+                    // Use the ordinary and secret sword sets with equal simulation weights.
+                    let choices = table.star1_ids_where(|c| {
+                        c.sect == Some(1) && c.owner.is_none() && c.realm <= level
+                            && c.name.contains("狂剑")
+                            && c.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+                            && (!c.hidden || c.subcategory == crate::cards::SUBCAT_MISHU)
+                    });
+                    if choices.is_empty() {
+                        return Err(GlobalError::IllegalAction(
+                            "xianmo 7136 needs an eligible crazy sword".into(),
+                        ));
                     }
+                    *exp -= 1;
+                    let granted = choices[rng.below(choices.len())];
+                    state.note_card(granted);
+                    hand.push(granted);
                 }
                 _ => unreachable!(),
             }

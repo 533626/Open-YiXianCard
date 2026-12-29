@@ -1360,6 +1360,30 @@ impl MatchState {
                 "xianmo card pick is still pending; resolve it before using another strategy".into(),
             ));
         }
+        if strategy_id == 36004 {
+            let row = tables.strategy(strategy_id).ok_or_else(|| {
+                GlobalError::Unmodeled("xianmo 36004 needs strategy data".into())
+            })?;
+            let s = &mut self.seats[seat];
+            if !s.xian_mo.held().contains(&strategy_id)
+                || s.xian_mo.counters.get(&strategy_id).copied().unwrap_or(0) != 0
+                || level <= 1 || round < row.effect_round.unwrap_or(14)
+            {
+                return Err(GlobalError::IllegalAction(
+                    "xianmo 36004 needs an unused charge, ZhuJi or above and the unlock round".into(),
+                ));
+            }
+            // The opening talent precedes the one selection per realm.
+            s.talents.truncate(s.talents.len().saturating_sub((level - 1) as usize));
+            s.talent_candidates.clear();
+            s.sword_embryo_choices.clear();
+            s.xian_mo.sword_repick_armed = false;
+            s.xian_mo.retrain_through_36004 = level;
+            s.xian_mo.counters.insert(strategy_id, 1);
+            s.level = 1;
+            self.ensure_windows_for(std::iter::once(seat));
+            return Ok(());
+        }
         if crate::xian_mo::is_picker_id(strategy_id) {
             let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
             let cards = self.cards.as_deref();

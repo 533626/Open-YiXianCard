@@ -744,6 +744,7 @@ impl MatchState {
                     .map(|(_, amount)| amount);
                 s.life += per.unwrap_or(4);
                 s.xian_mo.refine_heal_remaining -= 1;
+                *s.xian_mo.temp_datas.entry(22001).or_default() += 1;
             }
             if let Some(xt) = &self.xianmo {
                 let info = table.get(card);
@@ -761,10 +762,9 @@ impl MatchState {
                     crate::cards::base_id(card),
                 );
                 if s.xian_mo.held().contains(&33015)
-                    && crate::xian_mo::picker::PICKER_33015_IDS
-                        .contains(&crate::cards::base_id(card))
+                    && crate::xian_mo::picker::PICKER_33015_IDS.contains(&card)
                 {
-                    s.xian_mo.temp_datas.insert(33015, 1);
+                    *s.xian_mo.temp_datas.entry(33015).or_default() += 1;
                 }
             }
             if s.xian_mo.held().contains(&26002)
@@ -1014,14 +1014,10 @@ impl MatchState {
             }
             if s.level >= realm {
                 s.exp -= 1;
-                if is_npc40 {
-                    s.xian_mo.temp_datas.insert(sid, 0);
-                }
+                s.xian_mo.temp_datas.insert(sid, 0);
             } else {
                 s.hand.pop();
-                if is_npc40 {
-                    s.xian_mo.temp_datas.insert(sid, granted);
-                }
+                s.xian_mo.temp_datas.insert(sid, granted);
                 s.xian_mo.scroll_pending_grants.push((granted, sid));
             }
             let add_copies = (sid == 10001 && self.seats[seat].level >= realm)
@@ -1472,7 +1468,12 @@ impl MatchState {
                     i64::from(round) - last >= wait
                 };
                 if last != 0 && stored != 0 && due {
-                    s.hand.push(stored + 10_000);
+                    // 7075 stores the upgraded receipt. 26005 stores the source.
+                    let upgrade = sid == 26005 && self.cards.as_ref().is_some_and(|cards| {
+                        cards.contains(stored + 10_000)
+                            && cards.get(stored).is_some_and(|info| !info.no_upgrade)
+                    });
+                    s.hand.push(if upgrade { stored + 10_000 } else { stored });
                     s.xian_mo.temp_datas.insert(sid, 0);
                 }
             }

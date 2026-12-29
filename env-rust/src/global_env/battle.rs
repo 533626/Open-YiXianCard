@@ -276,12 +276,13 @@ impl MatchState {
             Some(ov) => ov,
             None => self.seat(seat)?,
         };
+        let hp_level = s.level.max(s.xian_mo.retrain_through_36004);
         let base_max_hp = if self.levels.is_empty() {
-            40 + 5 * (s.level - 1)
+            40 + 5 * (hp_level - 1)
         } else {
             self.levels
                 .iter()
-                .find(|l| l.level == s.level)
+                .find(|l| l.level == hp_level)
                 .map(|l| l.base_max_hp)
                 .unwrap_or(40)
         };
@@ -419,7 +420,7 @@ impl MatchState {
                 .entry(PHYSIQUE_LIMIT.to_string())
                 .or_insert(0) += s.xian_mo.physique_cap_bonus;
         }
-        if s.xian_mo.armed_3013 {
+        if s.xian_mo.armed_3013 && !recorded {
             let seat_first = if seat == p1_seat {
                 first == yixian_engine::PlayerSide::P1
             } else {
@@ -438,9 +439,11 @@ impl MatchState {
                 .and_then(|tb| tb.strategy(3013))
                 .and_then(|r| r.other_params.first().copied())
                 .unwrap_or(10);
+            let charges = s.xian_mo.charges_3013.max(1);
+            *player.permanent_buff_temp_datas.entry("20078".into()).or_default() += charges;
             if seat_first || s.exp == opp_exp {
-                player.extra_max_hp = Some(player.extra_max_hp.unwrap_or(0) + op);
-                player.last_round_life = Some(player.last_round_life.unwrap_or(s.life) + op);
+                // The battle engine applies 10060 to HP and maximum HP on start.
+                *player.permanent_buff_temp_datas.entry("10060".into()).or_default() += op * charges;
             } else {
                 *player
                     .permanent_buff_temp_datas
@@ -601,6 +604,7 @@ impl MatchState {
             s.survival_used = fighter.survival_used;
             s.jiangsha_used = fighter.jiangsha_used;
             s.xian_mo.armed_3013 = fighter.xian_mo.armed_3013;
+            s.xian_mo.charges_3013 = fighter.xian_mo.charges_3013;
             s.eliminated = fighter.eliminated;
             s.placement = fighter.placement;
             s.last_opponent_grid = fighter.last_opponent_grid;
@@ -962,8 +966,10 @@ impl MatchState {
             self.record_sword_forging_after_battle(seat, won);
         }
         self.apply_23054_chance_bonus(&pair);
-        self.seats[pair.p1].xian_mo.armed_3013 = false;
-        self.seats[pair.p2].xian_mo.armed_3013 = false;
+        for seat in [pair.p1, pair.p2] {
+            self.seats[seat].xian_mo.armed_3013 = false;
+            self.seats[seat].xian_mo.charges_3013 = 0;
+        }
         Ok(())
     }
 
@@ -998,6 +1004,7 @@ impl MatchState {
         let Some(s) = self.seats.get_mut(winner) else { return };
         if s.xian_mo.held().contains(&23052) {
             s.xian_mo.wins_23052 += 1;
+            *s.xian_mo.temp_datas.entry(23052).or_default() += 1;
         }
         self.apply_talent_result(winner, true, self.round);
     }

@@ -219,12 +219,13 @@ impl MatchState {
                 }
             }
             GlobalAction::SelectTalent { choice_index } => {
-                if self.upgrades_dream_cards(seat) && self.cards.is_none() {
+                let retraining = self.seats[seat].level < self.seats[seat].xian_mo.retrain_through_36004;
+                if !retraining && self.upgrades_dream_cards(seat) && self.cards.is_none() {
                     return Err(GlobalError::Unmodeled(
                         "dream breakthrough upgrade needs an attached card table".into(),
                     ));
                 }
-                if self.held_xianmo_has(seat, "GetManyCardsOnRound") {
+                if !retraining && self.held_xianmo_has(seat, "GetManyCardsOnRound") {
                     let Some(tables) = self.xianmo.as_ref() else {
                         return Err(GlobalError::Unmodeled(
                             "breakthrough with GetManyCardsOnRound needs attached xianmo tables"
@@ -294,7 +295,7 @@ impl MatchState {
                             new_level,
                         )
                     }).unwrap_or(false);
-                    let needs_23039 = s.xian_mo.held().contains(&23039)
+                    let needs_23039 = !retraining && s.xian_mo.held().contains(&23039)
                         && (2..=4).contains(&new_level);
                     if (needs_fate || needs_23039) && self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
                         return Err(GlobalError::Unmodeled(
@@ -308,7 +309,7 @@ impl MatchState {
                     }
                 }
                 // Check the pre-payment threshold even when exp also qualifies.
-                if s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
+                if !retraining && s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
                     self.xianmo.as_deref(), &s.xian_mo, s.level, &self.levels,
                 ).is_some_and(|need| s.breakthrough_inputs().1 >= need) {
                     s.extra_max_hp += 1;
@@ -316,7 +317,7 @@ impl MatchState {
                 s.talents.push(picked);
                 s.level += 1;
                 // Upgrade existing copies once, before this breakthrough's rewards.
-                if s.talent_resonance_id == Some(100) {
+                if !retraining && s.talent_resonance_id == Some(100) {
                     for card in s.hand.iter_mut().chain(&mut s.grid) {
                         if matches!(*card, 28 | 10_028) {
                             *card += 10_000;
@@ -326,7 +327,7 @@ impl MatchState {
                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                     pool.unlock(s.profile.character_id / 1_000_000, s.career_id, s.level);
                 }
-                if held_for_miss.contains(&27005) {
+                if !retraining && held_for_miss.contains(&27005) {
                     // XianMoStrategyDesc_27005, freeParams[0] in build 27467814.
                     *s.perms.entry("20088".into()).or_default() += 3;
                 }
@@ -400,17 +401,13 @@ impl MatchState {
                         sect,
                         &mut rng,
                     )?;
-                    let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
-                    crate::xian_mo::apply_23039_breakthrough(
-                        &tables,
-                        &s.xian_mo,
-                        new_level,
-                        pool,
-                        self.cards.as_deref(),
-                        &mut s.hand,
-                        &mut s.exp,
-                        &mut rng,
-                    )?;
+                    if !retraining {
+                        let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
+                        crate::xian_mo::apply_23039_breakthrough(
+                            &tables, &s.xian_mo, new_level, pool, self.cards.as_deref(),
+                            &mut s.hand, &mut s.exp, &mut rng,
+                        )?;
+                    }
                 }
                 if let Some(table) = &self.talents {
                     let raw = crate::talents::immediate_life_delta(table, picked);
@@ -650,7 +647,7 @@ impl MatchState {
                         }
                     }
                 }
-                if let Some(table) = &self.talents {
+                if let Some(table) = self.talents.as_ref().filter(|_| !retraining) {
                     if table.held_has_talent_id(&self.seats[seat].talents.clone(), 194) {
                         if let Some(info) = table.find_by_talent_id(&self.seats[seat].talents, 194)
                         {
@@ -829,6 +826,9 @@ impl MatchState {
                     crate::talents::transform_on_breakthrough(
                         table, self.cards.as_deref(), &mut self.seats[seat],
                     );
+                }
+                // Retraining still pays a newly selected talent's immediate effects.
+                if let Some(table) = &self.talents {
                     let (de, dc, dh, dp, dcap) =
                         crate::talents::immediate_gains_with_physique_cap(table, picked);
                     let s = &mut self.seats[seat];
@@ -842,6 +842,18 @@ impl MatchState {
                         s.exp += s.fanqu_skipped_exp;
                         s.fanqu_skipped_exp = 0;
                     }
+                }
+                if retraining {
+                    let s = &mut self.seats[seat];
+                    s.xian_mo.next_breakthrough_reduction = 0;
+                    if s.level == s.xian_mo.retrain_through_36004 {
+                        s.xian_mo.retrain_through_36004 = 0;
+                    }
+                    let parent = picked % 10_000;
+                    if let Some(choice) = crate::offers::sword_effects(parent).iter().position(|&id| id == picked) {
+                        self.record_sword_effect(seat, parent, choice);
+                    }
+                    return Ok(StepResult { seat, phase: self.phase, reward: 0.0, done: false });
                 }
                 if let Some(ct) = &self.cards {
                     let level = self.seats[seat].level;
@@ -864,21 +876,10 @@ impl MatchState {
                         };
                         s.hand.push(grant);
                     }
-                    // Deliver any due NPC#40 (40001..=40020) deferred cards immediately on reaching realm.
-                    let mut due_npc40 = Vec::new();
-                    s.xian_mo.scroll_pending_grants.retain(|&(card, sid)| {
-                        let deliver = (40001..=40020).contains(&sid) && level >= ct.realm(card);
-                        if deliver {
-                            due_npc40.push((card, sid));
-                        }
-                        !deliver
-                    });
-                    for (card, sid) in due_npc40 {
-                        s.exp -= 1;
-                        s.hand.push(card);
-                        s.xian_mo.note_card(card);
-                        s.xian_mo.temp_datas.insert(sid, 0);
-                    }
+                    crate::xian_mo::deliver_scrolls(
+                        &mut s.xian_mo, level, self.pools.get_mut(seat).and_then(Option::as_mut),
+                        Some(ct), &mut s.hand, &mut s.exp,
+                    )?;
                 }
                 self.resonance_grants(seat, self.seats[seat].level - 1, self.round, self.round);
                 if self.upgrades_dream_cards(seat) {

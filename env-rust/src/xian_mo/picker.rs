@@ -473,7 +473,6 @@ pub fn apply_picker_use(
         2007 => {
             let pool = pool_required(pool, strategy_id)?;
             candidates = sample_pool_ids(pool, |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)), 3, rng);
-            remove_from_pool = true;
         }
         15023 => {
             let pool = pool_required(pool, strategy_id)?;
@@ -542,9 +541,9 @@ pub fn apply_picker_use(
             let all: Vec<i64> = table_ids_sorted(table)
                 .into_iter()
                 .filter(|&c| {
-                    crate::cards::card_star(c) == 1
+                    table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
                         && table.get(c).is_some_and(|i| {
-                            is_public_s10_card(i)
+                            i.owner.is_none()
                                 && (table.card_type(c) == crate::cards::CARD_TYPE_REFINE
                                     || i.desc.contains("[炼化]"))
                         })
@@ -597,6 +596,7 @@ pub fn apply_picker_use(
             hand.remove(pos);
             let pay = life_pay.unwrap();
             *life = (*life - pay).max(1);
+            state.temp_datas.insert(strategy_id, used + 1);
         }
         24006 => {
             let table = cards_required(cards, strategy_id)?;

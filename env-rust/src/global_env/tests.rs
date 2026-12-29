@@ -1742,6 +1742,7 @@ mod xianmo {
     use super::*;
     include!("tests_xianmo.rs");
     include!("tests_xianmo_audit.rs");
+    include!("tests_active.rs");
 }
 
 mod wave11 {

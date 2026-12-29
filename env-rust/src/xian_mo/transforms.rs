@@ -199,12 +199,19 @@ pub fn apply_transform_cooldown(
                     "xianmo 16023 needs a career card in hand".into(),
                 ));
             };
-            let upgradeable = |e: &crate::card_pool::PoolEntry| table.contains(e.card_id + 10_000);
-            let card = pool.draw_matching(Some(rng), |e| e.min_realm >= 3 && upgradeable(e))
-                .or_else(|| pool.draw_matching(Some(rng), upgradeable));
-            if let Some(card) = card {
-                hand[slot] = card + 10_000;
+            // Generation may reach a locked realm and does not draw from a pile.
+            let mut candidates: Vec<_> = pool.entries.iter().enumerate()
+                .filter(|(i, e)| pool.belongs(*i) && table.contains(e.card_id + 10_000)
+                    && table.get(e.card_id).is_some_and(|c| !c.hidden && c.owner.is_none()))
+                .map(|(_, e)| (e.card_id, e.min_realm))
+                .collect();
+            if candidates.iter().any(|&(_, realm)| realm >= 3) {
+                candidates.retain(|&(_, realm)| realm >= 3);
             }
+            if candidates.is_empty() {
+                return Err(GlobalError::IllegalAction("xianmo 16023 has no second-star candidates".into()));
+            }
+            hand[slot] = candidates[rng.below(candidates.len())].0 + 10_000;
             state.counters.insert(strategy_id, round as i64);
             Ok(())
         }
@@ -217,9 +224,10 @@ pub fn apply_transform_cooldown(
                 ));
             }
             let slot = rng.below(hand.len());
+            let source_realm = table.realm(hand[slot]);
             if let Some(picked) = pick_pool_entry(
                 pool,
-                |e, info| e.min_realm == level && info.name.contains("火灵"),
+                |e, info| e.min_realm == source_realm && info.name.contains("火灵"),
                 table,
                 rng,
             ) {

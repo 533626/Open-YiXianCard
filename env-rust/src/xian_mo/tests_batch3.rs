@@ -410,6 +410,7 @@ fn use_16020_and_16023_rightmost_career_transforms() {
         )
         .unwrap();
         assert_eq!(hand[0], 1010001, "2-star tier (+10000)");
+        assert_eq!(pool.remaining_total(), 4);
     }
 }
 
@@ -427,7 +428,7 @@ fn use_23074_and_26003_transforms() {
         let mut grid: Vec<i64> = vec![0; 3];
         use_with(
             &t, &mut s, 5, 23074, &mut chance, &mut life, &mut extra, &mut hand, &mut exp, &mut grid,
-            Some(&mut pool), Some(&cards), None, 1, 3, &mut crate::offers::OfferRng::new(1),
+            Some(&mut pool), Some(&cards), None, 5, 3, &mut crate::offers::OfferRng::new(1),
         )
         .unwrap();
         assert_eq!(hand.len(), 3);

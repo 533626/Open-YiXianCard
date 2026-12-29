@@ -70,6 +70,53 @@ pub fn grant_realm_gated_cards(
     Ok(())
 }
 
+pub(crate) fn deliver_scrolls(
+    state: &mut XianMoState, level: i64, mut pool: Option<&mut crate::card_pool::CardPool>,
+    cards: Option<&crate::cards::CardTable>, hand: &mut Vec<i64>, exp: &mut i64,
+) -> GlobalResult<()> {
+    if !state.scroll_pending_grants.is_empty() {
+        let Some(table) = cards else {
+            return Err(GlobalError::Unmodeled(
+                "xianmo scroll deferred grant needs an attached card table".into(),
+            ));
+        };
+        let pending = state.scroll_pending_grants.clone();
+        let mut due: Vec<(i64, i64)> = Vec::new();
+        let mut keep: Vec<(i64, i64)> = Vec::new();
+        for (card, sid) in pending {
+            if table.get(card).is_none() {
+                return Err(GlobalError::Unmodeled(format!(
+                    "xianmo scroll grant card {card} unknown"
+                )));
+            }
+            if level >= table.realm(card) {
+                due.push((card, sid));
+            } else {
+                keep.push((card, sid));
+            }
+        }
+        if due.iter().any(|(_, sid)| *sid == 10001) && pool.is_none() {
+            return Err(GlobalError::Unmodeled(
+                "xianmo 10001 pool add needs an attached card pool".into(),
+            ));
+        }
+        state.scroll_pending_grants = keep;
+        for (card, sid) in due {
+            if sid == 10001 {
+                let pool = pool.as_deref_mut().expect("10001 pool validated");
+                pool.add_copies(card, 5, cards)?;
+            }
+            if (40001..=40020).contains(&sid) || sid == 10003 {
+                state.temp_datas.insert(sid, 0);
+            }
+            *exp -= 1;
+            hand.push(card);
+            state.note_card(card);
+        }
+    }
+    Ok(())
+}
+
 /// Round-start fire for one seat without full table context (legacy/unit-test entry).
 #[allow(clippy::too_many_arguments)]
 pub fn fire_round_start(
@@ -122,46 +169,7 @@ pub fn fire_round_start_in_context(
     if let Some(id) = state.scroll_retry_strategy.take() {
         state.counters.remove(&id);
     }
-    if !state.scroll_pending_grants.is_empty() {
-        let Some(table) = cards else {
-            return Err(GlobalError::Unmodeled(
-                "xianmo scroll deferred grant needs an attached card table".into(),
-            ));
-        };
-        let pending = state.scroll_pending_grants.clone();
-        let mut due: Vec<(i64, i64)> = Vec::new();
-        let mut keep: Vec<(i64, i64)> = Vec::new();
-        for (card, sid) in pending {
-            if table.get(card).is_none() {
-                return Err(GlobalError::Unmodeled(format!(
-                    "xianmo scroll grant card {card} unknown"
-                )));
-            }
-            if level >= table.realm(card) {
-                due.push((card, sid));
-            } else {
-                keep.push((card, sid));
-            }
-        }
-        if due.iter().any(|(_, sid)| *sid == 10001) && pool.is_none() {
-            return Err(GlobalError::Unmodeled(
-                "xianmo 10001 pool add needs an attached card pool".into(),
-            ));
-        }
-        state.scroll_pending_grants = keep;
-        for (card, sid) in due {
-            if sid == 10001 {
-                let pool = pool.as_deref_mut().expect("10001 pool validated");
-                pool.add_copies(card, 5, cards)?;
-            }
-            if (40001..=40020).contains(&sid) {
-                state.temp_datas.insert(sid, 0);
-            }
-            *exp -= 1;
-            hand.push(card);
-            state.note_card(card);
-        }
-    }
+    deliver_scrolls(state, level, pool.as_deref_mut(), cards, hand, exp)?;
     if state.refine_heal_remaining > 0 && state.refine_heal_round < round {
         state.refine_heal_remaining = 0;
     }
@@ -229,7 +237,8 @@ pub fn fire_round_start_in_context(
         state.prefer_realm_remaining = 1;
         state.prefer_realm_round = round;
     }
-    if state.temp_datas.remove(&33015) == Some(1) {
+    if state.temp_datas.get(&33015).copied().unwrap_or(0) > 0 {
+        state.temp_datas.insert(33015, 0);
         state.counters.insert(33015, 0);
     }
     if state.held().contains(&23037)
@@ -451,7 +460,7 @@ pub fn fire_round_start_in_context(
                 if matches!(row.category.as_str(), "GetCardOnRound" | "AddCardPool") {
                     settle_selected_cards(state, row, round, pool.as_deref_mut(), hand, grid, exp);
                 }
-                if row.category == "JiCard" {
+                if row.category == "JiCard" || picked == 7044 {
                     if let Some(unlock) = row.effect_round {
                         state.counters.insert(picked, unlock as i64);
                     }
@@ -498,6 +507,13 @@ pub fn fire_round_start_in_context(
     }
     let sect = character_id / 1_000_000;
     let held = state.held();
+    if held.contains(&23052) && !state.used_23052 {
+        let need = super::op_param(tables, 23052, 0, 4);
+        if state.wins_23052 >= need && state.temp_datas.get(&23052).copied().unwrap_or(0) < 99 {
+            state.temp_datas.insert(23052, 99);
+            state.counters.insert(23052, -1);
+        }
+    }
     // XianMoStrategyDesc_37001: countParam already covers R1. Free uses
     // and all last-round sect refinements stack, including after use.
     if held.contains(&37001) && state.dream_charge_round < round {

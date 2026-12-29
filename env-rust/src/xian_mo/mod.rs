@@ -715,6 +715,10 @@ pub struct XianMoState {
     /// 23052 `整局限1次`: set at the single successful use.
     #[serde(default)]
     pub used_23052: bool,
+    /// Previous realm retained for 36004. Repeated breakthroughs only
+    /// reselect talents, without granting another set of realm bonuses.
+    #[serde(default)]
+    pub retrain_through_36004: i64,
     /// 4045 `下{otherParams[0]}次通过道韵预感获得牌时`: remaining
     /// DaoYun charges consumed on receipt, not on a deferred selection.
     #[serde(default)]
@@ -845,6 +849,9 @@ pub struct XianMoState {
     /// and cleared after the round's battles.
     #[serde(default)]
     pub armed_3013: bool,
+    /// Number of charges armed for this battle. Legacy saves only have the flag.
+    #[serde(default)]
+    pub charges_3013: i64,
     /// 7081 armed WuXing-generating-replace flag: next WuXing
     /// `Replace` draws the generating element at the same realm/star.
     #[serde(default)]
@@ -1346,6 +1353,7 @@ mod actions;
 mod fate;
 pub mod picker;
 mod round;
+pub(crate) use round::deliver_scrolls;
 mod trait_draws;
 mod transforms;
 mod use_effects;

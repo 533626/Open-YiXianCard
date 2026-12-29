@@ -229,7 +229,9 @@ pub(crate) fn apply_new_active(
             *chance += row.other_params.first().copied().unwrap_or(1);
             let draws = row.other_params.get(1).copied().unwrap_or(1).max(0);
             for _ in 0..draws {
-                hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                hand.push(pool.draw_matching(Some(rng), |e| {
+                    e.sect == Some(sect) && e.min_realm == level
+                }).unwrap_or(-1));
             }
         }
         2012 => {
@@ -384,7 +386,9 @@ pub(crate) fn apply_new_active(
         }
         24005 => {
             let pool = pool_required(pool, 24005)?;
-            if let Some(c) = pool.draw(Some(sect), None, level) {
+            if let Some(c) = pool.draw_matching(Some(rng), |e| {
+                e.sect == Some(sect) && e.min_realm == level
+            }) {
                 hand.push(c);
             }
         }
@@ -459,13 +463,10 @@ pub(crate) fn apply_new_active(
         }
         25010 => {
             let threshold = row.other_params.first().copied().unwrap_or(50);
-            if *life > threshold {
-                return Err(GlobalError::IllegalAction(format!(
-                    "xianmo 25010 needs life <= {threshold} (life {life})"
-                )));
+            if *life <= threshold {
+                *chance += row.other_params.get(1).copied().unwrap_or(6);
+                *extra_max_hp += row.other_params.get(2).copied().unwrap_or(6);
             }
-            *chance += row.other_params.get(1).copied().unwrap_or(6);
-            *extra_max_hp += row.other_params.get(2).copied().unwrap_or(6);
         }
         25014 => {
             let table = cards_required(cards, 25014)?;
@@ -477,14 +478,14 @@ pub(crate) fn apply_new_active(
                     bases.push(crate::cards::base_id(c));
                 }
             }
-            if !bases.is_empty() {
+            if bases.len() == 2 {
                 validate_pool_adds(pool.as_deref(), Some(table), &bases)?;
+                let pool = pool.as_deref_mut().expect("25014 pool validated");
+                for base in bases {
+                    pool.add_copies(base, copies, Some(table))?;
+                }
             }
             *chance += gain;
-            for &base in &bases {
-                let pool = pool.as_deref_mut().expect("25014 pool validated");
-                pool.add_copies(base, copies, Some(table))?;
-            }
         }
         24008 => {
             *chance += row.other_params.get(1).copied().unwrap_or(3);
@@ -926,11 +927,13 @@ pub fn apply_refine_active_bonuses_for_card(
         let per = tables.refine_bonus(22002).map(|b| b.amount).unwrap_or(2);
         *chance += per;
         state.refine_chance_remaining -= 1;
+        *state.temp_datas.entry(22002).or_default() += 1;
     }
     if state.refine_maxhp_remaining > 0 && state.held().contains(&22003) {
         let per = tables.refine_bonus(22003).map(|b| b.amount).unwrap_or(2);
         *extra_max_hp += per;
         state.refine_maxhp_remaining -= 1;
+        *state.temp_datas.entry(22003).or_default() += 1;
     }
     if refined_desc.is_some() {
         if state.held().contains(&30007) {
@@ -1144,8 +1147,8 @@ pub(crate) fn apply_new_cooldown(
                     if unrestricted { "card" } else { "normal" }
                 )));
             };
-            let removed = hand.remove(slot);
             let pool = pool_required(pool, 26005)?;
+            let removed = hand.remove(slot);
             pool.delete_by_card_id(removed, i64::MAX);
             state.temp_datas.insert(26005, removed);
         }
@@ -1164,7 +1167,7 @@ pub(crate) fn apply_new_cooldown(
                 ));
             };
             let removed = hand.remove(slot);
-            state.temp_datas.insert(7075, removed);
+            state.temp_datas.insert(7075, removed + 10_000);
         }
         7044 => {
             let unlock = row.effect_round.unwrap_or(11);
