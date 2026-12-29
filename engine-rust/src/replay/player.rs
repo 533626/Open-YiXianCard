@@ -168,6 +168,7 @@ impl ReplayPlayer {
             identity: ReplayPlayerIdentity {
                 level: fixture.level,
                 character_id,
+                career_id: fixture.career_id,
                 fate_strategies: fixture.fate_strategies.clone().into(),
                 fate_strategy_temp_datas: fixture.fate_strategy_temp_datas.clone(),
                 xian_mo_strategies: fixture.xian_mo_strategies.clone().into(),
@@ -446,6 +447,7 @@ impl ReplayPlayer {
                 poison_immunity: 0,
                 lost_mind: 0,
             },
+            zongzi: Default::default(),
             hp_mutation: super::ReplayHpMutationState {
                 add_hp_count: 0,
                 no_hp_loss_before_next_turn: initial_battle_buff(
@@ -595,7 +597,9 @@ impl ReplayPlayer {
                 hp_cost_cards_used: 0,
                 used_card_count: 0,
                 adaptation: 0,
-                ignore_defense_attacks: if fixture.talents.contains(&25) { 2 } else { 0 },
+                ignore_defense_attacks: if fixture.talents.contains(&25) {
+                    if fixture.talents.contains(&222) { 9 } else { 2 }
+                } else { 0 },
                 ignore_guard_attacks: 0,
                 ignore_weakness_attacks: 0,
                 ignore_attack_reduction: false,
@@ -1205,6 +1209,24 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let healing = self.actor(actor_side).core.max_hp * 20 / 100;
         if healing > 0 {
             self.modify_actor_hp(actor_side, healing, false, false);
+        }
+    }
+
+    /// SetHp caps current life directly, without taking damage or firing loss hooks.
+    pub(super) fn cap_actor_hp(&mut self, side: PlayerSide, limit: i64) {
+        let before = self.actor(side).core.hp;
+        if before > limit {
+            self.actor_mut(side).core.hp = limit;
+            self.record_mutation_receipt(
+                side,
+                super::ReplayMutationKind::Hp,
+                "核心",
+                "hp",
+                "生命",
+                before,
+                limit,
+                limit - before,
+            );
         }
     }
 

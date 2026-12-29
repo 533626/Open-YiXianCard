@@ -29,6 +29,7 @@ pub(super) struct EffectRepetitionContext<'card> {
 
 #[derive(Clone, Copy)]
 enum RepeatSource {
+    PlumZongzi,
     PlumBlossom,
     SecretSwordDoubleDragon,
     LeiShanErDu,
@@ -37,7 +38,8 @@ enum RepeatSource {
     DreamMirageFireEarth,
 }
 
-const REPEAT_SOURCES: [RepeatSource; 6] = [
+const REPEAT_SOURCES: [RepeatSource; 7] = [
+    RepeatSource::PlumZongzi,
     RepeatSource::PlumBlossom,
     RepeatSource::SecretSwordDoubleDragon,
     RepeatSource::LeiShanErDu,
@@ -135,7 +137,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     let repetition_ctx = repetition_context(prepared_ref);
                     for source in REPEAT_SOURCES {
                         match source {
-                            RepeatSource::PlumBlossom => {}
+                            RepeatSource::PlumZongzi | RepeatSource::PlumBlossom => {}
                             RepeatSource::SecretSwordDoubleDragon => {
                                 if !self.active_mechanisms.has(super::ActiveMechanisms::SWORD_SECT) {
                                     continue;
@@ -283,6 +285,19 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 CardPlayPhase::FinishTransaction => {
                     let prepared = prepared.take().expect("prepare phase must precede finish");
+                    // 流鸳双生伞 runs after the regular effect, formation echoes and 350xx
+                    // chain. Repeat the effect once without paying or drawing again.
+                    if self.actor(actor_side).identity.talents.contains(&280)
+                        && self.consume_umbrella_activation(actor_side, &prepared.drawn.card)
+                    {
+                        self.execute_selected_card_effect_repetition(
+                            actor_side,
+                            &repetition_context(&prepared),
+                            &prepared.drawn.card,
+                            effects_executed,
+                            EffectInvocationKind::Repeated,
+                        );
+                    }
                     return self.finish_card_transaction(
                         actor_side,
                         CompletedCardTransaction {
@@ -296,6 +311,28 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
         } }
         unreachable!("FinishTransaction is the terminal card-play phase")
+    }
+
+    fn consume_umbrella_activation(&mut self, side: PlayerSide, card: &CardDefinition) -> bool {
+        let e = &mut self.actor_mut(side).elements;
+        // A compound name consumes the first eligible element in the client's order.
+        let (count, key, label) = if e.activated_wood >= 2 && card.name.contains("木灵") {
+            (&mut e.activated_wood, "activatedWood", "木灵激活")
+        } else if e.activated_fire >= 2 && card.name.contains("火灵") {
+            (&mut e.activated_fire, "activatedFire", "火灵激活")
+        } else if e.activated_earth >= 2 && card.name.contains("土灵") {
+            (&mut e.activated_earth, "activatedEarth", "土灵激活")
+        } else if e.activated_metal >= 2 && card.name.contains("金灵") {
+            (&mut e.activated_metal, "activatedMetal", "金灵激活")
+        } else if e.activated_water >= 2 && card.name.contains("水灵") {
+            (&mut e.activated_water, "activatedWater", "水灵激活")
+        } else {
+            return false;
+        };
+        let before = *count;
+        *count -= 1;
+        self.record_counter_transition(side, "五行", key, label, before, before - 1);
+        true
     }
 
     #[allow(clippy::if_same_then_else)]
@@ -843,6 +880,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         public_adjacent_beng_quan: bool,
     ) -> bool {
         match source {
+            RepeatSource::PlumZongzi => {
+                if self.actor(actor_side).zongzi.plum_repeat > 0 {
+                    self.actor_mut(actor_side).zongzi.plum_repeat -= 1;
+                    true
+                } else {
+                    false
+                }
+            }
             RepeatSource::PlumBlossom => {
                 if self.actor(actor_side).fate.plum_blossom_twice > 0 {
                     self.actor_mut(actor_side).fate.plum_blossom_twice -= 1;

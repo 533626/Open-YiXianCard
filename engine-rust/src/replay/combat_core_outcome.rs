@@ -54,6 +54,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         doubled.sort_unstable();
         let (doubled_bases, doubled_stars): (Vec<i64>, Vec<i64>) = doubled.into_iter().unzip();
         super::SideEndIntents {
+            pearl_copies: actor.chance.pearl_copies.clone(),
+            pearl_exp_delta: actor.chance.pearl_exp_delta,
+            pearl_exchanges: actor.chance.pearl_exchanges,
             played_base_ids: bases,
             played_card_stars: stars,
             doubled_effect_base_ids: doubled_bases,

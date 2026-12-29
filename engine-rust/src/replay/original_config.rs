@@ -59,6 +59,7 @@ struct OriginalCardConfigRaw {
 #[derive(Debug, Clone)]
 struct OriginalCardMeta {
     hidden: bool,
+    career_id: Option<i64>,
     subcategory_name: Option<String>,
     sect_name: Option<String>,
     rarity: i64,
@@ -296,6 +297,10 @@ pub(super) fn upgrade_original_battle_deck_card(card_id: i64) -> Option<CardDefi
         .flatten()
 }
 
+pub(super) fn original_card_career(card_id: i64) -> Option<i64> {
+    original_card_meta(card_id).and_then(|meta| meta.career_id)
+}
+
 pub(super) fn original_card_sect_name(card_id: i64) -> Option<String> {
     let base_id = normalize_base_id(card_id);
     original_card_meta(card_id)
@@ -484,6 +489,7 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
         }) {
             negative_state_desc_card_ids.insert(config.id);
         }
+        let career_id = config.career.as_ref().map(|career| career.value);
         let card = CardDefinition {
             id: config.id,
             base_id: Some(base_id),
@@ -509,6 +515,7 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
             config.id,
             OriginalCardMeta {
                 hidden: config.hidden.unwrap_or(false),
+                career_id,
                 subcategory_name: config
                     .subcategory
                     .map(|subcategory| subcategory.name)

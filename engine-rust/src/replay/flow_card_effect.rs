@@ -231,6 +231,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 BeforeExecutePhase::BengMeiMindset => {
+                    self.zongzi_before_card(actor_side, normalized_base_id(card));
                     if self
                         .active_mechanisms
                         .has(super::ActiveMechanisms::BENG_QUAN)
@@ -277,9 +278,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     }
                 }
                 BeforeExecutePhase::XingYuan => {
-                    if self
-                        .active_mechanisms
-                        .has(super::ActiveMechanisms::FATE_STRATEGY)
+                    if self.active_mechanisms.has(super::ActiveMechanisms::FATE_STRATEGY)
+                        || self.actor(actor_side).identity.talents.contains(&273)
                     {
                         self.apply_xing_yuan_before_card_hook(actor_side, slot);
                     }
@@ -1086,9 +1086,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn apply_xing_yuan_before_card_hook(&mut self, actor_side: PlayerSide, slot: usize) {
-        if self.actor(actor_side).fate.xing_yuan <= 0
-            || !self.actor(actor_side).astrology.star_slots.contains(&slot)
-        {
+        let actor = self.actor(actor_side);
+        let star = if actor.identity.talents.contains(&273) {
+            self.check_xing_wei(actor_side, slot)
+        } else {
+            actor.astrology.star_slots.contains(&slot)
+        };
+        if actor.fate.xing_yuan <= 0 || !star {
             return;
         }
         self.actor_mut(actor_side).fate.xing_yuan -= 1;
@@ -1270,6 +1274,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.active_mechanisms.has(super::ActiveMechanisms::MIRAGE) {
             self.complete_dream_mirage_card_classification(actor_side, card);
         }
+        self.zongzi_after_card(actor_side, card, base_id);
         if self
             .active_mechanisms
             .has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI)

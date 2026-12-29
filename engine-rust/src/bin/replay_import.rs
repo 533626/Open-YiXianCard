@@ -704,6 +704,7 @@ fn build_player(player: &Value, ranked_server: bool) -> Result<Value, String> {
         "baseMaxHp": base_max_hp,
         "extraMaxHp": int_or(last_round.get("extraMaxHp"), 0),
         "characterId": int_or(public.get("characterId"), 0),
+        "careerId": public.get("careerId").or_else(|| public.get("career")).and_then(Value::as_i64),
         "talents": int_list(last_round.get("talents")),
         "activeSlotCount": active_slot_count,
         "handCards": int_list(last_round.get("handCards")),

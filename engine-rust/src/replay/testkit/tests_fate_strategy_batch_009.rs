@@ -477,6 +477,7 @@ fn fate_432_player(
         extra_max_hp: Some(0),
         battle_start_hp: None,
         character_id: None,
+        career_id: None,
         talents: Vec::new(),
         talent_resonance_id: None,
         fate_strategies,

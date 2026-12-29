@@ -21,6 +21,15 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         base_id: i64,
     ) -> Option<bool> {
         match base_id {
+            40 | 41 | 60..=69 | 76 | 77 | 80 => {
+                self.apply_pearl_event(actor_side, card, slot, was_used_before_effect, base_id)
+            }
+            83..=93 | 95..=99 | 101 | 104..=114 | 301..=303 | 306 | 393 | 394 | 397..=399 => {
+                self.apply_event_zongzi(actor_side, card, slot, base_id)
+            }
+            352..=365 | 368 | 370 | 446 | 447 => {
+                self.apply_horse_event_card(actor_side, card, slot, was_used_before_effect, base_id)
+            }
             311 => {
                 // 云剑·月旋 Card_311 converts all current 剑意 before attack.
                 let sword = self.actor(actor_side).sword.sword_intent;

@@ -528,6 +528,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.actor_mut(actor_side).fate.next_anima_gain_bonus = 0;
             amount += bonus;
         }
+        let grain = self.actor(actor_side).zongzi.grain_anima;
+        if grain > 0 {
+            amount += grain;
+            let hp = self.actor(actor_side).zongzi.grain_hp;
+            self.modify_actor_hp(actor_side, hp, false, false);
+        }
         let multiplier = self.actor(actor_side).chance.qi_cai_ling_he.max(0);
         if multiplier > 0 {
             amount *= multiplier;
@@ -575,12 +581,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if defense > 0 {
             self.gain_defense(actor_side, defense);
         }
+        self.zongzi_ham_heal(actor_side, amount);
         // BattleCharacter.ModifyAnima (26965567): 静气心法 heals before
         // 风灵锻躯 (267) raises max HP. Oracle pa_fd9db311 [3]:
         // already at 69/69, 聚灵丹 leaves HP at 69 while max HP rises to 72.
         let quiet_healing = self.actor(actor_side).fate.quiet_mindset * amount;
         if quiet_healing > 0 {
             self.modify_actor_hp(actor_side, quiet_healing, false, false);
+        }
+        // Quiet Mind heals against the old limit. 261 then raises it once per gain.
+        if self.actor(actor_side).identity.talents.contains(&261) {
+            self.modify_actor_max_hp(actor_side, 5);
+            self.modify_actor_hp(actor_side, 2, false, false);
         }
         if self.actor(actor_side).identity.talents.contains(&267) {
             let remaining = (3 - self.actor(actor_side).turn.wind_spirit_body_forge_count).max(0);

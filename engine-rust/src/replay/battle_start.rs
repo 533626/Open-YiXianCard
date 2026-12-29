@@ -106,6 +106,25 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             // 177 回血前的 106）；hp 124 vs 123）。
             for talent in &player_fixture.talents {
                 match talent {
+                    220 => {
+                        let actor = self.actor(actor_side);
+                        let board = super::support::active_deck_cards(actor)
+                            .filter(|card| is_cloud_sword(actor, card)).count();
+                        let hand = player_fixture.hand_cards.iter()
+                            .filter_map(|id| original_card_definition(*id))
+                            .filter(|card| is_cloud_sword(actor, card)).count();
+                        let cap = if player_fixture.talents.contains(&222) { 5 } else { 3 };
+                        self.gain_anima(actor_side, ((board + hand) / 2).min(cap) as i64);
+                    }
+                    273 => self.actor_mut(actor_side).fate.xing_yuan += 3,
+                    277 => {
+                        let gain = 3 * wu_xing_count_in_deck(self.actor(actor_side));
+                        if gain > 0 {
+                            self.modify_actor_max_hp(actor_side, gain);
+                            self.modify_actor_hp(actor_side, gain, false, false);
+                        }
+                    }
+                    279 => self.actor_mut(actor_side).formations.spirit_formation_echo += 1,
                     179 => {
                         self.apply_battle_start_meditation_healing(player_fixture, actor_side);
                     }
@@ -245,7 +264,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     .unwrap_or(0)
                     == 0
             {
-                self.actor_mut(actor_side).fate.xing_yuan = 3;
+                self.actor_mut(actor_side).fate.xing_yuan += 3;
             }
             if player_fixture.fate_strategies.contains(&437) {
                 let disabled = player_fixture
@@ -361,7 +380,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.modify_target_max_hp(actor_side, -2);
             }
             if player_fixture.fate_strategies.contains(&135) {
-                self.actor_mut(actor_side).formations.spirit_formation_echo = 1;
+                self.actor_mut(actor_side).formations.spirit_formation_echo += 1;
             }
             if player_fixture.fate_strategies.contains(&333) {
                 self.activate_element(actor_side, super::Element::Metal);

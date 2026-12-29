@@ -30,6 +30,12 @@ pub struct BattleEndIntents {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SideEndIntents {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pearl_copies: Vec<i64>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pearl_exp_delta: i64,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub pearl_exchanges: i64,
     pub played_base_ids: Vec<i64>,
     pub played_card_stars: Vec<i64>,
     pub doubled_effect_base_ids: Vec<i64>,

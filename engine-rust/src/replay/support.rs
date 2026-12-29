@@ -101,6 +101,7 @@ pub(super) fn has_cloud_chain(actor: &ReplayPlayer) -> bool {
     actor.sword.cloud_chain > 0
         || actor.identity.xian_mo_strategies.contains(&11001)
         || actor.identity.talents.contains(&14)
+        || actor.identity.talents.contains(&275)
         || (actor.identity.talent_resonance_id == Some(10)
             && actor.identity.talent_resonance_temp_flags.contains(&10))
         || actor.elements.long_ma_spirit > 0
@@ -336,6 +337,11 @@ pub(super) fn effective_anima_cost(
     } else {
         0
     };
+    let zongzi_reduction = if base_id == 108 {
+        actor.zongzi_buff_count()
+    } else {
+        0
+    };
     let hungry_tiger_reduction = if base_id == 10_000_029 {
         actor.status.internal_injury.max(0)
             + actor.status.weakness.max(0)
@@ -363,6 +369,7 @@ pub(super) fn effective_anima_cost(
         };
     (base
         - five_elements_spirit_strike_reduction
+        - zongzi_reduction
         - hungry_tiger_reduction
         - ling_long_travel_reduction
         - i64::from(

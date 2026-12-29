@@ -174,10 +174,11 @@ pub(super) fn identity_active_mechanisms(
                 14 | 15 | 57 | 192 | 10_057 | 20_057 | 30_057 | 10_096 | 20_096 => {
                     mask.insert(ActiveMechanisms::SWORD_SECT);
                 }
-                137 => {
+                275 => mask.insert(ActiveMechanisms::SWORD_SECT | ActiveMechanisms::ELEMENT_FLOW),
+                137 | 278 | 280 => {
                     mask.insert(ActiveMechanisms::ELEMENT_FLOW);
                 }
-                100_085 => {
+                279 | 100_085 => {
                     mask.insert(ActiveMechanisms::FORMATION);
                 }
                 _ => {}

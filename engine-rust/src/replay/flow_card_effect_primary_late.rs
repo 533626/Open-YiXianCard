@@ -278,7 +278,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             15 => {
-                let attacked = self.attack_by_config(actor_side, card, 0, slot);
+                let actor = self.actor(actor_side);
+                let bonus = if actor.identity.talents.contains(&222) && has_cloud_chain(actor) {
+                    actor.core.anima
+                } else {
+                    0
+                };
+                let attacked = self.attack_by_config(actor_side, card, bonus, slot);
                 self.apply_configured_anima(actor_side, card);
                 let recovery_before = self.actor(actor_side).status.recovery;
                 self.actor_mut(actor_side).status.recovery += param0(card);

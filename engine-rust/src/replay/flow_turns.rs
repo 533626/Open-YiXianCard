@@ -407,6 +407,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     if self.active_mechanisms.has(super::ActiveMechanisms::FORMATION) {
                         self.apply_turn_start_post_injury_formations(actor_side);
                     }
+                    let amount = self.actor(actor_side).chance.pearl_anima;
+                    if amount > 0 {
+                        self.gain_anima(actor_side, amount);
+                    }
                 }
                 TurnStartPhase::SpiritGatheringAnima => {
                     if self.active_mechanisms.has(super::ActiveMechanisms::FATE_STRATEGY) {
@@ -823,6 +827,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if sky_eagle > 0 {
             self.apply_damage(actor_side, sky_eagle, false, false, false);
         }
+        self.horse_event_turn_start(actor_side);
         let chubby_tanuki = self.actor(actor_side).chance.pang_xian_li.max(0);
         if chubby_tanuki > 0 {
             self.modify_actor_hp(actor_side, chubby_tanuki, false, false);

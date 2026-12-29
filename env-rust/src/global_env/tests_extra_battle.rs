@@ -342,6 +342,9 @@ fn settle_side_doubled(
         end_physique: 0,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
+        pearl_copies: Vec::new(),
+        pearl_exp_delta: 0,
+        pearl_exchanges: 0,
     }
 }
 
@@ -421,6 +424,24 @@ fn permanent_card_changes_keep_the_slot_and_ignore_ghosts_or_unrelated_cards() {
     assert_eq!(m.seats[0].grid, grid);
     m.apply_battle_end_intents(0, &side, false);
     assert_eq!(m.seats[0].grid, [42, 99_000_210, 286, 1_010_001, 0]);
+}
+
+#[test]
+fn pearl_rewards_follow_the_owner_and_skip_mirrors() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.cards = Some(settle_table().into());
+    m.seats[0].exp = 20;
+    m.seats[0].chance = 3;
+    let mut side = settle_side(vec![(67, 1), (69, 2)], 0);
+    side.pearl_copies = vec![1_010_001];
+    side.pearl_exp_delta = 1;
+    side.pearl_exchanges = 5;
+    m.apply_battle_end_intents(0, &side, true);
+    assert_eq!((m.seats[0].exp, m.seats[0].chance), (20, 3));
+    assert!(m.seats[0].hand.is_empty());
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].hand, vec![1_010_001]);
+    assert_eq!((m.seats[0].exp, m.seats[0].chance), (21, 8));
 }
 
 #[test]

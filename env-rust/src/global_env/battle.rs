@@ -333,6 +333,7 @@ impl MatchState {
             extra_max_hp: Some(s.extra_max_hp),
             battle_start_hp: None,
             character_id: Some(s.profile.character_id),
+            career_id: s.career_id.filter(|&id| id > 0),
             talents: crate::talents::battle_talents(&s.talents, mark),
             talent_resonance_id: s.talent_resonance_id,
             fate_strategies: Vec::new(),
@@ -818,6 +819,9 @@ impl MatchState {
                                     end_physique: 0,
                                     physique_cap_gain: 0,
                                     permanent_changes: Vec::new(),
+                                    pearl_copies: Vec::new(),
+                                    pearl_exp_delta: 0,
+                                    pearl_exchanges: 0,
                                 },
                                 p2: yixian_engine::SideEndIntents {
                                     played_base_ids: Vec::new(),
@@ -832,6 +836,9 @@ impl MatchState {
                                     end_physique: 0,
                                     physique_cap_gain: 0,
                                     permanent_changes: Vec::new(),
+                                    pearl_copies: Vec::new(),
+                                    pearl_exp_delta: 0,
+                                    pearl_exchanges: 0,
                                 },
                             },
                         },
@@ -1170,6 +1177,9 @@ impl MatchState {
         }
         let planned = Self::plan_settle(self.cards.as_deref(), &self.seats[seat].grid, side);
         let s = &mut self.seats[seat];
+        s.hand.extend_from_slice(&side.pearl_copies);
+        s.exp += side.pearl_exp_delta;
+        s.chance += side.pearl_exchanges;
         // Keep only explicit, slot-matched changes. Temporary copies and
         // ordinary combat upgrades are absent from this list.
         for &(slot, from, to) in &side.permanent_changes {

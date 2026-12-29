@@ -467,6 +467,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         {
             self.gain_anima(opponent_side(actor_side), 1);
         }
+        self.zongzi_ham_heal(actor_side, actual);
         self.apply_dream_mirage_negative_status_gain_hooks(actor_side, status, actual);
         self.apply_negative_status_gain_hooks(actor_side, actual);
         self.apply_feng_mo_stance_physique(actor_side, actual);
@@ -973,6 +974,8 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         };
         self.is_element_activated(actor_side, required)
             || actor.identity.xian_mo_strategies.contains(&11003)
+            || actor.identity.talents.contains(&275)
+            || actor.identity.talents.contains(&278)
             || activation_count > 0
             || actor.elements.long_ma_spirit > 0
             || super::support::active_deck_cards(actor)
@@ -1266,6 +1269,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             && hp_receipt.prevention != Some(super::HpMutationPrevention::Guard)
         {
             let percent = self.actor(intent.actor_side).elements.xian_mo_ji_qu_xue;
+            let crystal = self.actor(intent.actor_side).chance.pearl_defense;
+            if crystal > 0 && hp_receipt.applied <= -2 {
+                self.gain_defense(intent.actor_side, -hp_receipt.applied / 2 * crystal);
+            }
             if percent > 0 {
                 let converted = (-hp_receipt.applied).max(0) * percent / 100;
                 if converted > 0 {

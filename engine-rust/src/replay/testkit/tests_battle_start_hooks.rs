@@ -363,6 +363,127 @@ fn fixture(p1: FixturePlayer, p2: FixturePlayer) -> BattleFixture {
     super::super::test_support::default_fixture(p1, p2)
 }
 
+fn special_setup(talents: &[i64], first: i64) -> BattleFixture {
+    let mut p = player(full_deck(original_card(first), basic_attack()), 2);
+    p.talents = talents.to_vec();
+    fixture(p, player(full_deck(basic_attack(), basic_attack()), 2))
+}
+
+#[test]
+fn special_220_counts_active_cloud_swords_and_hand_without_needing_fate_384() {
+    for (talents, expected, defense_hits) in [(vec![25, 220], 3, 2), (vec![25, 220, 222], 5, 9)] {
+        let mut setup = special_setup(&talents, 1_000_001);
+        setup.players.p1.hand_cards = vec![1_000_002; 9];
+        let state = ReplayState::test_from_fixture(&setup);
+        assert_eq!(state.p1.core.anima, expected);
+        assert_eq!(state.p1.turn.ignore_defense_attacks, defense_hits);
+    }
+}
+
+#[test]
+fn special_222_rain_sword_adds_anima_before_its_own_gain_to_every_cloud_chain_hit() {
+    let played = |chain: i64, anima: i64| {
+        let mut state = ReplayState::test_from_fixture(&special_setup(&[222], 15));
+        state.p1.sword.cloud_chain = chain;
+        state.p1.core.anima = anima;
+        state.test_apply_card_effect(PlayerSide::P1, &original_card(15), 0);
+        state.p2.core.hp
+    };
+    let hits = original_card(15).attack_count.unwrap_or(1);
+    assert_eq!(played(0, 0), played(0, 3));
+    assert_eq!(played(1, 0) - played(1, 3), hits * 3);
+    assert_eq!(played(0, 0), played(1, 0));
+}
+
+#[test]
+fn special_261_rewards_each_positive_anima_gain_without_a_charge_limit() {
+    let mut state = ReplayState::test_from_fixture(&special_setup(&[261], 0));
+    let before = (state.p1.core.max_hp, state.p1.core.hp);
+    for amount in [0, 1, 3, 2, 5] {
+        state.gain_anima(PlayerSide::P1, amount);
+    }
+    assert_eq!(state.p1.core.max_hp, before.0 + 20);
+    assert_eq!(state.p1.core.hp, before.1 + 8);
+    state.p1.core.hp = state.p1.core.max_hp;
+    state.p1.fate.quiet_mindset = 4;
+    state.gain_anima(PlayerSide::P1, 1);
+    assert_eq!(state.p1.core.hp, state.p1.core.max_hp - 3);
+}
+
+#[test]
+fn special_263_checks_the_seal_name_and_also_fires_for_temporary_cards() {
+    let mut state = ReplayState::test_from_fixture(&special_setup(&[263], 7_000_003));
+    state.p1.core.hp -= 5;
+    let hp = state.p1.core.hp;
+    let max = state.p2.core.max_hp;
+    for (id, temp) in [(7_000_002, false), (7_000_003, false), (7_020_009, true)] {
+        state.apply_selected_card_talent_loop_hooks(PlayerSide::P1, &original_card(id), 0, temp);
+    }
+    assert_eq!(state.p1.core.hp, hp + 2);
+    assert_eq!(state.p1.core.anima, 2);
+    assert_eq!(state.p1.core.defense, 2);
+    assert_eq!(state.p1.sword.sharpness, 2);
+    assert_eq!(state.p2.core.max_hp, max - 2);
+}
+
+#[test]
+fn special_273_charges_require_a_star_position_and_work_without_fate_strategies() {
+    let mut state = ReplayState::test_from_fixture(&special_setup(&[273], 0));
+    assert_eq!(state.p1.fate.xing_yuan, 3);
+    state.apply_xing_yuan_before_card_hook(PlayerSide::P1, 0);
+    assert_eq!(state.p1.fate.xing_yuan, 3);
+    state.p1.astrology.star_slots.push(0);
+    state.test_play_actor_turn();
+    assert_eq!(state.p1.fate.xing_yuan, 2);
+    state.p1.elements.long_ma_spirit = 1;
+    for _ in 0..3 {
+        state.apply_xing_yuan_before_card_hook(PlayerSide::P1, 1);
+    }
+    assert_eq!(state.p1.fate.xing_yuan, 0);
+    assert_eq!(state.p2.status.internal_injury, 3);
+}
+
+#[test]
+fn special_275_and_278_bypass_element_checks_without_adding_activation_stacks() {
+    for id in [275, 278] {
+        let state = ReplayState::test_from_fixture(&special_setup(&[id], 0));
+        assert!(state.check_wu_xing(PlayerSide::P1, Element::Water));
+        assert_eq!(state.wu_xing_active_number(PlayerSide::P1), 0);
+        assert_eq!(super::super::support::has_cloud_chain(&state.p1), id == 275);
+    }
+}
+
+#[test]
+fn special_277_distinct_elements_use_278_count_when_present() {
+    let mut setup = special_setup(&[277], 7_000_003);
+    let one = ReplayState::test_from_fixture(&setup);
+    setup.players.p1.talents.push(278);
+    let all = ReplayState::test_from_fixture(&setup);
+    assert_eq!(all.p1.core.max_hp - one.p1.core.max_hp, 12);
+    assert_eq!(all.p1.core.hp - one.p1.core.hp, 12);
+}
+
+#[test]
+fn special_279_uses_one_first_star_echo_without_fate_135() {
+    let mut state = ReplayState::test_from_fixture(&special_setup(&[279], 7_020_036));
+    state.test_play_actor_turn();
+    assert_eq!(state.p1.formations.spirit_formation_echo, 0);
+    assert_eq!(state.p1.elements.wood_array, 4 + 2);
+}
+
+#[test]
+fn special_280_spends_only_one_matching_activation_and_repeats_the_original_star() {
+    for (wood, expected, remaining) in [(1, 6, 1), (2, 10, 1), (4, 10, 3)] {
+        let mut state = ReplayState::test_from_fixture(&special_setup(&[279, 280], 7_020_036));
+        state.p1.elements.activated_wood = wood;
+        state.p1.elements.activated_fire = 4;
+        state.test_play_actor_turn();
+        assert_eq!(state.p1.elements.wood_array, expected);
+        assert_eq!(state.p1.elements.activated_wood, remaining);
+        assert_eq!(state.p1.elements.activated_fire, 4);
+    }
+}
+
 fn missing_opponent_grid_fixture() -> BattleFixture {
     fixture(
         player(vec![basic_attack(), original_card(369)], 2),

@@ -706,6 +706,7 @@ fn one_slot_player(cards: Vec<CardDefinition>) -> FixturePlayer {
         extra_max_hp: None,
         battle_start_hp: None,
         character_id: None,
+        career_id: None,
         talents: Vec::new(),
         fate_strategies: Vec::new(),
         fate_strategy_temp_datas: Default::default(),

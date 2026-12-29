@@ -96,7 +96,7 @@ impl CardLifecycle {
 }
 
 pub(super) const OPENING_CORE_BASE_IDS: &[i64] = &[
-    55, 56, 57, 58, 469, 1_000_101, 11_000_001, 11_000_005, 11_000_009, 11_000_013,
+    55, 56, 57, 58, 446, 447, 469, 1_000_101, 11_000_001, 11_000_005, 11_000_009, 11_000_013,
     11_000_014, 11_000_018, 11_000_022, 11_000_023, 11_000_024,
 ];
 
@@ -288,6 +288,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.activate_element(actor_side, super::Element::Metal);
             }
             58 => self.apply_wave_cutting_seal_opening(actor_side),
+            446 | 447 => self.apply_horse_event_opening(actor_side, card, trigger_grid),
             469 => {
                 let stacks = super::flow_card_effect::param0(card).max(0);
                 if stacks > 0 {

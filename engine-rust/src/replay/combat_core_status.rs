@@ -355,6 +355,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             after,
             after - before,
         );
+        // 龙马精神 refills the emptied stack before 梦•御雷卦诀 refunds the recorded loss.
+        let spirit = self.actor(actor_side).elements.long_ma_spirit;
+        if spirit > 0 && self.actor(actor_side).astrology.hexagram == 0 {
+            self.gain_hexagram(actor_side, spirit);
+        }
         self.apply_xian_mo_31020_hexagram_hook(actor_side);
         self.apply_original_hexagram_loss_hooks(actor_side, actual_loss);
         -actual_loss

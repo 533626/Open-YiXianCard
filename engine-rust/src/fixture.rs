@@ -391,6 +391,8 @@ pub struct FixturePlayer {
     pub battle_start_hp: Option<i64>,
     #[serde(rename = "characterId", default)]
     pub character_id: Option<i64>,
+    #[serde(rename = "careerId", default, skip_serializing_if = "Option::is_none")]
+    pub career_id: Option<i64>,
     #[serde(default)]
     pub talents: Vec<i64>,
     #[serde(rename = "talentResonanceId", default)]

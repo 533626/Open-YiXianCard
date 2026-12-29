@@ -215,6 +215,7 @@ pub(crate) fn make_player(
         extra_max_hp,
         battle_start_hp: None,
         character_id: None,
+        career_id: None,
         talents: Vec::new(),
         fate_strategies: Vec::new(),
         fate_strategy_temp_datas: Default::default(),

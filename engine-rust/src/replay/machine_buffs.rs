@@ -74,7 +74,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
 
 impl ReplayPlayer {
     #[inline(always)]
-    fn machine_buff_entries(&self, diagnostic: &BuffCounters) -> [(i64, i64); 331] {
+    fn machine_buff_entries(&self, diagnostic: &BuffCounters) -> [(i64, i64); 346] {
         let star_mask = self
             .astrology
             .star_slots
@@ -199,7 +199,15 @@ impl ReplayPlayer {
             (389, self.turn.jump_to_previous_card),
             (391, self.fate.mystic_heart_enter_profound),
             (392, self.hp_mutation.appetite),
+            (395, self.zongzi.consecutive_sweet),
+            (396, self.zongzi.sweet_anima),
+            (398, self.zongzi.sweet_used),
             (399, self.fate.xian_guo_bao_zong),
+            (400, self.zongzi.grain_anima),
+            (401, self.zongzi.grain_hp),
+            (403, self.hp_mutation.immortal_egg_yolk_zongzi),
+            (406, self.zongzi.plum_repeat),
+            (407, self.zongzi.savory_hp),
             (411, self.mirage_ronghui.infinity_plate),
             (412, self.mirage_ronghui.six_yao_fan_damage),
             (413, self.elements.five_elements_gourd),
@@ -242,6 +250,7 @@ impl ReplayPlayer {
             (477, self.fate.resonance_mystic_heart_enter_profound),
             (479, self.dream_mirage.flowing_merciless),
             (480, self.dream_mirage.star_shift),
+            (482, self.zongzi.healing_chase),
             (483, self.dream_mirage.repeat_next_fire_or_earth),
             (484, self.dream_mirage.extra_water_momentum_turn_end),
             (485, self.dream_mirage.return_sharpness),
@@ -258,6 +267,7 @@ impl ReplayPlayer {
                 498,
                 self.mirage_ronghui.mirage_internal_injury_amplifier_turns,
             ),
+            (501, self.zongzi.ham_hp),
             (521, self.astrology.anima_to_star_power),
             (522, diagnostic.hexagram_gained),
             (
@@ -344,12 +354,16 @@ impl ReplayPlayer {
             (692, self.dream_mirage.sword_intent_gain_defense),
             (695, self.fate.mirror_shadow),
             (696, self.fate.roaming_dragon_triggered),
+            (697, self.chance.ce_ma_yang_bian),
+            (698, self.chance.zou_ma_self_damage),
+            (699, self.chance.zou_ma_foe_damage),
             (700, self.astrology.lost_hexagram),
             (701, self.astrology.dream_thunder_hexagram),
             (703, self.dream_mirage.snake_card_used_count),
             (704, self.dream_mirage.calamity_skip_mask),
             (705, self.dream_mirage.dream_forge_fist),
             (707, self.dream_mirage.next_beng_quan_physique),
+            (708, self.elements.long_ma_spirit),
             (709, self.dream_mirage.dream_mystic_footwork_high),
             (710, self.dream_mirage.hp_gain_event_count),
             (711, self.dream_mirage.defense_gain_event_count),
@@ -386,6 +400,7 @@ impl ReplayPlayer {
             (744, self.fate.yan_qi),
             (745, self.core.temporary_guard),
             (746, self.fate.qi_xing_lian_zhu),
+            (747, self.zongzi.savory_used),
             (751, self.fate.feng_ling_zhan_yi),
             (752, self.fate.vermilion_bird_tear),
             (753, self.status.flame_heart_urging),

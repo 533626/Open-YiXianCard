@@ -23,6 +23,7 @@ pub fn engine_contract_fixture() -> Result<BattleFixture> {
         extra_max_hp: None,
         battle_start_hp: None,
         character_id: None,
+        career_id: None,
         talents: Vec::new(),
         talent_resonance_id: None,
         fate_strategies: Vec::new(),

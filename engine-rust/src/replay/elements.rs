@@ -140,6 +140,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if self.actor(actor_side).identity.talents.contains(&62) && card.name.contains("星弈") {
             self.gain_hexagram(actor_side, 1);
         }
+        if self.actor(actor_side).identity.talents.contains(&263) && card.name.contains("灵印") {
+            self.gain_anima(actor_side, 1);
+            self.modify_actor_hp(actor_side, 1, false, false);
+            self.gain_defense(actor_side, 1);
+            self.gain_sharpness(actor_side, 1);
+            self.modify_target_max_hp(actor_side, -1);
+        }
         if slot == 0 {
             let max_hp_gain =
                 first_slot_max_hp_gain_from_talents(&self.actor(actor_side).identity.talents);

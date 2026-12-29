@@ -79,6 +79,10 @@ pub use original_config::original_card_has_hp_gain;
 mod xian_mo;
 mod xian_mo_310xx;
 mod xian_mo_play;
+mod zongzi;
+#[cfg(test)]
+#[path = "replay/testkit/tests_zongzi.rs"]
+mod tests_zongzi;
 pub use observation::{
     ReplayAttackSegment, ReplayDetailEntry, ReplayDetailedEvent, ReplayDetailedRun,
     ReplayDetailedSideState, ReplayDetailedStep, ReplayHookCategory, ReplayMutationKind,
@@ -99,10 +103,15 @@ mod flow_support;
 mod flow_turns;
 mod formations;
 mod hexagram_cards;
+mod horse_event;
 mod hook_trace;
 mod life_settle;
 mod mechanic_cards_extra;
 mod player;
+mod pearl_event;
+#[cfg(test)]
+#[path = "replay/testkit/tests_pearl_event.rs"]
+mod tests_pearl_event;
 mod player_mutations;
 mod resources;
 mod resources_extra;
@@ -180,6 +189,9 @@ mod tests_battle_interactions;
 #[cfg(test)]
 #[path = "replay/testkit/tests_hold.rs"]
 mod tests_hold;
+#[cfg(test)]
+#[path = "replay/testkit/tests_horse_event.rs"]
+mod tests_horse_event;
 #[cfg(test)]
 #[path = "replay/testkit/tests_life_settle.rs"]
 mod tests_life_settle;
@@ -296,6 +308,7 @@ pub(crate) struct ReplayPlayer {
     astrology: mechanism_state::MechanismState<ReplayAstrologyState>,
     status: ReplayStatusState,
     hp_mutation: ReplayHpMutationState,
+    zongzi: zongzi::ZongziState,
     fate: mechanism_state::MechanismState<ReplayFateTalentState>,
     chance: mechanism_state::MechanismState<ReplayChanceState>,
     dream_mirage: mechanism_state::MechanismState<ReplayDreamMirageState>,
@@ -383,6 +396,7 @@ impl<'a> IntoIterator for &'a RuntimeIds {
 struct ReplayPlayerIdentity {
     level: i64,
     character_id: Option<i64>,
+    career_id: Option<i64>,
     fate_strategies: RuntimeIds,
     fate_strategy_temp_datas: BTreeMap<String, i64>,
     xian_mo_strategies: RuntimeIds,
@@ -766,8 +780,18 @@ struct ReplayFateTalentState {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 struct ReplayChanceState {
+    pearl_repeat_active: bool,
+    pearl_anima: i64,
+    pearl_defense: i64,
+    pearl_copies: Vec<i64>,
+    pearl_exp_delta: i64,
+    pearl_temp_exp_delta: i64,
+    pearl_exchanges: i64,
     cannot_revive: i64,
     po_kong_diao: i64,
+    ce_ma_yang_bian: i64,
+    zou_ma_self_damage: i64,
+    zou_ma_foe_damage: i64,
     an_xing_bian_fu: i64,
     di_xuan_gui: i64,
     jin_mao_shu: i64,

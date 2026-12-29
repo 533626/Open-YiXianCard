@@ -33,6 +33,9 @@ static EXECUTABLE_FLAGS: OnceLock<BaseIdFlags> = OnceLock::new();
 pub(super) const RECORD_ONLY_CARD_BASE_IDS: &[i64] = &[
     1,
     293,
+    // Angle and power adjust the event UI. Both OnExecuted methods return immediately.
+    326,
+    327,
     9_000_006,
     99_000_006,
 ];
