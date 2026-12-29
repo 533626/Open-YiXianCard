@@ -52,15 +52,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             430 => {
-                // 獾之力 Card_430: Damage, not Attack. Exchange gain is outside battle.
+                // 獾之力 deals direct damage and pays the exchange after combat.
                 self.apply_damage(actor_side, param0(card), false, false, false);
+                self.actor_mut(actor_side).chance.card_rewards.exchanges += param1(card);
                 Some(false)
             }
             431 => {
-                // 龟之力 Card_431: defense then max HP; no healing. Permanent
-                // player-data write is outside this battle's kernel.
+                // 龟之力 Card_431: defense then max HP; no healing.
                 self.apply_configured_defense(actor_side, card);
                 self.modify_actor_max_hp(actor_side, param0(card));
+                self.actor_mut(actor_side).chance.card_rewards.permanent_hp += param0(card);
                 Some(false)
             }
             433 => {
@@ -70,6 +71,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             434 => {
                 self.modify_actor_hp(actor_side, param0(card), false, false);
+                self.actor_mut(actor_side).chance.card_rewards.copies += param1(card);
                 Some(false)
             }
             439 => {

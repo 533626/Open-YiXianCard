@@ -60,35 +60,35 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             280 => {
                 self.modify_star_chess_break(target_side, param0(card));
-                self.exhaust_synthetic_full_scope_card(actor_side, slot);
+                self.exhaust_physical_card(actor_side, slot, card.id);
                 false
             }
             281 => {
                 self.gain_guard(actor_side, param0(card));
-                self.exhaust_synthetic_full_scope_card(actor_side, slot);
+                self.exhaust_physical_card(actor_side, slot, card.id);
                 false
             }
             282 => {
                 self.add_actor_negative_status(target_side, 100, other_param(card, 0));
-                self.exhaust_synthetic_full_scope_card(actor_side, slot);
+                self.exhaust_physical_card(actor_side, slot, card.id);
                 false
             }
             283 => {
                 self.add_actor_negative_status(target_side, 101, other_param(card, 0));
                 self.add_actor_negative_status(target_side, 102, other_param(card, 1));
-                self.exhaust_synthetic_full_scope_card(actor_side, slot);
+                self.exhaust_physical_card(actor_side, slot, card.id);
                 false
             }
             284 | 285 => {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
-                self.exhaust_synthetic_full_scope_card(actor_side, slot);
+                self.exhaust_physical_card(actor_side, slot, card.id);
                 attacked
             }
             FREE_AND_EASY_REPLICA => false,
             329 => {
                 // Card_329.SetHp bypasses Defense and Guard.
                 self.actor_mut(target_side).core.hp = 1;
-                self.exhaust_synthetic_full_scope_card(actor_side, slot);
+                self.exhaust_physical_card(actor_side, slot, card.id);
                 false
             }
             DING_FENG_BO_UNSEALED => {
@@ -325,19 +325,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             .sum::<i64>();
         if damage > 0 {
             self.apply_damage(actor_side, damage, false, false, false);
-        }
-    }
-
-    fn exhaust_synthetic_full_scope_card(&mut self, actor_side: PlayerSide, slot: usize) {
-        // A temporary copied consumable executes its effect but is not the
-        // physical card in this slot (Card_282 contains no deck mutation).
-        if self.effect_invocation_stack.last().is_some_and(|frame| {
-            frame.kind == super::effect_invocation::EffectInvocationKind::Temporary
-        }) {
-            return;
-        }
-        if let Some(slot) = self.actor_mut(actor_side).deck.slots.get_mut(slot) {
-            slot.skipped = true;
         }
     }
 

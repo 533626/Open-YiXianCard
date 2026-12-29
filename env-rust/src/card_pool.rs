@@ -324,6 +324,13 @@ impl CardPool {
         self.draw_any(sect, career, level).unwrap_or(-1)
     }
 
+    pub(crate) fn draw_current_realm(
+        &mut self, sect: i64, career: Option<i64>, realm: i64,
+    ) -> Option<i64> {
+        self.start_if_needed(Some(sect), career, realm);
+        self.mixed_at_realm(realm)
+    }
+
     /// Ordinary card-exchange draw (with first-exchange & low-realm redraw).
     pub(crate) fn exchange_ordinary(
         &mut self,

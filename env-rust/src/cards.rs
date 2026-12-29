@@ -344,9 +344,10 @@ pub fn card_star(card_id: i64) -> i64 {
     card_id / 10_000 % 100 + 1
 }
 
-/// LingZhi herb refine buff (buff key, otherParams[0]) written for next battle.
+/// LingZhi refine buff and its lower bound. The product step rolls ranged herbs.
 pub fn herb_buff(table: &CardTable, card_id: i64) -> Option<(String, i64)> {
     let key = match base_id(card_id) {
+        300 => "499",
         9_000_001 => "10008",
         9_000_002 => "10009",
         9_000_004 => "10010",
@@ -599,6 +600,18 @@ pub fn load_mutation_links(
 }
 
 impl CardTable {
+    /// 百草神炼鼎 grants visible, max-grade refining cards, independent
+    /// of the owner's career, realm and remaining draw piles.
+    pub(crate) fn cauldron_refinables(&self, season: i64) -> Vec<i64> {
+        let mut ids: Vec<_> = self.by_id.iter()
+            .filter(|(_, c)| !c.hidden && c.rarity == 2 && c.card_type == CARD_TYPE_REFINE
+                && matches!(c.career, Some(1 | 6)) && c.available_in_season(season))
+            .map(|(&id, _)| id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// Hidden growth-family cards usable as seed mutants at this realm.
     pub fn growth_mutants(&self, realm_max: i64) -> Vec<i64> {
         let mut out: Vec<i64> = self
@@ -614,6 +627,17 @@ impl CardTable {
             .collect();
         out.sort_unstable();
         out
+    }
+
+    /// CanBianYi / GetBianYiCardId: forward link at the current tier.
+    /// Hidden herbs carry reverse links. Only the seed samples growth_mutants.
+    pub(crate) fn growth_mutation(&self, id: i64, links: &HashMap<i64, i64>) -> Option<i64> {
+        let card = self.get(id)?;
+        if card.career != Some(6) || card.subcategory != 5 || card.hidden || id % 1000 == 6 {
+            return None;
+        }
+        links.get(&id).copied().or(card.linkage_id)
+            .filter(|&out| out > 0 && self.contains(out) && card_star(out) == card_star(id))
     }
 }
 

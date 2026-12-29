@@ -1752,4 +1752,5 @@ mod wave11 {
 mod wave9 {
     use super::*;
     include!("tests_wave9.rs");
+    include!("tests_refine_products.rs");
 }

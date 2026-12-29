@@ -640,6 +640,7 @@ fn victory_raises_physique_cap_before_carry_four_times() {
     let side = yixian_engine::SideEndIntents {
         played_base_ids: vec![], played_card_stars: vec![], doubled_effect_base_ids: vec![],
         doubled_effect_stars: vec![], jin_mao_shu_draws: 0, san_wei_huan_replace: 0,
+        card_rewards: None,
         end_debuff_stacks: 0, end_anima: 0, end_hexagram: 0, end_physique: 28,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
@@ -889,6 +890,7 @@ fn final_wave_7121_post_battle_and_cap() {
         doubled_effect_stars: Vec::new(),
         jin_mao_shu_draws: 0,
         san_wei_huan_replace: 0,
+        card_rewards: None,
         end_debuff_stacks: 10,
         end_anima: 0,
         end_hexagram: 0,

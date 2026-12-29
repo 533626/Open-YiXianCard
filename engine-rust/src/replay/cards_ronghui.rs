@@ -80,6 +80,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             178 => {
                 self.modify_actor_max_hp(actor_side, param0(card));
+                self.actor_mut(actor_side).chance.card_rewards.permanent_hp += param0(card);
                 self.actor_mut(actor_side).ronghui.five_emperors_upgrade += param1(card);
                 Some(false)
             }

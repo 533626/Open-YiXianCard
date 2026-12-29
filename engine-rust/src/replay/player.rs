@@ -478,6 +478,11 @@ impl ReplayPlayer {
                 dismantle_move: 0,
                 dismantle_move_reflect: 0,
                 all_things_inauspicious: 0,
+                attached_anima_base_id: fixture
+                    .permanent_buff_temp_datas
+                    .get("20055")
+                    .copied()
+                    .unwrap_or(0),
                 last_stand_intent: fixture
                     .permanent_buff_temp_datas
                     .get("17")

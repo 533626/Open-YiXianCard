@@ -45,6 +45,7 @@ impl MatchState {
         &mut self,
         seat: usize,
         hand_index: usize,
+        map_reward: Option<i64>,
     ) -> GlobalResult<()> {
         let Some(table) = &self.cards else {
             return Err(GlobalError::Unmodeled(
@@ -64,6 +65,26 @@ impl MatchState {
         let pool_debit = crate::cards::replace_pool_debit(table, card, self.config.season_mechanism);
         let gain = crate::cards::replace_chance_gain(table, card);
         let s = &mut self.seats[seat];
+        let family = crate::cards::base_id(card);
+        // Practice and analogy refund before the zero-chance check.
+        // 融汇宝珠, 玄冥之水 and 算无遗策 pay out after that check.
+        let late = if matches!(family, 421 | 155) { gain } else { 0 };
+        let remaining = s.chance - i64::from(matches!(payment, Replacement::Chance)) + gain - late;
+        let curiosity_cap = self.talents.as_ref()
+            .filter(|_| remaining == 0)
+            .and_then(|t| t.find_by_talent_id(&s.talents, 129))
+            .map(|info| info.other_params.first().copied().unwrap_or(9) + s.xian_mo.curiosity_cap_bonus)
+            .filter(|&cap| s.curiosity_triggers < cap);
+        // CardPanel.ApplyReplacement receives the new card from the server.
+        // Validate before spending. Without a receipt keep the legacy fallback.
+        if let Some(id) = map_reward {
+            if family != 99_000_004 || !table.contains(card) || id <= 0 || !table.contains(id) {
+                return Err(GlobalError::IllegalAction("invalid treasure map or reward".into()));
+            }
+            if curiosity_cap.is_some() {
+                return Err(GlobalError::IllegalAction("curiosity overrides the treasure map".into()));
+            }
+        }
         let paid_last = matches!(payment, Replacement::Chance) && s.chance == 1;
         let has_141 = self.talents.as_ref().is_some_and(|t| t.held_has_talent_id(&s.talents, 141));
         let first_141 = s.first_replace_free && has_141;
@@ -81,10 +102,6 @@ impl MatchState {
         // Acquiring 141 later this round cannot make another swap the first.
         s.first_replace_free = false;
         s.hand.remove(hand_index);
-        let family = crate::cards::base_id(card);
-        // Practice and analogy refund before the zero-chance check.
-        // 融汇宝珠, 玄冥之水 and 算无遗策 pay out after that check.
-        let late = if matches!(family, 421 | 155) { gain } else { 0 };
         s.chance += gain - late;
         // Life, physique and early refunds cannot spend the last chance.
         let last = paid_last && s.chance == 0;
@@ -99,27 +116,21 @@ impl MatchState {
                 .unwrap_or_default()
                 * if s.talent_resonance_id == Some(121) { 3 } else { 1 }
         } else { 0 };
-        let mut surprise = None;
-        if s.chance == 0 {
-            if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 129)) {
-                let cap = info.other_params.first().copied().unwrap_or(9) + s.xian_mo.curiosity_cap_bonus;
-                if s.curiosity_triggers < cap {
-                    s.curiosity_triggers += 1;
-                    s.chance += 1;
-                    let seed = stream_seed(self.config.seed, seat, self.round,
-                        &format!("curiosity:{}", s.curiosity_triggers));
-                    let mut reward = curiosity::reward(table, card, s.level, seed,
-                        s.curiosity_triggers == cap && !s.received_catnip_by_exchange);
-                    if s.talent_resonance_id == Some(110) && s.curiosity_upgrade_round != Some(self.round) {
-                        s.curiosity_upgrade_round = Some(self.round);
-                        if crate::cards::is_random_upgrade_target(table, reward) {
-                            reward += 10_000;
-                        }
-                    }
-                    surprise = Some(reward);
+        let surprise = curiosity_cap.map(|cap| {
+            s.curiosity_triggers += 1;
+            s.chance += 1;
+            let seed = stream_seed(self.config.seed, seat, self.round,
+                &format!("curiosity:{}", s.curiosity_triggers));
+            let mut reward = curiosity::reward(table, card, s.level, seed,
+                s.curiosity_triggers == cap && !s.received_catnip_by_exchange);
+            if s.talent_resonance_id == Some(110) && s.curiosity_upgrade_round != Some(self.round) {
+                s.curiosity_upgrade_round = Some(self.round);
+                if crate::cards::is_random_upgrade_target(table, reward) {
+                    reward += 10_000;
                 }
             }
-        }
+            reward
+        });
         s.chance += late + strategy_refund;
         let prefer_realm_xianmo = self.seats[seat].xian_mo.prefer_realm_remaining > 0
             && self.seats[seat].xian_mo.prefer_realm_round == self.round;
@@ -133,15 +144,15 @@ impl MatchState {
         }
         let is_first_exchange = self.seats[seat].xian_mo.replaced_round != self.round;
         let pool = self.pools[seat].as_mut().unwrap();
-        if pool_debit > 0 {
+        if map_reward.is_none() && pool_debit > 0 {
             let key = crate::cards::pool_key(table, card, self.config.season_mechanism);
             pool.delete_by_card_id(key, pool_debit);
         }
         let sect = self.seats[seat].profile.character_id / 1_000_000;
         let career = self.seats[seat].career_id;
         let level = self.seats[seat].level;
-        let generated: Option<i64> = if surprise.is_some() {
-            surprise
+        let generated: Option<i64> = if surprise.is_some() || map_reward.is_some() {
+            surprise.or(map_reward)
         } else if let Some(next) = crate::cards::number_after_exchange(card) {
             Some(next)
         } else if self.seats[seat].xian_mo.armed_7081 {
@@ -294,7 +305,8 @@ impl MatchState {
                 |cid| crate::cards::is_random_upgrade_target(table, cid),
             )
         } else if desc.contains("获得1张画师以外副职业的牌") {
-            pool.draw_gift_other_career(career, 2, level)
+            // 触类旁通 excludes the painter even if another career obtained it.
+            pool.draw_gift_other_career(Some(4), 2, level)
         } else if desc.contains("随机获得1张[五行]牌") {
             let preferred_elem = grid0_wuxing(&self.seats[seat], table);
             let personal = (self.config.season_mechanism == NO_SEASON_MECHANISM)
@@ -866,6 +878,9 @@ impl MatchState {
             return Err(GlobalError::IllegalAction(
                 "xianmo actions need season 10".into(),
             ));
+        }
+        if self.seats[seat].daoyun_candidates.is_empty() {
+            return Err(GlobalError::IllegalAction("no open daoyun offer".into()));
         }
         if self.seats[seat].xian_mo.refresh_daoyun_remaining <= 0 {
             return Err(GlobalError::IllegalAction(

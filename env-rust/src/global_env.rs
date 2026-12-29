@@ -141,8 +141,18 @@ pub enum GlobalAction {
     RefineProduct {
         hand_index: usize,
     },
+    /// Recorded result or player selection for a single refine operation.
+    RefineProductWithResult {
+        hand_index: usize,
+        result: RefineResult,
+    },
     Replace {
         hand_index: usize,
+    },
+    /// One recorded newCard.id for 神秘宝图. No ordinary draw is made.
+    ReplaceTreasureMap {
+        hand_index: usize,
+        reward: i64,
     },
     Feed {
         hand_index: usize,
@@ -259,12 +269,14 @@ impl GlobalAction {
             Self::SelectDaoyun { .. } => ActionKind::SelectDaoyun,
             Self::SelectTalent { .. } => ActionKind::SelectTalent,
             Self::Refine { .. } => ActionKind::Refine,
-            Self::RefineProduct { .. } => ActionKind::RefineProduct,
+            Self::RefineProduct { .. } | Self::RefineProductWithResult { .. } => {
+                ActionKind::RefineProduct
+            }
             Self::FuseMemory { .. } => ActionKind::FuseMemory,
             Self::PutInBottle { .. } => ActionKind::PutInBottle,
             Self::TakeOutBottle { .. } => ActionKind::TakeOutBottle,
             Self::SelectSwordEffect { .. } => ActionKind::SelectSwordEffect,
-            Self::Replace { .. } => ActionKind::Replace,
+            Self::Replace { .. } | Self::ReplaceTreasureMap { .. } => ActionKind::Replace,
             Self::Feed { .. } | Self::FuseLinked { .. } => ActionKind::Feed,
             Self::Upgrade { .. } => ActionKind::Upgrade,
             Self::MoveToGrid { .. } => ActionKind::MoveToGrid,
@@ -329,9 +341,13 @@ pub fn splitmix64(mut x: u64) -> u64 {
 pub struct SettlePlan {
     pub exp_pay: i64,
     pub draws: i64,
+    realm_draws: i64,
     pub grants: i64,
     pub field_grants_before_repeats: i64,
     pub copies: i64,
+    element_draws: i64,
+    seal_grants: i64,
+    herb_grants: i64,
     /// Each trigger draws from its own pre-settlement grid candidates.
     copy_pools: Vec<(i64, Vec<i64>)>,
 }
@@ -352,6 +368,9 @@ pub struct SeatState {
     /// Known private relic selection. No relic is inferred from the hand or season.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub relic_type: Option<i64>,
+    /// Private 织梦珊瑚 count. A refinement can take it above the usual three.
+    #[serde(default, skip_serializing_if = "special_refine::no_coral")]
+    pub dream_coral: u32,
     pub round: u32,
     pub level: i64,
     pub exp: i64,
@@ -431,6 +450,12 @@ pub struct SeatState {
     /// 道韵气息 (46): 下一次道韵选择是否无视境界立刻获得所选卡牌
     #[serde(default)]
     pub daoyun_immediate: bool,
+    /// A refinement opens an extra window, independent of the R4/R15 choices.
+    #[serde(default)]
+    pub daoyun_from_refine: bool,
+    /// Completed extra choices in the common selected_daoyun history.
+    #[serde(default)]
+    pub extra_daoyun_picks: usize,
     /// 血脉威能 (114): 命元伤害累积计数
     pub blood_damage_counter: i64,
     /// Full 114 triggers, independent of the remainder and of 23047.
@@ -481,6 +506,7 @@ const OPENING_CAP: i64 = 6;
 const CAP_PER_ROUND: i64 = 5;
 const LESS_EXP: &str = "10041";
 const LESS_PHYSIQUE: &str = "10042";
+const STABLE_BREAKTHROUGH: &str = "10043";
 const HAND_CAP_BONUS: &str = "10044";
 const LIN_ZHEN_DUN_WU: &str = "10052";
 
@@ -576,6 +602,7 @@ impl SeatState {
             profile,
             career_id: None,
             relic_type: None,
+            dream_coral: 0,
             round: 1,
             level: 1,
             exp: 0,
@@ -618,6 +645,8 @@ impl SeatState {
             fire_body_extra_hp: 0,
             talent_84_ready: false,
             daoyun_immediate: false,
+            daoyun_from_refine: false,
+            extra_daoyun_picks: 0,
             blood_damage_counter: 0,
             blood_damage_draws: 0,
             blood_loss_counter: 0,
@@ -783,6 +812,11 @@ impl Eq for MatchState {}
 impl MatchState {
     /// No target means the menu is closed, including at max level.
     pub fn breakthrough_shortfall(&self, s: &SeatState, round: u32) -> Option<i64> {
+        if s.perms.get(STABLE_BREAKTHROUGH).copied().unwrap_or(0) > 0
+            && crate::xian_mo::stable_breakthrough_open(s.level, round)
+        {
+            return Some(0);
+        }
         let (exp, physique) = s.breakthrough_inputs();
         crate::xian_mo::breakthrough_shortfall(
             self.xianmo.as_deref(), &s.xian_mo, s.level, exp, &self.levels, round, physique,
@@ -851,7 +885,7 @@ impl MatchState {
             }
             GamePhase::DaoyunSelect => {
                 let mut kinds = vec![ActionKind::SelectDaoyun, ActionKind::Pass];
-                if s.xian_mo.refresh_daoyun_remaining > 0 {
+                if !s.daoyun_candidates.is_empty() && s.xian_mo.refresh_daoyun_remaining > 0 {
                     kinds.insert(1, ActionKind::RefreshDaoyunOffer);
                 }
                 kinds
@@ -1292,33 +1326,18 @@ impl MatchState {
                     "xianmo 16014 mutation needs an attached card table".into(),
                 ));
             };
-            let can_mutate = |c: i64| {
-                c != 0
-                    && table
-                        .get(c)
-                        .map(|i| {
-                            i.career == Some(6)
-                                && i.subcategory == 5
-                                && !i.hidden
-                                && c % 1000 != 6
-                        })
-                        .unwrap_or(false)
-            };
-            let slots: Vec<usize> = self.seats[seat]
+            let slots: Vec<_> = self.seats[seat]
                 .hand
                 .iter()
                 .enumerate()
-                .filter(|(_, &c)| can_mutate(c))
-                .map(|(i, _)| i)
+                .filter_map(|(i, &c)| table.growth_mutation(c, &self.mutation_links).map(|out| (i, out)))
                 .collect();
             if slots.is_empty() {
                 return Err(GlobalError::IllegalAction(
                     "xianmo 16014 needs a mutable LingZhi card in hand".into(),
                 ));
             }
-            let pick = slots[rng.below(slots.len())];
-            let card = self.seats[seat].hand[pick];
-            let mutated = self.mutation_links.get(&card).copied().unwrap_or(card);
+            let (pick, mutated) = slots[rng.below(slots.len())];
             self.seats[seat].hand[pick] = mutated;
             let used = self.seats[seat].xian_mo.counters.get(&16014).copied().unwrap_or(0);
             self.seats[seat]
@@ -1414,6 +1433,8 @@ impl MatchState {
 }
 
 mod step;
+mod special_refine;
+pub use special_refine::RefineResult;
 mod battle;
 pub use battle::set_no_season_initiative;
 mod deploy;

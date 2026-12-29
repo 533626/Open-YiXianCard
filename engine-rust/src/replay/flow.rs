@@ -1015,6 +1015,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         self.close_card_effect_repetition(actor_side, invocation_kind);
                         return false;
                     }
+                    // 鼠之力 uses the generic anima/defense effect. Count each
+                    // completed invocation before a temporary slot is restored.
+                    if super::support::normalized_base_id(effect_card.definition()) == 432 {
+                        self.actor_mut(actor_side).chance.card_rewards.realm_draws +=
+                            super::flow_card_effect::param0(effect_card.definition());
+                    }
                 }
                 CardEffectPhase::ActionAgain => {
                     card_action_again = self.resolve_card_action_again(

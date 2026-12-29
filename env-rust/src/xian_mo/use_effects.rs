@@ -1032,6 +1032,16 @@ pub fn xianmo_exp_to_next_breakthrough_with_physique(
     breakthrough_shortfall(tables, state, level, exp, levels, round, effective_physique).unwrap_or(0)
 }
 
+pub(crate) fn stable_breakthrough_open(level: i64, round: u32) -> bool {
+    match level {
+        1 => round >= 3,
+        2 => round >= 5,
+        3 => round >= 8,
+        4 => round >= 11,
+        _ => false,
+    }
+}
+
 pub(crate) fn breakthrough_shortfall(
     tables: Option<&XianMoTables>,
     state: &XianMoState,
@@ -1045,10 +1055,7 @@ pub(crate) fn breakthrough_shortfall(
         return None;
     }
     let free = state.strategies.iter().any(|s| matches!(s.selected, 2009 | 25011 | 29001))
-        && ((level == 1 && round >= 3)
-            || (level == 2 && round >= 5)
-            || (level == 3 && round >= 8)
-            || (level == 4 && round >= 11));
+        && stable_breakthrough_open(level, round);
     if free {
         return Some(0);
     }

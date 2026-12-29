@@ -67,6 +67,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 PlayerSide::P1 => &fixture.players.p1,
                 PlayerSide::P2 => &fixture.players.p2,
             };
+            // 梦·飞枭灵芝 guarantees the same last stand as 17 when going
+            // second. A tie or an explicit 17 must not grant another charge.
+            if actor_side != first_side
+                && player_fixture.permanent_buff_temp_datas.get("20078").copied().unwrap_or(0) > 0
+            {
+                let intent = &mut self.actor_mut(actor_side).fate.last_stand_intent;
+                *intent = (*intent).max(1);
+            }
             // 牌组升级（虎体 talent 125 / 孤虚金书 talent 198 + FS338）在
             // 该 actor 自己的 OnBattleStarted 天赋循环里执行，早于本 actor
             // 的 [开局] 效果；而次位 actor 的整个 OnBattleStarted 晚于首位
@@ -571,6 +579,25 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.modify_actor_hp(actor_side, -amount, false, false);
                     self.modify_extra_actions(actor_side, 1);
                 }
+            }
+            // Opening health effects are ordered. 粽叶 heals only current HP,
+            // after the losses and the separate max-HP increase have resolved.
+            let opening = |key: &str| {
+                player_fixture.permanent_buff_temp_datas.get(key).copied().unwrap_or(0).max(0)
+            };
+            for amount in [opening("20022"), opening("20044")] {
+                if amount > 0 {
+                    self.modify_actor_hp(actor_side, -amount, false, false);
+                }
+            }
+            let gain = opening("20051");
+            if gain > 0 {
+                self.modify_actor_max_hp(actor_side, gain);
+                self.modify_actor_hp(actor_side, gain, false, false);
+            }
+            let leaf = opening("499");
+            if leaf > 0 {
+                self.modify_actor_hp(actor_side, leaf, false, false);
             }
             if player_fixture.fate_strategies.contains(&384) {
                 let yun_jian_count = player_fixture

@@ -270,6 +270,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.apply_next_card_action_again_conversion(actor_side);
                 }
                 BeforeExecutePhase::CounterElementBeforeCard => {
+                    // 逍遥·附灵 (287) matches the base id on every invocation,
+                    // including a temporary play, before the counter-element hook.
+                    let attached = self.actor(actor_side).fate.attached_anima_base_id;
+                    if attached > 0 && normalized_base_id(card) == attached {
+                        self.gain_anima(actor_side, 1);
+                    }
                     if self
                         .active_mechanisms
                         .has(super::ActiveMechanisms::MIRAGE | super::ActiveMechanisms::RONGHUI)

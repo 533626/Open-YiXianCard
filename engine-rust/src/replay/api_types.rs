@@ -27,6 +27,16 @@ pub struct BattleEndIntents {
     pub p2: SideEndIntents,
 }
 
+/// Amounts from actual effect executions, including repeated and copied cards.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct CardRewards {
+    pub permanent_hp: i64,
+    pub exchanges: i64,
+    pub realm_draws: i64,
+    pub copies: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SideEndIntents {
@@ -42,6 +52,8 @@ pub struct SideEndIntents {
     pub doubled_effect_stars: Vec<i64>,
     pub jin_mao_shu_draws: i64,
     pub san_wei_huan_replace: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub card_rewards: Option<CardRewards>,
     #[serde(default)]
     pub end_debuff_stacks: i64,
     #[serde(default, skip_serializing_if = "is_zero")]

@@ -83,6 +83,9 @@ mod zongzi;
 #[cfg(test)]
 #[path = "replay/testkit/tests_zongzi.rs"]
 mod tests_zongzi;
+#[cfg(test)]
+#[path = "replay/testkit/tests_refine_products.rs"]
+mod tests_refine_products;
 pub use observation::{
     ReplayAttackSegment, ReplayDetailEntry, ReplayDetailedEvent, ReplayDetailedRun,
     ReplayDetailedSideState, ReplayDetailedStep, ReplayHookCategory, ReplayMutationKind,
@@ -276,7 +279,7 @@ pub mod wire;
 
 pub use api_types::{
     BattleEndIntents, ReplayEvaluationRun, ReplayRun, ReplaySummary, ReplayTerminationCause,
-    ReplayFrameRun, SideEndIntents,
+    CardRewards, ReplayFrameRun, SideEndIntents,
 };
 pub use decisions::{
     ReplayDecisionDomain, ReplayDecisionEvent, ReplayDecisionIntegerRange, ReplayDecisionKind,
@@ -692,6 +695,7 @@ struct ReplayFateTalentState {
     dismantle_move: i64,
     dismantle_move_reflect: i64,
     all_things_inauspicious: i64,
+    attached_anima_base_id: i64,
     last_stand_intent: i64,
     last_stand_unyielding: i64,
     flame_soul_return: i64,
@@ -803,8 +807,10 @@ struct ReplayChanceState {
     you_ming_xu_hun_quan: i64,
     san_wei_huan: i64,
     san_wei_huan_replace: i64,
+    card_rewards: CardRewards,
     huan_yu_ying_copy_guard: i64,
     repeated_settle_plays: Vec<(i64, i64)>,
+    exhausted_slots: Vec<(usize, i64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

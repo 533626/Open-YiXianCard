@@ -1349,7 +1349,9 @@ mod round;
 mod trait_draws;
 mod transforms;
 mod use_effects;
-pub(crate) use use_effects::{breakthrough_shortfall, breakthrough_threshold, is_normal_keyword_card};
+pub(crate) use use_effects::{
+    breakthrough_shortfall, breakthrough_threshold, is_normal_keyword_card, stable_breakthrough_open,
+};
 
 pub(crate) use actions::foreseen_daoyun;
 pub use actions::{

@@ -281,13 +281,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             399 => {
                 heal(self, self.actor(side).core.max_hp * a / 100);
-                if !self.effect_invocation_stack.iter().any(|frame| {
-                    frame.kind == super::effect_invocation::EffectInvocationKind::Temporary
-                }) {
-                    if let Some(physical) = self.actor_mut(side).deck.slots.get_mut(slot) {
-                        physical.skipped = true;
-                    }
-                }
+                self.exhaust_physical_card(side, slot, card.id);
             }
             _ => return None,
         }

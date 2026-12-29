@@ -460,6 +460,7 @@ fn lingzhi_tier3_field_and_water() {
     assert_eq!(m.seats[0].hand.len(), 1);
 
     m.seats[0].hand = vec![9010025];
+    m.seats[0].level = crate::levels::LEVEL_HUA_SHEN;
     m.seats[0].life = 50;
     m.seats[0].exp = 10;
     m.step(0, GlobalAction::RefineProduct { hand_index: 0 })
@@ -471,6 +472,7 @@ fn lingzhi_tier3_field_and_water() {
         2,
         "must draw 2 tier-5 cards from pool"
     );
+    assert!(m.seats[0].hand.iter().all(|&id| m.cards.as_ref().unwrap().realm(id) == 5));
 
     m.seats[0].hand = vec![33];
     m.seats[0].life = 50;
@@ -484,10 +486,17 @@ fn lingzhi_tier3_field_and_water() {
     m.seats[0].hand = vec![259];
     m.seats[0].life = 98;
     m.seats[1].life = 80;
+    m.seats[2].life = 0;
+    m.seats[3].life = 40;
+    m.seats[3].eliminated = true;
+    m.seats[4].life = 90;
     m.step(0, GlobalAction::RefineProduct { hand_index: 0 })
         .unwrap();
     assert_eq!(m.seats[0].life, 118);
     assert_eq!(m.seats[1].life, 85);
+    assert_eq!(m.seats[2].life, 0);
+    assert_eq!(m.seats[3].life, 40);
+    assert_eq!(m.seats[4].life, 90);
     m.seats[0].hand = vec![259];
     m.seats[0].life = 80;
     m.seats[1].life = 95;
@@ -495,6 +504,27 @@ fn lingzhi_tier3_field_and_water() {
         .unwrap();
     assert_eq!(m.seats[0].life, 105);
     assert_eq!(m.seats[1].life, 95);
+}
+
+#[test]
+fn analogy_excludes_painter_even_when_held_by_another_career() {
+    let mut m = attached_economy_match(config(105));
+    m.seats[0].career_id = Some(1);
+    m.seats[0].level = 4;
+    m.seats[0].chance = 5;
+    let mut received_own = false;
+    for _ in 0..32 {
+        m.seats[0].hand = vec![6_000_010];
+        m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+        let gift = m.seats[0].hand[0];
+        let table = m.cards.as_ref().unwrap();
+        let job = table.get(gift).unwrap().career.unwrap();
+        assert_ne!(job, 4);
+        assert!((2..=4).contains(&table.realm(gift)));
+        received_own |= job == 1;
+    }
+    assert!(received_own);
+    assert_eq!(m.seats[0].chance, 5);
 }
 
 #[test]

@@ -185,6 +185,10 @@ impl MatchState {
                     ));
                 }
                 let immediate = std::mem::take(&mut s.daoyun_immediate);
+                let extra = std::mem::take(&mut s.daoyun_from_refine);
+                if extra {
+                    s.extra_daoyun_picks += 1;
+                }
                 s.selected_daoyun.push(picked);
                 s.dao_yun = picked;
                 s.daoyun_candidates.clear();
@@ -204,7 +208,7 @@ impl MatchState {
                         self.seats[seat].grant_daoyun(picked);
                     }
                 }
-                if self.round == 15
+                if !extra && self.round == 15
                     && self.seats[seat].xian_mo.held().contains(&4043)
                     && !self.seats[seat].xian_mo.refresh_daoyun_converted
                 {
@@ -1141,13 +1145,14 @@ impl MatchState {
                 s.hand.push(card);
                 s.exp -= 1;
             }
-            GlobalAction::RefineProduct { hand_index } => {
+            GlobalAction::RefineProduct { hand_index }
+            | GlobalAction::RefineProductWithResult { hand_index, .. } => {
                 let Some(table) = &self.cards else {
                     return Err(GlobalError::Unmodeled(
                         "refine-product needs an attached card table".into(),
                     ));
                 };
-                let s = &mut self.seats[seat];
+                let s = &self.seats[seat];
                 let Some(&card) = s.hand.get(hand_index) else {
                     return Err(GlobalError::IllegalAction(
                         "refine-product hand index out of range".into(),
@@ -1158,14 +1163,33 @@ impl MatchState {
                         "card {card} is not a refine product"
                     )));
                 }
+                let result = match action {
+                    GlobalAction::RefineProductWithResult { result, .. } => Some(result),
+                    _ => None,
+                };
+                let effect = self.resolve_refine_result(seat, table, card, result)?;
+                // Refining 46 or 9020014 opens a DaoYun menu. Merely displaying
+                // choices must not draw ordinary stock or advance the draw RNG.
+                let extra_menu = if crate::cards::daoyun_premonitions(table, card) > 0 {
+                    if !s.daoyun_candidates.is_empty() {
+                        return Err(GlobalError::IllegalAction("daoyun offer still pending".into()));
+                    }
+                    let mut rng = crate::offers::OfferRng::new(stream_seed(
+                        self.config.seed, seat, self.round,
+                        &format!("refine-daoyun:{}", s.extra_daoyun_picks),
+                    ));
+                    Some(self.regular_daoyun_offer(seat, &mut rng).ok_or_else(|| {
+                        GlobalError::Unmodeled("refined daoyun needs an attached card pool".into())
+                    })?)
+                } else {
+                    None
+                };
+                let s = &mut self.seats[seat];
                 s.hand.remove(hand_index);
                 apply_refine_hooks(s, table, card, self.talents.as_deref(), self.xianmo.as_deref());
                 if crate::cards::base_id(card) == 10_000_058 {
                     let gain = table.get(card).map_or(0, |c| c.physique as i64);
                     s.apply_physique_gain(gain, gain);
-                }
-                if let Some((key, value)) = crate::cards::herb_buff(table, card) {
-                    *s.perms.entry(key).or_insert(0) += value;
                 }
                 s.extra_max_hp += crate::cards::refine_max_hp_gain(table, card);
                 s.chance += crate::cards::refine_chance_gain(table, card);
@@ -1218,54 +1242,21 @@ impl MatchState {
                     }
                 }
                 if mutate_pct > 0 {
-                    let level = s.level;
-                    let mutants = table.growth_mutants(level);
+                    let seed = stream_seed(self.config.seed, seat, self.round, "water-mutate")
+                        ^ splitmix64(s.refine_count as u64);
                     for (pos, c) in s.hand.iter_mut().enumerate() {
-                        let is_lingzhi = table
-                            .get(*c)
-                            .map(|info| info.subcategory == 5)
-                            .unwrap_or(false)
-                            || crate::cards::is_lingzhi_growing(table, *c);
-                        if is_lingzhi && !mutants.is_empty() {
-                            let roll = stream_seed(
-                                self.config.seed,
-                                seat,
-                                self.round,
-                                &format!("water_mutate:{pos}"),
-                            );
-                            if (roll % 100) < (mutate_pct as u64) {
-                                let mutant_card =
-                                    mutants[(roll / 100 % mutants.len() as u64) as usize];
-                                let tier = ((*c / 10_000 % 100) + 1).min(2) * 10_000;
-                                if table.contains(mutant_card + tier) {
-                                    *c = mutant_card + tier;
-                                }
+                        if let Some(linked) = table.growth_mutation(*c, &self.mutation_links) {
+                            if splitmix64(seed ^ pos as u64) % 100 < mutate_pct as u64 {
+                                *c = linked;
                             }
                         }
                     }
                 }
-                if crate::cards::daoyun_premonitions(table, card) > 0 {
+                if let Some(menu) = extra_menu {
                     s.dao_yun = 0;
-                    s.daoyun_candidates.clear();
+                    s.daoyun_candidates = menu;
+                    s.daoyun_from_refine = true;
                     s.daoyun_immediate = crate::cards::daoyun_is_immediate(table, card);
-                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                        let sect = s.profile.character_id / 1_000_000;
-                        let career = s.career_id;
-                        let level = s.level;
-                        let mut candidates = vec![27];
-                        for _ in 0..3 {
-                            candidates.push(pool.ordinary(sect, career, level));
-                        }
-                        s.daoyun_candidates = candidates;
-                    }
-                    if let Some(xt) = self.xianmo.clone() {
-                        let held = s.xian_mo.held();
-                        crate::xian_mo::ensure_daoyun_candidates(
-                            &mut s.daoyun_candidates,
-                            &held,
-                            &xt,
-                        );
-                    }
                 }
                 let (life_cost, exp_cost, demon_draws) =
                     crate::cards::demon_fruit_params(table, card);
@@ -1276,11 +1267,10 @@ impl MatchState {
                     s.exp -= exp_cost;
                     if demon_draws > 0 {
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            let sect = s.profile.character_id / 1_000_000;
-                            let career = s.career_id;
                             for _ in 0..demon_draws {
-                                if let Some(c) = pool.draw_any(sect, career, 5) {
+                                if let Some(c) = pool.mixed_at_realm(crate::levels::LEVEL_HUA_SHEN) {
                                     s.hand.push(c);
+                                    s.xian_mo.note_card(c);
                                 }
                             }
                         }
@@ -1295,14 +1285,14 @@ impl MatchState {
                     None => self.seats[seat].exp += base_exp,
                 }
                 self.seats[seat].exp += crate::cards::refine_product_bonus_exp(card);
+                self.apply_refine_result(seat, effect);
                 if let Some((thresh, bonus, base)) = storm_splash {
-                    for (o, other) in self.seats.iter_mut().enumerate() {
-                        if o != seat && other.life < thresh {
+                    for other in &mut self.seats {
+                        if !other.eliminated && other.life > 0 && other.life < thresh {
                             other.life += bonus;
                         }
                     }
-                    let r = &mut self.seats[seat];
-                    r.life += base + if r.life < thresh { bonus } else { 0 };
+                    self.seats[seat].life += base;
                 }
                 self.apply_shared_refine_hooks(seat, card);
             }
@@ -1352,9 +1342,14 @@ impl MatchState {
                     None => self.seats[seat].exp += crate::cards::refine_exp_gain(card),
                 }
             }
-            GlobalAction::Replace { hand_index } => {
+            GlobalAction::Replace { hand_index }
+            | GlobalAction::ReplaceTreasureMap { hand_index, .. } => {
+                let reward = match action {
+                    GlobalAction::ReplaceTreasureMap { reward, .. } => Some(reward),
+                    _ => None,
+                };
                 let before = self.seats[seat].life;
-                self.step_replace(seat, hand_index)?;
+                self.step_replace(seat, hand_index, reward)?;
                 // Active 30019 can spend life instead of one chance.
                 self.trigger_life_loss_since(seat, before);
             }

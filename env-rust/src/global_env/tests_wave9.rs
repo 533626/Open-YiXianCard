@@ -26,6 +26,80 @@ fn round_start(m: &mut MatchState) {
 }
 
 #[test]
+fn refined_daoyun_uses_the_season_window_without_drawing_or_consuming_round_15() {
+    for product in [46, 9_020_014] {
+        let mut m = attached(9075);
+        hold(&mut m, 0, 4043);
+        m.round = 14;
+        m.phase = GamePhase::Arrange;
+        let seat = &mut m.seats[0];
+        seat.round = 14;
+        seat.selected_daoyun = vec![27];
+        seat.dao_yun = 27;
+        seat.xian_mo.refresh_daoyun_remaining = 4;
+        seat.hand = vec![product];
+        let sect = seat.profile.character_id / 1_000_000;
+        m.pools[0].as_mut().unwrap().unlock(sect, seat.career_id, seat.level);
+        let pool = serde_json::to_value(&m.pools[0]).unwrap();
+        m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+        m.phase = GamePhase::DaoyunSelect;
+        let realms = |state: &MatchState| {
+            let menu = &state.seats[0].daoyun_candidates;
+            assert_eq!(menu[0], 27);
+            menu[1..].iter().map(|&id| state.cards.as_ref().unwrap().realm(id)).collect::<Vec<_>>()
+        };
+        assert_eq!(realms(&m), [4, 4, 5, 5]);
+        m.step(0, GlobalAction::RefreshDaoyunOffer).unwrap();
+        assert_eq!(realms(&m), [4, 4, 5, 5]);
+        assert_eq!(serde_json::to_value(&m.pools[0]).unwrap(), pool);
+        let picked = m.seats[0].daoyun_candidates[4];
+        m.step(0, GlobalAction::SelectDaoyun { choice_index: 4 }).unwrap();
+        assert_eq!(m.seats[0].hand.contains(&picked), product == 46);
+        assert_eq!(m.seats[0].daoyun_owed.contains(&picked), product != 46);
+        assert_eq!(m.seats[0].selected_daoyun, [27, picked]);
+        assert!(m.step(0, GlobalAction::RefreshDaoyunOffer).is_err());
+        assert_eq!(m.seats[0].xian_mo.refresh_daoyun_remaining, 3);
+        m.round = 15;
+        m.seats[0].round = 15;
+        m.ensure_windows_for([0].into_iter());
+        assert_eq!(realms(&m), [4, 4, 5, 5]);
+        let chance = m.seats[0].chance;
+        m.step(0, GlobalAction::SelectDaoyun { choice_index: 3 }).unwrap();
+        assert_eq!(m.seats[0].chance, chance + 3);
+        assert_eq!(m.seats[0].xian_mo.refresh_daoyun_remaining, 0);
+        m.ensure_windows_for([0].into_iter());
+        assert!(m.seats[0].daoyun_candidates.is_empty());
+    }
+}
+
+#[test]
+fn refined_daoyun_guarantees_the_selected_pair_and_does_not_convert_refreshes() {
+    let mut m = attached(9076);
+    hold(&mut m, 0, 4032);
+    m.round = 15;
+    m.phase = GamePhase::Arrange;
+    let seat = &mut m.seats[0];
+    seat.round = 15;
+    seat.hand = vec![46];
+    seat.xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 3, pendings: vec![4043], selected: 4043,
+    });
+    seat.xian_mo.refresh_daoyun_remaining = 2;
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    m.phase = GamePhase::DaoyunSelect;
+    assert!(m.seats[0].daoyun_candidates.contains(&4_000_027));
+    assert!(m.seats[0].daoyun_candidates.contains(&4_000_060));
+    m.step(0, GlobalAction::RefreshDaoyunOffer).unwrap();
+    assert!(m.seats[0].daoyun_candidates.contains(&4_000_027));
+    assert!(m.seats[0].daoyun_candidates.contains(&4_000_060));
+    let chance = m.seats[0].chance;
+    m.step(0, GlobalAction::SelectDaoyun { choice_index: 1 }).unwrap();
+    assert_eq!(m.seats[0].chance, chance);
+    assert_eq!(m.seats[0].xian_mo.refresh_daoyun_remaining, 1);
+    assert!(!m.seats[0].xian_mo.refresh_daoyun_converted);
+}
+
+#[test]
 fn wave9_settle_and_battle_chance_hooks() {
     {
         let mut m = MatchState::new(config(9001)).unwrap();
@@ -285,6 +359,72 @@ fn wave9_replace_and_refine_hooks() {
         round_start(&mut m);
         assert!(m.seats[0].hand.contains(&(hou + 10_000)));
     }
+}
+
+#[test]
+fn lingzhi_watering_follows_forward_links_and_reserves_seeds_for_next_round() {
+    let mut m = attached(9040);
+    m.phase = GamePhase::Arrange;
+    m.seats[0].hand = vec![
+        9_020_007, 9_000_001, 9_010_008, 9_020_009, 9_000_016, 9_020_022, 9_000_006, 1_000_001,
+    ];
+    m.seats[0].grid = vec![9_000_001, 0, 0];
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, vec![
+        9_020_016, 9_020_022, 9_020_018, 9_020_016, 9_020_022, 9_020_006, 1_000_001,
+    ]);
+    assert_eq!(m.seats[0].grid[0], 9_000_001);
+    hold(&mut m, 0, 16014);
+    m.seats[0].hand = vec![9_010_006, 9_010_008, 9_010_022];
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 16014 }).unwrap();
+    assert_eq!(m.seats[0].hand, vec![9_010_006, 9_010_022, 9_010_022]);
+}
+
+#[test]
+fn lingzhi_refine_ranges_are_inclusive_and_water_respects_printed_chance() {
+    let mut m = attached(9041);
+    m.phase = GamePhase::Arrange;
+    let mut observed = [0; 3];
+    for seed in 0..32 {
+        let mut trial = m.clone();
+        trial.config.seed = seed;
+        trial.seats[0].hand = vec![9_010_008, 9_010_022, 9_010_007, 9_000_008];
+        for _ in 0..3 {
+            trial.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+        }
+        let s = &trial.seats[0];
+        for (i, key) in ["10011", "10018"].into_iter().enumerate() {
+            let stacks = s.perms.get(key).copied().unwrap_or(0);
+            assert!((0..=1).contains(&stacks));
+            observed[i] += stacks;
+        }
+        assert!(matches!(s.hand.as_slice(), [9_020_008 | 9_020_022]));
+        observed[2] += i64::from(s.hand[0] == 9_020_022);
+    }
+    assert!(observed.into_iter().all(|n| (1..32).contains(&n)));
+    m.seats[0].hand = vec![9_000_008, 9_020_008, 9_020_008, 9_000_007, 9_000_008];
+    for _ in 0..4 {
+        m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    }
+    assert_eq!(m.seats[0].hand, vec![9_010_008]);
+    assert_eq!(m.seats[0].perms.get("10011"), Some(&2));
+}
+
+#[test]
+fn stable_breakthrough_10043_opens_only_at_each_realm_gate() {
+    let mut m = attached(9042);
+    m.seats[0].exp = 0;
+    m.seats[0].xian_mo.strategies.clear();
+    for (level, gate) in [(1, 3), (2, 5), (3, 8), (4, 11)] {
+        m.seats[0].level = level;
+        m.seats[0].perms.insert("10043".into(), 0);
+        assert!(m.breakthrough_shortfall(&m.seats[0], gate).unwrap() > 0);
+        m.seats[0].perms.insert("10043".into(), 1);
+        assert!(m.breakthrough_shortfall(&m.seats[0], gate - 1).unwrap() > 0);
+        assert_eq!(m.breakthrough_shortfall(&m.seats[0], gate), Some(0));
+    }
+    m.seats[0].level = 5;
+    assert_eq!(m.breakthrough_shortfall(&m.seats[0], 15), None);
 }
 
 #[test]

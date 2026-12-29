@@ -233,14 +233,16 @@ impl MatchState {
             if self.seats[seat].eliminated {
                 continue;
             }
+            let regular_picks = self.seats[seat].selected_daoyun.len()
+                .saturating_sub(self.seats[seat].extra_daoyun_picks);
             if self.round == 15
                 && self.seats[seat].dao_yun != 0
-                && self.seats[seat].selected_daoyun.len() < 2
+                && regular_picks < 2
             {
                 self.seats[seat].dao_yun = 0;
             }
-            if ((self.round == 4 && self.seats[seat].selected_daoyun.is_empty())
-                || (self.round == 15 && self.seats[seat].selected_daoyun.len() < 2))
+            if ((self.round == 4 && regular_picks == 0)
+                || (self.round == 15 && regular_picks < 2))
                 && self.seats[seat].dao_yun == 0
                 && self.seats[seat].daoyun_candidates.is_empty()
             {

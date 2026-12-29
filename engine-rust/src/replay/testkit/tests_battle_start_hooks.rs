@@ -275,7 +275,7 @@ fn xian_mo_7103_samples_hp_before_11004_physique() {
 fn xian_mo_16024_battle_start_param_branches() {
     // XianMoStrategyFunctions.cs:598-617：16024 开局 switch(GetNextParam())，
     // 0 → 当前血 10% 加血加血上限，1 → 10% 加防，3 → 1 层虚弱(101)，
-    // 其余（含空队列 -1）无效果；otherParams=[10,10,1,1]。
+    // 2 → 战后换牌机会 +1，其余（含空队列 -1）无效果。
     // 最小契约(30 HP)：0 → 33/33，1 → 防+3，3 → 虚弱 1。
     for (tape, hp, max_hp, def, weakness) in [
         (vec![0], 33, 33, 0, 0),
@@ -305,6 +305,7 @@ fn xian_mo_16024_battle_start_param_branches() {
         assert_eq!(state.p1.core.max_hp, max_hp, "tape {tape:?}");
         assert_eq!(state.p1.core.defense, def, "tape {tape:?}");
         assert_eq!(state.p1.status.weakness, weakness, "tape {tape:?}");
+        assert_eq!(state.p1.chance.card_rewards.exchanges, i64::from(tape == [2]));
         let expected_remaining = tape.len().saturating_sub(1);
         assert_eq!(
             state.decision_tape.len(),

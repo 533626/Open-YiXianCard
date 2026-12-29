@@ -336,6 +336,7 @@ fn settle_side_doubled(
         doubled_effect_stars: dstars,
         jin_mao_shu_draws: jms,
         san_wei_huan_replace: 0,
+        card_rewards: None,
         end_debuff_stacks: 0,
         end_anima: 0,
         end_hexagram: 0,
@@ -351,6 +352,39 @@ fn settle_side_doubled(
 fn settle_table() -> crate::cards::CardTable {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/data/original-card-configs.json");
     crate::cards::CardTable::load(&path).unwrap()
+}
+
+#[test]
+fn executed_rewards_pay_once_and_mouse_never_downgrades_the_draw() {
+    use crate::card_pool::{CardPool, PoolEntry};
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.cards = Some(settle_table().into());
+    let sect = m.seats[0].profile.character_id / 1_000_000;
+    let card = |id: i64, realm, sect| PoolEntry {
+        name: id.to_string(), card_id: id, min_realm: realm,
+        sect: Some(sect), career: None, remaining: 1, owner: None,
+    };
+    m.pools = vec![Some(CardPool::from_entries(vec![
+        card(1_000_001, 1, sect), card(1_000_045, 5, sect), card(4_000_045, 5, sect + 1),
+    ], 23))];
+    let s = &mut m.seats[0];
+    s.grid = vec![432, 434, 2_010_005];
+    s.level = 5;
+    s.hand.clear();
+    let before = (s.extra_max_hp, s.chance, s.exp);
+    let mut side = settle_side_doubled(vec![(432, 0), (434, 0)], vec![(434, 0)], 0);
+    side.san_wei_huan_replace = 2;
+    side.card_rewards = Some(yixian_engine::CardRewards {
+        permanent_hp: 5, exchanges: 1, realm_draws: 2, copies: 2,
+    });
+    m.apply_battle_end_intents(0, &side, true);
+    let s = &m.seats[0];
+    assert!(s.hand.is_empty());
+    assert_eq!((s.extra_max_hp, s.chance, s.exp), before);
+    m.apply_battle_end_intents(0, &side, false);
+    let s = &m.seats[0];
+    assert_eq!((s.extra_max_hp, s.chance, s.exp), (before.0 + 5, before.1 + 3, before.2 - 4));
+    assert_eq!(s.hand, [1_000_045, 2_000_005, 2_000_005]);
 }
 
 #[test]
@@ -388,6 +422,81 @@ fn settle_plan_dream_field_needs_one_star_normal() {
 }
 
 #[test]
+fn dream_field_copies_unplayed_slots_once_and_only_regular_grade_one_sources() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.cards = Some(settle_table().into());
+    for source in [1_000_001, 3_000_011, 4_000_045] {
+        m.seats[0].grid = vec![350, source, 350, 0, 7_000_087, 1_010_001, 180];
+        m.seats[0].exp = 10;
+        m.seats[0].hand.clear();
+        let side = settle_side_doubled(vec![(350, 0)], vec![(350, 0)], 0);
+        m.apply_battle_end_intents(0, &side, false);
+        assert_eq!(m.seats[0].exp, 8);
+        assert_eq!(m.seats[0].hand.iter().filter(|&&id| id == source).count(), 2);
+    }
+    let unplayed = settle_side(vec![], 0);
+    let plan = MatchState::plan_settle(m.cards.as_deref(), &[350, 434, 1_010_001, 286], &unplayed);
+    assert_eq!((plan.exp_pay, plan.copies), (0, 0));
+    let plan = MatchState::plan_settle(m.cards.as_deref(), &[350, 3_000_011], &unplayed);
+    assert_eq!((plan.exp_pay, plan.copies), (1, 1));
+}
+
+#[test]
+fn formation_seals_and_cauldron_are_gifts_even_before_the_first_play() {
+    let mut c = config(23);
+    c.season_mechanism = 10;
+    let mut m = MatchState::new(c).unwrap();
+    let table = settle_table();
+    let herbs = table.cauldron_refinables(10);
+    assert_eq!(herbs.len(), 13);
+    assert!(herbs.contains(&2_020_006) && herbs.contains(&9_020_014));
+    m.cards = Some(table.into());
+    m.seats[0].grid = vec![180, 7_000_087, 7_010_087, 7_020_087, 7_030_087, 7_040_087];
+    m.seats[0].exp = 10;
+    m.seats[0].hand = vec![180, 7_040_087];
+    let side = settle_side(vec![], 0);
+    m.apply_battle_end_intents(0, &side, true);
+    assert_eq!(m.seats[0].hand.len(), 2);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].exp, 8);
+    assert_eq!(m.seats[0].hand.len(), 6);
+    let seals = [7_000_003, 7_000_009, 7_000_011, 7_000_001, 7_000_006];
+    assert!(m.seats[0].hand[2..4].iter().all(|id| seals.contains(id)));
+    assert!(m.seats[0].hand[4..6].iter().all(|id| herbs.contains(id)));
+    let mut changed = settle_side(vec![(180, 0)], 0);
+    changed.permanent_changes = vec![(0, 180, 286), (4, 7_030_087, 286)];
+    m.apply_battle_end_intents(0, &changed, false);
+    assert_eq!(m.seats[0].exp, 7);
+    assert_eq!(m.seats[0].hand.len(), 7);
+    assert!(seals.contains(&m.seats[0].hand[6]));
+}
+
+#[test]
+fn element_field_prefers_first_element_then_spends_only_eligible_stock() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.cards = Some(settle_table().into());
+    m.seats[0].level = 4;
+    m.seats[0].grid = vec![0, 1_000_001, 7_000_030, 7_000_003, 20_202];
+    m.seats[0].hand = vec![10_202];
+    m.seats[0].exp = 10;
+    let entry = |card_id: i64, min_realm: i64| crate::card_pool::PoolEntry {
+        name: card_id.to_string(), card_id, sect: Some(3), career: None,
+        min_realm, remaining: 1, owner: None,
+    };
+    m.pools = vec![Some(crate::card_pool::CardPool::from_entries(vec![
+        entry(7_000_003, 1), entry(7_000_006, 1), entry(7_000_057, 5),
+        entry(7_010_006, 1), entry(7_000_087, 1),
+    ], 23))];
+    let side = settle_side_doubled(vec![(202, 2)], vec![(202, 2)], 0);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].hand, [10_202, 7_000_006, 7_000_003]);
+    assert_eq!(m.seats[0].exp, 7);
+    assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), 3);
+    let plan = MatchState::plan_settle(m.cards.as_deref(), &[202, 10_202, 20_202], &side);
+    assert_eq!((plan.exp_pay, plan.element_draws), (6, 6));
+}
+
+#[test]
 fn parrot_caps_the_copy_instead_of_filtering_the_source_star() {
     let mut m = MatchState::new(config(23)).unwrap();
     m.cards = Some(settle_table().into());
@@ -400,7 +509,7 @@ fn parrot_caps_the_copy_instead_of_filtering_the_source_star() {
         assert_eq!(m.seats[0].exp, 2);
         assert_eq!(m.seats[0].hand, [copied, copied]);
     }
-    let closed = MatchState::plan_settle(m.cards.as_deref(), &[0, 434, 10434], &side);
+    let closed = MatchState::plan_settle(m.cards.as_deref(), &[0, 434, 10434, 286], &side);
     assert_eq!((closed.copies, closed.exp_pay), (0, 0));
     let both = settle_side(vec![(350, 0), (434, 0)], 0);
     let only_parrot = MatchState::plan_settle(m.cards.as_deref(), &[10_010_004], &both);

@@ -813,6 +813,7 @@ impl MatchState {
                                     doubled_effect_stars: Vec::new(),
                                     jin_mao_shu_draws: 0,
                                     san_wei_huan_replace: 0,
+                                    card_rewards: None,
                                     end_debuff_stacks: 0,
                                     end_anima: 0,
                                     end_hexagram: 0,
@@ -830,6 +831,7 @@ impl MatchState {
                                     doubled_effect_stars: Vec::new(),
                                     jin_mao_shu_draws: 0,
                                     san_wei_huan_replace: 0,
+                                    card_rewards: None,
                                     end_debuff_stacks: 0,
                                     end_anima: 0,
                                     end_hexagram: 0,
@@ -1175,11 +1177,13 @@ impl MatchState {
         {
             self.resonance_named(seat, "狂剑", 1, 1);
         }
-        let planned = Self::plan_settle(self.cards.as_deref(), &self.seats[seat].grid, side);
         let s = &mut self.seats[seat];
         s.hand.extend_from_slice(&side.pearl_copies);
         s.exp += side.pearl_exp_delta;
         s.chance += side.pearl_exchanges;
+        let rewards = side.card_rewards.unwrap_or_default();
+        s.extra_max_hp += rewards.permanent_hp;
+        s.chance += side.san_wei_huan_replace + rewards.exchanges;
         // Keep only explicit, slot-matched changes. Temporary copies and
         // ordinary combat upgrades are absent from this list.
         for &(slot, from, to) in &side.permanent_changes {
@@ -1189,6 +1193,7 @@ impl MatchState {
                 }
             }
         }
+        let planned = Self::plan_settle(self.cards.as_deref(), &s.grid, side);
         // 鱼跃龙门 is a formation passive. It also advances when combat
         // ended before reaching this slot, but never for copies in hand.
         for id in &mut s.grid {
@@ -1199,21 +1204,28 @@ impl MatchState {
             }
         }
         s.exp -= planned.exp_pay;
-        let mut draws = planned.draws;
-        if draws > 0 {
+        if planned.draws > 0 {
             let limit = self.effective_hand_cap_for_seat(seat);
             if let Some(Some(pool)) = self.pools.get_mut(seat) {
                 let s = &mut self.seats[seat];
                 let sect = s.profile.character_id / 1_000_000;
                 let (career, level) = (s.career_id, s.level);
-                while draws > 0 {
-                    draws -= 1;
+                for index in 0..planned.draws {
                     if s.hand.len() >= limit {
-                        continue;
+                        break;
                     }
-                    s.hand.push(pool.ordinary(sect, career, level));
+                    if index < planned.realm_draws {
+                        if let Some(id) = pool.draw_current_realm(sect, career, level) {
+                            s.hand.push(id);
+                        }
+                    } else {
+                        s.hand.push(pool.ordinary(sect, career, level));
+                    }
                 }
             }
+        }
+        if planned.element_draws > 0 || planned.seal_grants > 0 || planned.herb_grants > 0 {
+            self.settle_formation_cards(seat, &planned);
         }
         if planned.grants > 0 || planned.copies > 0 {
             let mut rng = crate::offers::OfferRng::new(stream_seed(
@@ -1278,6 +1290,45 @@ impl MatchState {
         }
     }
 
+    fn settle_formation_cards(&mut self, seat: usize, plan: &SettlePlan) {
+        let Some(table) = self.cards.as_deref() else { return };
+        let s = &mut self.seats[seat];
+        if plan.element_draws > 0 {
+            if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                let element = |id| table.get(id).and_then(crate::xian_mo::wuxing_element_index);
+                let first = s.grid.iter().copied().find_map(element);
+                let eligible = |id| table.get(id).is_some_and(|c| {
+                    !c.hidden && c.rarity == 0 && c.sect == Some(3)
+                        && crate::xian_mo::wuxing_element_index(c).is_some()
+                });
+                for _ in 0..plan.element_draws {
+                    let hit = first.and_then(|wanted| {
+                        pool.draw_filtered(Some(3), None, s.level, |id| {
+                            eligible(id) && element(id) == Some(wanted)
+                        })
+                    }).or_else(|| pool.draw_filtered(Some(3), None, s.level, eligible));
+                    if let Some(card) = hit {
+                        s.hand.push(card);
+                    }
+                }
+            }
+        }
+        // Both are gifts. Unlike 五行灵田, they never debit the draw pool.
+        let mut grant = |stream: &str, count: i64, ids: &[i64]| {
+            if count == 0 || ids.is_empty() { return; }
+            let mut rng = crate::offers::OfferRng::new(stream_seed(
+                self.config.seed, seat, self.round, stream,
+            ));
+            for _ in 0..count {
+                s.hand.push(ids[rng.below(ids.len())]);
+            }
+        };
+        grant("dream-seal", plan.seal_grants, &[7_000_003, 7_000_009, 7_000_011, 7_000_001, 7_000_006]);
+        if plan.herb_grants > 0 {
+            grant("settle-cauldron", plan.herb_grants, &table.cauldron_refinables(self.config.season_mechanism));
+        }
+    }
+
     /// Pure settle planner: intents + grid -> actions. Separated for tests.
     pub(super) fn plan_settle(
         cards: Option<&crate::cards::CardTable>,
@@ -1286,7 +1337,7 @@ impl MatchState {
     ) -> SettlePlan {
         let mut plan = SettlePlan::default();
         plan.draws += side.jin_mao_shu_draws.max(0);
-        let trigger = |plan: &mut SettlePlan, base: i64, star: i64| {
+        let trigger = |plan: &mut SettlePlan, base: i64, star: i64, copies: Option<i64>| {
             let starred = base + star.max(0) * 10_000;
             let param = |index: usize, fallback: &[i64]| -> i64 {
                 cards
@@ -1302,29 +1353,41 @@ impl MatchState {
                     plan.grants += n;
                 }
                 432 => {
+                    if side.card_rewards.is_some() {
+                        return;
+                    }
                     let n = param(0, &[1, 2, 3]);
                     plan.exp_pay += n;
                     plan.draws += n;
+                    plan.realm_draws += n;
                 }
                 350 | 434 => {
                     let Some(table) = cards else { return };
                     let candidates: Vec<_> = grid.iter().filter_map(|&id| {
                         let card = table.get(id)?;
-                        if id == 0 || card.hidden {
+                        let regular = (matches!(card.sect, Some(1..=4)) && card.subcategory == 0)
+                            || (matches!(card.career, Some(1..=7)) && matches!(card.subcategory, 0 | 5 | 7));
+                        if id == 0 || card.hidden || !regular || !matches!(card.card_type, 0 | 1 | 3) {
                             return None;
                         }
                         // 350 requires a level-one source. 434 caps the result and
                         // can also copy visible pills and continuous cards.
                         if base == 350 {
-                            return (card.card_type == 0 && crate::cards::card_star(id) == 1)
-                                .then_some(id);
+                            return (card.rarity == 0).then_some(id);
                         }
                         let copy = crate::cards::base_id(id);
-                        (copy != 0 && (card.card_type == 0 || table.is_limited(id))
-                            && table.contains(copy)).then_some(copy)
+                        (copy != 0 && table.contains(copy)).then_some(copy)
                     }).collect();
                     if !candidates.is_empty() {
-                        let n = if base == 434 { param(1, &[1, 2, 3]) } else { 1 };
+                        let n = if base == 350 {
+                            1
+                        } else if let Some(count) = copies {
+                            count
+                        } else if side.card_rewards.is_some() {
+                            return;
+                        } else {
+                            param(1, &[1, 2, 3])
+                        };
                         plan.copies += n;
                         plan.exp_pay += n;
                         plan.copy_pools.push((n, candidates));
@@ -1333,14 +1396,40 @@ impl MatchState {
                 _ => {}
             }
         };
+        // Older and manually supplied summaries only have slot/star lists.
+        // Engine summaries carry actual amounts for copied and repeated effects.
+        if let Some(rewards) = side.card_rewards {
+            plan.realm_draws = rewards.realm_draws;
+            plan.draws += rewards.realm_draws;
+            plan.exp_pay += rewards.realm_draws;
+            if rewards.copies > 0 {
+                trigger(&mut plan, 434, 0, Some(rewards.copies));
+            }
+        }
         for (&base, &star) in side
             .played_base_ids
             .iter()
             .zip(side.played_card_stars.iter())
         {
-            trigger(&mut plan, base, star);
+            trigger(&mut plan, base, star, None);
         }
         if let Some(table) = cards {
+            // Missing a turn, or being in a skip slot, does not disable a
+            // formation passive. Account only for 350s not already paid above.
+            let mut paid_dreams = side.played_base_ids.iter().filter(|&&id| id == 350).count();
+            for &id in grid {
+                let param = |i: usize| table.get(id)
+                    .and_then(|c| c.other_params.get(i).copied()).unwrap_or(0).max(0);
+                match id {
+                    180 => plan.herb_grants += param(1),
+                    202 | 10_202 | 20_202 => plan.element_draws += param(0),
+                    7_030_087 | 7_040_087 => plan.seal_grants += 1,
+                    350 if paid_dreams > 0 => paid_dreams -= 1,
+                    350 => trigger(&mut plan, 350, 0, None),
+                    _ => {}
+                }
+            }
+            plan.exp_pay += plan.element_draws + plan.seal_grants;
             let formation_grants: i64 = grid.iter()
                 .map(|&cid| crate::cards::space_field_gain(table, cid))
                 .sum();
@@ -1354,7 +1443,10 @@ impl MatchState {
             .iter()
             .zip(side.doubled_effect_stars.iter())
         {
-            trigger(&mut plan, base, star);
+            // 梦•空间灵田 is paid by formation slot, not action count.
+            if base != 350 {
+            trigger(&mut plan, base, star, None);
+            }
         }
         plan
     }

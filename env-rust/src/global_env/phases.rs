@@ -68,9 +68,9 @@ impl MatchState {
         let done_round = self.round;
         let next_round = done_round + 1;
         let income = crate::levels::chance_income(next_round);
-        const HERB_KEYS: [&str; 11] = [
+        const HERB_KEYS: [&str; 13] = [
             "10008", "10009", "10010", "10011", "10012", "10013", "10014", "10017", "10018",
-            "10019", "10020",
+            "10019", "10020", "20078", "499",
         ];
         for (seat_idx, seat) in self.seats.iter_mut().enumerate() {
             if let Some(Some(pool)) = self.pools.get_mut(seat_idx) {
