@@ -1077,7 +1077,7 @@ impl MatchState {
         let mut fresh_counts: std::collections::BTreeMap<i64, i64> =
             std::collections::BTreeMap::new();
         for seat in &self.seats {
-            if seat.eliminated {
+            if seat.eliminated || seat.life <= 0 {
                 continue;
             }
             for id in seat.xian_mo.held() {
@@ -1092,7 +1092,7 @@ impl MatchState {
             return Ok(());
         }
         for seat in &mut self.seats {
-            if seat.eliminated {
+            if seat.eliminated || seat.life <= 0 {
                 continue;
             }
             let holder = seat
@@ -1113,7 +1113,7 @@ impl MatchState {
                     19002 => seat.chance += op * count,
                     19003 => seat.extra_max_hp += op * count,
                     _ => {
-                        seat.exp -= count;
+                        seat.exp -= op * count;
                         for _ in 0..count {
                             seat.hand.push(5020003);
                         }
@@ -1355,17 +1355,18 @@ impl MatchState {
                 self.seats[seat].sword_forging_attack += gain;
                 self.seats[seat].xian_mo.bonus7134_round = round;
             }
-            if round == 6
-                && held.contains(&23053)
-                && self.seats[seat].xian_mo.temp_datas.get(&23053) != Some(&1)
+            if held.contains(&23053)
+                && tables.strategy(23053).and_then(|r| r.effect_round) == Some(round)
+                && self.seats[seat].xian_mo.counters.get(&23053) != Some(&1)
             {
-                if let Some(element) = self.seats[seat].innate_element.clone() {
-                    if let Some(card) = crate::xian_mo::innate_lingzhen_card(&element) {
-                        self.seats[seat].exp -= 1;
-                        self.seats[seat].hand.push(card);
+                let s = &mut self.seats[seat];
+                if let Some(element) = s.innate_element.as_deref() {
+                    if let Some(base) = crate::xian_mo::innate_lingzhen_card(element) {
+                        s.exp -= 1;
+                        s.hand.push(base + 10_000);
                     }
                 }
-                self.seats[seat].xian_mo.temp_datas.insert(23053, 1);
+                s.xian_mo.counters.insert(23053, 1);
             }
             if round >= 12 && held.contains(&30018) {
                 self.seats[seat].exp -= 1;
@@ -1414,6 +1415,10 @@ impl MatchState {
                     self.seats[seat].hand.push(46);
                 }
                 self.seats[seat].xian_mo.bonus7107_round = round;
+            }
+            if held.contains(&7086) && !self.seats[seat].bottle_cards.contains(&0) {
+                // A full bottle cannot be refilled later in the same preparation.
+                self.seats[seat].xian_mo.bottle7086_round = round;
             }
             if held.contains(&7086)
                 && self.seats[seat].xian_mo.bottle7086_round != round

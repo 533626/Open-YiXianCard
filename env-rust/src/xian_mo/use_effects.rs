@@ -644,6 +644,9 @@ pub fn sample_30027_candidates(
 ) -> Vec<i64> {
     let sect = character_id / 1_000_000;
     let n = op_param(tables, 30027, 0, 3).max(1) as usize;
+    if level >= 5 {
+        return Vec::new();
+    }
     let avail: Vec<i64> = pool
         .entries
         .iter()

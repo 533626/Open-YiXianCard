@@ -250,10 +250,12 @@ fn wave9_bottle_and_innate_hooks() {
         m.round = 6;
         round_start(&mut m);
         assert_eq!(m.seats[0].exp, 9);
-        assert_eq!(m.seats[0].hand, vec![7000036]);
-        assert_eq!(m.seats[0].xian_mo.temp_datas.get(&23053), Some(&1));
+        assert_eq!(m.seats[0].hand, vec![7010036]);
+        assert_eq!(m.seats[0].xian_mo.counters.get(&23053), Some(&1));
+        assert_eq!(m.seats[0].xian_mo.temp_datas.get(&23053), Some(&0));
         round_start(&mut m);
-        assert_eq!(m.seats[0].hand, vec![7000036]);
+        assert_eq!(m.seats[0].hand, vec![7010036]);
+        assert_eq!(m.seats[0].exp, 9);
     }
     {
         let mut m = attached(9016);

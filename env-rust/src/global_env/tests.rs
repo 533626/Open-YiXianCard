@@ -1745,6 +1745,7 @@ mod xianmo {
     include!("tests_active.rs");
     include!("tests_fate.rs");
     include!("tests_daoyun.rs");
+    include!("tests_misc_strategies.rs");
 }
 
 mod wave11 {

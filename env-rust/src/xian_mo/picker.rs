@@ -381,8 +381,25 @@ pub(super) fn open_lianqi_pick(
     Ok(())
 }
 
-/// Open a pending pick for a select-time/effectRound picker without
-/// paying a use cost (`19001..=19004` at select, `7045` at R13).
+/// 7045 uses temp=1 for the completed grant. Older saved seats used counter=1.
+pub(super) fn open_7045_pick(state: &mut XianMoState, exp: &mut i64) -> GlobalResult<()> {
+    if state.counters.get(&7045) == Some(&1) {
+        state.counters.insert(7045, 0);
+        state.temp_datas.insert(7045, 1);
+    }
+    if state.temp_datas.get(&7045) == Some(&1) {
+        return Ok(());
+    }
+    if state.pending_card_pick.is_some() {
+        return Err(GlobalError::IllegalAction("7045 cannot overwrite a pending card pick".into()));
+    }
+    *exp -= 1;
+    state.temp_datas.insert(7045, 1);
+    open_static_pick(state, 7045, vec![373, 374, 375, 376, 377]);
+    Ok(())
+}
+
+/// Open a pending selection from a fixed list with no further use cost.
 pub fn open_static_pick(state: &mut XianMoState, strategy_id: i64, candidates: Vec<i64>) {
     state.pending_card_pick = Some(PendingXianMoCardPick {
         strategy_id,

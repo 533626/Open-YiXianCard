@@ -753,6 +753,7 @@ impl MatchState {
             });
         }
         self.record_2014_battle_entry();
+        self.record_30021_battle_entry();
         self.record_23086_battle_entry()?;
         let pairs = self.pair_current_round()?;
         let mut results = Vec::with_capacity(pairs.len());
@@ -1064,7 +1065,16 @@ impl MatchState {
 
     pub(super) fn record_sword_forging_after_battle(&mut self, seat: usize, won: bool) {
         let Some(s) = self.seats.get_mut(seat).filter(|s| !s.eliminated) else { return };
-        if s.talents.contains(&92) || s.xian_mo.held().contains(&23043) {
+        let has_23043 = s.xian_mo.held().contains(&23043);
+        if has_23043 {
+            let from = self.xianmo.as_ref().and_then(|t| t.strategy(23043))
+                .and_then(|row| row.effect_round).unwrap_or(3);
+            if self.round >= from {
+                s.xian_mo.temp_datas.insert(23043, i64::from(won));
+                s.xian_mo.counters.entry(23043).or_insert(0);
+            }
+        }
+        if s.talents.contains(&92) || has_23043 {
             s.pending_forging_win = Some(won);
         }
         // XianMoStrategyDesc_31010 (build 27644787): from round 6, if card 19 is

@@ -43,11 +43,9 @@ pub const UNMODELED_BATTLE_STRATEGIES: &[i64] = &[];
 /// recorded combat board. 39002 (`addReplaceChance = 5`) is modeled on select.
 pub const UNMODELED_MATCH_EFFECT_STRATEGIES: &[i64] = &[34001, 39001];
 
-/// Implemented battle strategies WITHOUT the `isBattleEffect` flag (P2
-/// reconciliation; the other 137 implemented strategies carry the flag).
-/// Their match-level halves are use-gated (no use action is offered) or
-/// hooked (`28001` via the `effectRound` fire below).
-pub const BATTLE_IMPLEMENTED_UNFLAGGED: &[i64] = &[16024, 17071, 23045, 23062, 27021, 27023, 28001];
+/// Strategies implemented in combat despite having no `isBattleEffect` flag.
+/// Both Shadow Owl choices bypass prevention even before the R13 reward.
+pub const BATTLE_IMPLEMENTED_UNFLAGGED: &[i64] = &[16024, 17071, 23045, 23062, 27021, 27023, 28001, 28002];
 
 /// Card granted at DaoYun `effectRound`: every one of the 21 `DaoYun`
 /// rows (`4019..=4039`) shares the literal template
@@ -707,6 +705,9 @@ pub struct XianMoState {
     /// (idempotence guard, mirroring `replace_bonus_round`).
     #[serde(default)]
     pub penalty23049_round: u32,
+    /// Odd rounds credit at deal time, even rounds debit on battle entry.
+    #[serde(default)]
+    pub chance30021_round: u32,
     /// 23052 `选择后累计胜利{otherParams[0]}场战斗可使用`: cumulative
     /// battle wins since 23052 was selected (incremented in
     /// `global_env/battle.rs` per real win).
@@ -745,6 +746,9 @@ pub struct XianMoState {
     /// upgrade are followed by base id in hand/grid.
     #[serde(default)]
     pub pet8006_base: i64,
+    /// Internal guard only. The wire counter is reserved for the R9 upgrade.
+    #[serde(default)]
+    pub pet8006_round: u32,
     /// Last round the seat used 【TALENT_18】 free replace (0 = never),
     /// set by `GlobalAction::Replace` (23037 round-start check).
     #[serde(default)]

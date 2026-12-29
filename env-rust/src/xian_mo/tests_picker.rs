@@ -574,7 +574,8 @@ fn effect_round_7045_opens_wuxing_pick() {
     assert_eq!(exp, 4, "7045 pays -1 exp at effectRound");
     let pick = state.pending_card_pick.clone().unwrap();
     assert_eq!(pick.candidates, vec![373, 374, 375, 376, 377]);
-    assert_eq!(state.counters.get(&7045), Some(&1));
+    assert_eq!(state.counters.get(&7045), Some(&0));
+    assert_eq!(state.temp_datas.get(&7045), Some(&1));
 }
 
 

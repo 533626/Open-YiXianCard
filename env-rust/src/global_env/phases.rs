@@ -10,6 +10,7 @@ impl MatchState {
             .ok_or_else(|| GlobalError::IllegalAction("match already ended".into()))?;
         if next == GamePhase::Battle {
             self.record_2014_battle_entry();
+            self.record_30021_battle_entry();
             self.record_23086_battle_entry()?;
         }
         if next == GamePhase::RoundSettle {

@@ -1061,6 +1061,23 @@ impl MatchState {
         crate::xian_mo::upgrades_dream_cards(tables, &s.xian_mo)
     }
 
+    /// 30021 credits odd rounds on deal. Even rounds only pay after preparation.
+    fn record_30021_battle_entry(&mut self) {
+        if self.round % 2 != 0 {
+            return;
+        }
+        let cost = self.xianmo.as_ref().and_then(|t| t.strategy(30021))
+            .and_then(|row| row.other_params.get(1)).copied().unwrap_or(1);
+        for s in &mut self.seats {
+            if !s.eliminated && s.xian_mo.chance30021_round != self.round
+                && s.xian_mo.strategies.iter().any(|p| p.selected == 30021)
+            {
+                s.chance = (s.chance - cost).max(0);
+                s.xian_mo.chance30021_round = self.round;
+            }
+        }
+    }
+
     /// 23086 record at battle start: seats holding 23086 whose grid
     /// contains at least one LianQi (realm 1) card gain +1 chance.
     /// Guarded per round (`bonus23086_round`) so the advance-phase and

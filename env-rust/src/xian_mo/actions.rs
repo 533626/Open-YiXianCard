@@ -308,6 +308,10 @@ pub fn apply_select(
     } else if picked != 34001 || !state.transformed_34001 {
         check_selectable(tables, row)?;
     }
+    let due_7045 = picked == 7045 && row.effect_round == Some(round);
+    if due_7045 && state.pending_card_pick.is_some() {
+        return Err(GlobalError::IllegalAction("7045 cannot overwrite a pending card pick".into()));
+    }
     // Pool add first: every fallible step below runs before any state
     // mutation, so error paths never partially apply (protocol.rs).
     if row.category == "AddCardPool" {
@@ -470,6 +474,10 @@ pub fn apply_select(
         let base = 430 + rng.below(5) as i64;
         hand.push(base);
         state.pet8006_base = base;
+        state.pet8006_round = round;
+    }
+    if due_7045 {
+        super::picker::open_7045_pick(state, exp)?;
     }
     super::use_effects::apply_normal_landing(
         tables, state, picked, pool, chance, extra_max_hp, level, career,

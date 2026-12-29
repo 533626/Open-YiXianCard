@@ -190,8 +190,15 @@ pub fn fire_round_start_in_context(
         *chance += 1;
         state.fate4004_bonus_round = round;
     }
-    if state.held().contains(&23049) && state.penalty23049_round != round {
+    if state.selection_round(23049).is_some_and(|selected| selected < round)
+        && state.penalty23049_round != round
+    {
         *exp -= 1;
+        if let Some(pool) = pool.as_deref_mut() {
+            let card = pool.ordinary(character_id / 1_000_000, career, level);
+            hand.push(card);
+            state.note_card(card);
+        }
         state.penalty23049_round = round;
     }
     if state.prefer_career_remaining > 0 && state.prefer_career_round < round {
@@ -225,13 +232,11 @@ pub fn fire_round_start_in_context(
         *extra_max_hp += 1;
         state.temp_datas.insert(30020, round as i64);
     }
-    if state.held().contains(&30021) && state.temp_datas.get(&30021) != Some(&(round as i64)) {
-        if round % 2 == 1 {
-            *chance += super::op_param(tables, 30021, 0, 2);
-        } else {
-            *chance -= super::op_param(tables, 30021, 1, 1);
-        }
-        state.temp_datas.insert(30021, round as i64);
+    if round % 2 == 1 && state.chance30021_round != round
+        && state.selection_round(30021).is_some_and(|selected| selected < round)
+    {
+        *chance += super::op_param(tables, 30021, 0, 2);
+        state.chance30021_round = round;
     }
     if state.held().contains(&30011) {
         state.prefer_realm_remaining = 1;
@@ -263,7 +268,10 @@ pub fn fire_round_start_in_context(
             hand.push(card);
         }
     }
-    super::transforms::apply_8006_round_start(state, hand, grid, rng);
+    if state.pet8006_round != round && state.held().contains(&8006) {
+        super::transforms::apply_8006_round_start(state, hand, grid, rng);
+        state.pet8006_round = round;
+    }
     if let Some(suan) = state.suan_ni.clone().filter(|suan| round as i64 > suan.id) {
         let pending = state
             .strategies
@@ -410,6 +418,7 @@ pub fn fire_round_start_in_context(
                 let base = 430 + rng.below(5) as i64;
                 hand.push(base);
                 state.pet8006_base = base;
+                state.pet8006_round = round;
             }
             if picked == 23076 && round % 2 == 1 {
                 *chance += 4;
@@ -553,6 +562,13 @@ pub fn fire_round_start_in_context(
             }
             continue;
         }
+        if *id == 7045 && row.effect_round.is_some_and(|due| round >= due) {
+            if state.selection_round(*id).is_some_and(|picked| picked < round) {
+                state.counters.entry(*id).or_insert(0);
+            }
+            super::picker::open_7045_pick(state, exp)?;
+            continue;
+        }
         if row.effect_round != Some(round) {
             continue;
         }
@@ -563,10 +579,9 @@ pub fn fire_round_start_in_context(
         if state.counters.get(id) == Some(&1) {
             continue;
         }
-        if *id == 7045 {
-            *exp -= 1;
+        if *id == 8006 {
+            super::transforms::apply_8006_effect_round(state, hand, grid);
             state.counters.insert(*id, 1);
-            crate::xian_mo::picker::open_static_pick(state, *id, vec![373, 374, 375, 376, 377]);
             continue;
         }
         if *id == 28002 {
@@ -715,12 +730,9 @@ pub fn fire_round_start_in_context(
 /// confirms over the arity alternative), else 1, except 23043 → 0
 /// (passive victory-hook per desc, no effR event; 2 obs R4c-A + R6-A2)
 /// and 7137 → 0 (codeless, no payload, no grants; 2 obs R9-W2 + R10-V2).
-/// Note: 23043/7137 now fail closed in `fire_effect_round` (real match
-/// effects, not counters-only), so their counter values here are
-/// currently unreachable via the fire path and are kept only as wire
-/// history until they are genuinely implemented.
+/// 23043 and 7137 settle in the seat-level battle and bottle hooks.
 pub fn normal_effr_counter_value(row: &XianMoStrategy) -> i64 {
-    if row.is_battle_effect || row.id == 23043 || row.id == 7137 {
+    if row.is_battle_effect || matches!(row.id, 23043 | 7137 | 7045) {
         0
     } else {
         1
