@@ -15,9 +15,17 @@ use super::{
 #[serde(rename_all = "camelCase", default)]
 pub struct SeatPlan {
     pub career_id: Option<i64>,
+    /// Optional talent 188 choices keyed by breakthrough level (2..=5).
+    /// A career can repeat, including the primary career.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fzjx_careers: std::collections::BTreeMap<i64, i64>,
     pub daoyun_choice: Option<usize>,
     /// Index into the currently pending talent candidates.
     pub talent_choice: Option<usize>,
+    /// Refresh the currently open breakthrough offer before resolving this
+    /// plan's choice. With deferTalentSelect the new offer stays pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talent_refreshes: Option<usize>,
     /// Index into the current round's pending XianMo offers.
     #[serde(default)]
     pub xianmo_choice: Option<usize>,
@@ -99,6 +107,8 @@ fn memory_pair<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<[i64; 2]
 impl SeatPlan {
     fn ordinary_wave_action(&self) -> bool {
         self.talent_choice.is_some()
+            || !self.fzjx_careers.is_empty()
+            || self.talent_refreshes.unwrap_or(0) > 0
             || self.daoyun_choice.is_some()
             || self.xianmo_choice.is_some()
             || self.upgrade

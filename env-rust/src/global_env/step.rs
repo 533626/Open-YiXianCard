@@ -147,6 +147,9 @@ impl MatchState {
                 if !is_primary && s.pending_fzjx_levels.is_empty() {
                     return Err(GlobalError::IllegalAction("career already selected".into()));
                 }
+                if !is_primary && career_id > 7 {
+                    return Err(GlobalError::IllegalAction("secondary career must be 1..=7".into()));
+                }
                 let pool = self.pools.get_mut(seat).and_then(Option::as_mut).ok_or_else(|| {
                     GlobalError::Unmodeled(if is_primary {
                         "career select needs an attached card pool"

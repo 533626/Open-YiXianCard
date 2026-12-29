@@ -152,6 +152,27 @@ pub fn ensure_talent_candidates(
     level_to: i64,
     offers: Option<&crate::offers::TalentPools>,
 ) {
+    let native = offers.and_then(|pools| {
+        candidates.iter().copied()
+            .find(|&id| pools.character_talent_realm(id) == Some(level_to))
+    });
+    ensure_talent_candidates_with_resonance(
+        candidates, held, talents_held, tables, counters, level_to, offers, None, native,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ensure_talent_candidates_with_resonance(
+    candidates: &mut Vec<i64>,
+    held: &[i64],
+    talents_held: &[i64],
+    tables: &XianMoTables,
+    counters: &BTreeMap<i64, i64>,
+    level_to: i64,
+    offers: Option<&crate::offers::TalentPools>,
+    resonance: Option<i64>,
+    native: Option<i64>,
+) {
     let tier_prefix = (level_to - 2).max(0) * 10_000;
     let mut mandatory_slots: Vec<Vec<i64>> = Vec::new();
     for &id in held {
@@ -189,11 +210,16 @@ pub fn ensure_talent_candidates(
                         if offers.is_some() {
                             return None;
                         }
-                        if row.other_params.len() == 4 && (2..=5).contains(&level_to) {
-                            row.other_params.get((level_to - 2) as usize).copied()
-                        } else {
-                            row.other_params.iter().copied().find(|&t| !holds_base(t))
-                        }
+                        // The partial rows omit realms, not just used talents.
+                        let realms: &[i64] = match id {
+                            27006 => &[2, 5],
+                            27008 => &[3, 4, 5],
+                            27014 => &[4, 5],
+                            27023 => &[2, 3, 4],
+                            _ => &[2, 3, 4, 5],
+                        };
+                        let slot = realms.iter().position(|&r| r == level_to)?;
+                        row.other_params.get(slot).copied()
                     });
                 let Some(t) = matched.filter(|&t| !holds_base(t)) else {
                     continue;
@@ -207,27 +233,29 @@ pub fn ensure_talent_candidates(
             _ => {}
         }
     }
-    if mandatory_slots.is_empty() {
-        return;
+    if let Some(talent) = resonance {
+        mandatory_slots.push(vec![talent]);
     }
-    let flat_mandatory: Vec<i64> = mandatory_slots.iter().flatten().copied().collect();
-    if flat_mandatory.iter().all(|t| candidates.contains(t)) {
-        return;
-    }
-    let slots_needed = mandatory_slots.len();
-    if candidates.len() >= slots_needed {
-        let mut kept: Vec<i64> = candidates
-            .iter()
-            .copied()
-            .filter(|c| !flat_mandatory.contains(c))
-            .take(candidates.len() - slots_needed)
-            .collect();
-        kept.extend(flat_mandatory);
-        *candidates = kept;
-    } else {
-        for t in flat_mandatory {
-            if !candidates.contains(&t) {
-                candidates.push(t);
+    // The native slot can move when a saved offer was reordered. A sword
+    // parent consumes one slot even though all its variants are selectable.
+    let build_from_empty = candidates.is_empty();
+    for group in &mandatory_slots {
+        if !group.iter().any(|t| candidates.contains(t)) {
+            if let Some(index) = candidates.iter().rposition(|c| {
+                Some(*c) != native
+                    && !mandatory_slots.iter().any(|other| other.contains(c))
+                    && !crate::offers::sword_effects(c % 10_000).contains(c)
+            }) {
+                candidates.remove(index);
+            } else if !build_from_empty {
+                // All current slots are protected. Do not push the native
+                // talent out or grow the offer by another ordinary slot.
+                continue;
+            }
+        }
+        for &talent in group {
+            if !candidates.contains(&talent) {
+                candidates.push(talent);
             }
         }
     }

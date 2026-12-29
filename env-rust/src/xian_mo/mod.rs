@@ -1361,7 +1361,7 @@ pub(crate) use use_effects::{
     breakthrough_shortfall, breakthrough_threshold, is_normal_keyword_card, stable_breakthrough_open,
 };
 
-pub(crate) use actions::foreseen_daoyun;
+pub(crate) use actions::{ensure_talent_candidates_with_resonance, foreseen_daoyun};
 pub use actions::{
     XianMoSelectOutcome, apply_fumo_grid, apply_select, apply_use, ensure_daoyun_candidates,
     ensure_talent_candidates, replace_with_suan_ni_offer,

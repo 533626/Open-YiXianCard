@@ -868,9 +868,18 @@ impl MatchState {
             }
         }
         self.select_xianmo_windows(plans, &mut invalid);
+        for (seat, plan) in plans.iter().enumerate() {
+            self.refresh_planned_talents(seat, plan, &mut invalid);
+        }
         self.talent_window(plans, &mut invalid, &mut talent_choices, true);
         for seat in 0..SEAT_COUNT {
             while !self.seats[seat].eliminated && !self.seats[seat].pending_fzjx_levels.is_empty() {
+                let level = self.seats[seat].pending_fzjx_levels[0];
+                if plans[seat].fzjx_careers.contains_key(&level) && self.seats[seat].career_id.is_some() {
+                    // An invalid explicit choice must not be replaced by the default.
+                    self.apply_planned_fzjx(seat, &plans[seat], &mut invalid);
+                    break;
+                }
                 let career_id = plans[seat]
                     .career_id
                     .or(self.seats[seat].career_id)
@@ -1020,6 +1029,8 @@ impl MatchState {
             if self.seats[seat].xian_mo.next_breakthrough_reduction != reduction {
                 self.ensure_windows_for(std::iter::once(seat));
             }
+            self.apply_planned_fzjx(seat, plan, &mut invalid);
+            self.refresh_planned_talents(seat, plan, &mut invalid);
             if !self.seats[seat].talent_candidates.is_empty()
                 && (plan.talent_choice.is_some()
                     || !plan.defer_talent_select

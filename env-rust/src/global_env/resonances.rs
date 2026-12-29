@@ -4,7 +4,7 @@ use super::{GamePhase, GlobalError, GlobalResult, MatchState, SeatState};
 use crate::cards::{base_id, CardInfo};
 
 impl SeatState {
-    pub(super) fn ensure_resonance_talent(&mut self) {
+    pub(super) fn resonance_talent(&self) -> Option<i64> {
         // TalentResonanceConfig.relateTalentId for 61..=91, plus 95.
         const RELATED: [i64; 31] = [
             16, 55, 57, 69, 70, 119, 30, 31, 71, 103, 117, 120, 74, 76, 77, 73, 75, 128, 143, 144,
@@ -13,17 +13,12 @@ impl SeatState {
         let talent = match self.talent_resonance_id {
             Some(id @ 61..=91) => RELATED[(id - 61) as usize],
             Some(95) => 1,
-            _ => return,
+            _ => return None,
         };
         if !(1..=4).contains(&self.level) || self.talents.iter().any(|t| t % 10_000 == talent) {
-            return;
+            return None;
         }
-        let target = (self.level - 1) * 10_000 + talent;
-        if !self.talent_candidates.contains(&target) {
-            if let Some(last) = self.talent_candidates.last_mut() {
-                *last = target;
-            }
-        }
+        Some((self.level - 1) * 10_000 + talent)
     }
 
     pub(super) fn resonance_card(&self, id: i64) -> i64 {
@@ -117,7 +112,7 @@ impl MatchState {
             _ => {}
         }
         self.resonance_grants(seat, 0, 0, self.round);
-        self.seats[seat].ensure_resonance_talent();
+        self.apply_mandatory_talents(seat);
         Ok(())
     }
 

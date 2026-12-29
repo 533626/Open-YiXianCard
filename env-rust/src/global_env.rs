@@ -892,7 +892,7 @@ impl MatchState {
             }
             GamePhase::TalentSelect => {
                 let mut kinds = vec![ActionKind::SelectTalent, ActionKind::Pass];
-                if s.xian_mo.refresh_talent_remaining > 0 {
+                if !s.talent_candidates.is_empty() && s.xian_mo.refresh_talent_remaining > 0 {
                     kinds.insert(1, ActionKind::RefreshTalentOffer);
                 }
                 kinds
@@ -1158,12 +1158,12 @@ impl MatchState {
             let extra = self.limited_deck_cap(seat) - 2;
             self.seats[seat].perms.insert("10049".to_string(), extra as i64);
         }
-        if picked_id == 4015 {
-            let gain = tables
-                .strategy(4015)
-                .and_then(|r| r.other_params.get(1).copied())
-                .unwrap_or(1);
-            self.seats[seat].apply_physique_gain(0, gain);
+        if tables.strategy(picked_id).is_some_and(|row| {
+            matches!(row.category.as_str(), "MingTuGongMing" | "FateStrategyMing")
+        }) {
+            // A breakthrough window may already be visible before strategy
+            // selection. Expose the guarantee before the caller picks an index.
+            self.apply_mandatory_talents(seat);
         }
         if picked_id == 7049 {
             // XianMoStrategyDesc_7049: switch career to QinShi (3) and add countParam copies

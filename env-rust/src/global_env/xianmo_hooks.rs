@@ -843,6 +843,11 @@ impl MatchState {
                 "xianmo actions need season 10".into(),
             ));
         }
+        if self.seats[seat].talent_candidates.is_empty() {
+            return Err(GlobalError::IllegalAction(
+                "no pending talent offer to refresh".into(),
+            ));
+        }
         if self.seats[seat].xian_mo.refresh_talent_remaining <= 0 {
             return Err(GlobalError::IllegalAction(
                 "no talent-refresh charges remain".into(),
