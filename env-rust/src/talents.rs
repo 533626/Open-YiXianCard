@@ -552,12 +552,9 @@ pub enum DrawEffectOnSelect {
     Activation(i64),
 }
 
-/// No-season exclusive draws use the same pool and debit as other
-/// select-time draws. Their qualifiers come from the original description.
-pub(crate) fn no_season_draw(table: &TalentTable, id: i64) -> Option<DrawEffectOnSelect> {
-    if let Some(effect) = select_draw_effect(table, id) {
-        return Some(effect);
-    }
+/// Character draws are described by the same archive in both seasons.
+/// The caller still chooses the eligible pool for the active season.
+fn character_draw(table: &TalentTable, id: i64) -> Option<DrawEffectOnSelect> {
     let t = table.get(id)?;
     let count = desc_number(&t.desc, "抽", t)?;
     if t.desc.contains("张可加生命的门派牌") {
@@ -566,7 +563,7 @@ pub(crate) fn no_season_draw(table: &TalentTable, id: i64) -> Option<DrawEffectO
     if t.desc.contains("张含[激活]相关效果的牌") {
         return Some(DrawEffectOnSelect::Activation(count));
     }
-    let fragment = ["云剑", "星弈", "火灵"].into_iter().find(|name| {
+    let fragment = ["云剑", "星弈", "火灵", "灵剑"].into_iter().find(|name| {
         t.desc.contains(&format!("张{name}牌")) || t.desc.contains(&format!("张“{name}”牌"))
     })?;
     Some(DrawEffectOnSelect::Named {
@@ -668,7 +665,7 @@ pub fn select_draw_effect(table: &TalentTable, talent_id: i64) -> Option<DrawEff
                 min_realm,
             })
         }
-        _ => None,
+        _ => character_draw(table, talent_id),
     }
 }
 

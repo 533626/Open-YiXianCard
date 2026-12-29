@@ -146,14 +146,18 @@ impl MatchState {
                 let seed = stream_seed(self.config.seed, seat, next_round, "wuzhong");
                 self.seats[seat].chance += (seed % 2 + 1) as i64;
             }
-            if self.seats[seat].extra_draw_per_round > 0
-                && !self.seats[seat].xian_mo.held().contains(&7107)
-            {
+            let baijia = self.config.season_mechanism == super::XIAN_MO_SEASON_MECHANISM;
+            let lamp = if self.seats[seat].xian_mo.held().contains(&7107) {
+                0
+            } else {
+                self.seats[seat].extra_draw_per_round
+            };
+            if !baijia && lamp > 0 {
                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                     let sect = self.seats[seat].profile.character_id / 1_000_000;
                     let career = self.seats[seat].career_id;
                     let level = self.seats[seat].level;
-                    for _ in 0..self.seats[seat].extra_draw_per_round {
+                    for _ in 0..lamp {
                         self.seats[seat].hand.push(pool.ordinary(sect, career, level));
                     }
                 }
@@ -235,13 +239,26 @@ impl MatchState {
                 for _ in 0..first {
                     hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
                 }
+                // Baijia: round two's bonus precedes career installation.
+                if baijia && next_round == 2 {
+                    for _ in 0..fx.sect_draws {
+                        hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                    }
+                }
                 if let Some(career_id) = career {
                     for _ in 0..career_n {
                         hand.push(pool.job_slot(sect, career_id, level));
                     }
                 }
-                for _ in first..sect_n + fx.sect_draws.max(0) as usize {
-                    hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                // The late fourth slot and subsequent 运筹帷幄 draws are mixed.
+                if baijia {
+                    for _ in first..sect_n {
+                        hand.push(pool.ordinary(sect, career, level));
+                    }
+                } else {
+                    for _ in first..sect_n + fx.sect_draws.max(0) as usize {
+                        hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                    }
                 }
                 if let Some(ct) = &self.cards {
                     for _ in 0..fx.phys_draws {
@@ -250,6 +267,13 @@ impl MatchState {
                         }) {
                             hand.push(c);
                         }
+                    }
+                }
+                if baijia {
+                    // Lamp and talent draws survive the natural hand cap.
+                    let extra = if next_round >= 3 { fx.sect_draws } else { 0 };
+                    for _ in 0..extra + lamp {
+                        hand.push(pool.ordinary(sect, career, level));
                     }
                 }
             }

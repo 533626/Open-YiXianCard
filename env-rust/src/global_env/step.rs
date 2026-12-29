@@ -223,11 +223,7 @@ impl MatchState {
                     GlobalError::Unmodeled("talent select needs an attached talent table".into())
                 })?;
                 let personal = s.talent_pool(self.config.season_mechanism);
-                let draw_effect = if personal.is_some() {
-                    crate::talents::no_season_draw(talent_table, picked)
-                } else {
-                    crate::talents::select_draw_effect(talent_table, picked)
-                };
+                let draw_effect = crate::talents::select_draw_effect(talent_table, picked);
                 let mut opportunity_grants = Vec::new();
                 if let Some(crate::talents::DrawEffectOnSelect::Opportunity(count, realm)) = draw_effect {
                     let cards = self.cards.as_ref().ok_or_else(|| {
@@ -452,8 +448,7 @@ impl MatchState {
                             s.hand.push(grant);
                         }
                     }
-                    if table.held_has_talent_id(&[picked], 144) {
-                        let info = table.find_by_talent_id(&[picked], 144).unwrap();
+                    if let Some(info) = table.get(picked).filter(|info| matches!(info.talent_id, 144 | 258)) {
                         let count = info.other_params.first().copied().unwrap_or(1);
                         let min_realm = if info.desc.contains("筑基期以上") {
                             2

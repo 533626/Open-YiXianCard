@@ -1727,6 +1727,7 @@ mod extra {
     use super::*;
     include!("tests_extra.rs");
     include!("tests_curiosity.rs");
+    include!("tests_baijia_draws.rs");
     include!("tests_no_season.rs");
 }
 
