@@ -594,9 +594,16 @@ pub fn fire_round_start_in_context(
         if row.category != "JiCard" {
             continue;
         }
+        // 17036 uses 99 as a sentinel and only has the active transformation.
         let fire_round = row.other_params.get(2).copied().unwrap_or(-1);
-        if fire_round == round as i64 && state.temp_datas.get(id).copied().unwrap_or(0) == 0 {
+        if fire_round != 99
+            && fire_round == round as i64
+            && state.temp_datas.get(id).copied().unwrap_or(0) == 0
+        {
             let card = row.other_params.first().copied().unwrap_or(0);
+            if let Some(pool) = pool.as_deref_mut() {
+                pool.take_strategy_guarantee(card);
+            }
             *exp -= 1;
             hand.push(card);
             state.temp_datas.insert(*id, 1);

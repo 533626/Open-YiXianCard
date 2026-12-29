@@ -751,7 +751,7 @@ pub fn apply_fumo_grid(
 /// Modeled: all-17 `Switch` (flip `temp_datas` 0=active / 1=disabled,
 /// counters untouched, battle handled in engine-rust), the evidenced
 /// `ActiveCountable` rows, the two `ActiveCoolDown` rows
-/// (2003 / 15001), and `JiCard` (all 18 available rows):
+/// (2003 / 15001), and `JiCard`:
 /// - 2001 `命元底蕴` (count 1): `life += round + other_params[0]`
 /// - 7119 `天衍-血脉潜能` (count 1): `life += other_params[0]`,
 ///   `chance += other_params[1]`; `TALENT_19` draws recharge via
@@ -782,10 +782,10 @@ pub fn apply_fumo_grid(
 ///   use round, usable again when `round - last >= count_param`.
 /// - 15001 `ActiveCoolDown` (cooldown 2): `exp -= 1`, draw 1 career
 ///   card preferring realm >= 4 entries, else any career card.
-/// - `JiCard` (all 18 available rows): once `round >= effect_round`,
+/// - `JiCard`: once `round >= effect_round`,
 ///   swaps every hand card on `other_params[0]` to `other_params[1]` and
-///   vice-versa, preserving star (`+ (star - 1) * 10000`); before unlock
-///   it is `IllegalAction`.
+///   vice-versa, preserving star (`+ (star - 1) * 10000`). Counters record
+///   the last use round. Before unlock it is `IllegalAction`.
 /// - New batch (`use_effects.rs`): 22002/22003 refine hooks (cap +10 /
 ///   per-refine chance / max HP), 2002/24005 sect draws, 2012/24001
 ///   breakthrough reduction (24001 HuaShen exp/physique branch),
@@ -1362,6 +1362,7 @@ pub fn apply_use(
                     *card = a_base + (star - 1) * 10_000;
                 }
             }
+            state.counters.insert(strategy_id, round as i64);
             Ok(())
         }
         _ => Err(GlobalError::Unmodeled(format!(

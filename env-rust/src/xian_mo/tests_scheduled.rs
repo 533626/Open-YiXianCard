@@ -192,6 +192,97 @@ fn scheduled_cards_guarantee_debits_locked_or_live_stock_and_keeps_direct_fallba
 }
 
 #[test]
+fn jicard_draws_once_from_stock_for_manual_and_default_selections() {
+    let t = tables();
+    let cards = card_table();
+    for row in t
+        .strategies
+        .iter()
+        .filter(|r| r.is_available && r.category == "JiCard")
+    {
+        let id = row.id;
+        let card = row.other_params[0];
+        let due = row.other_params[2] as u32;
+        let added = matches!(id, 17047 | 17070);
+        for default in [false, true] {
+            let offer = XianMoSelection {
+                id: 1,
+                pendings: vec![id],
+                selected: 0,
+            };
+            let mut state = XianMoState {
+                suan_ni: default.then(|| offer.clone()),
+                strategies: vec![offer],
+                ..Default::default()
+            };
+            let mut pool = crate::card_pool::CardPool::from_entries(vec![], 72);
+            let level = if default { 1 } else { 5 };
+            pool.unlock(row.sect.unwrap(), None, level);
+            if !added {
+                pool.add_copies(card, 8, Some(&cards)).unwrap();
+            }
+            // JiCard draws even when a starred copy is already held.
+            let mut hand = vec![card + 10_000];
+            let mut exp = 10;
+            if !default {
+                apply_select(
+                    &t,
+                    &mut state,
+                    1,
+                    0,
+                    Some(&mut pool),
+                    Some(&cards),
+                    &mut hand,
+                    &[],
+                    &mut 0,
+                    &mut 100,
+                    &mut 0,
+                    &mut exp,
+                    level,
+                    None,
+                )
+                .unwrap();
+            }
+            let mut rng = crate::offers::OfferRng::new(23);
+            for round in [2, due - 1, due, due, due + 1] {
+                fire_round_start(
+                    &t,
+                    &mut state,
+                    2_000_004,
+                    round,
+                    Some(&mut pool),
+                    Some(&cards),
+                    &mut hand,
+                    &mut [],
+                    &mut 100,
+                    &mut 0,
+                    &mut exp,
+                    &mut 0,
+                    level,
+                    None,
+                    &mut rng,
+                )
+                .unwrap();
+                let drawn = i64::from(id != 17036 && round >= due);
+                assert_eq!(state.temp_datas[&id], drawn);
+                assert_eq!(state.counters[&id], i64::from(row.effect_round.unwrap()));
+                assert_eq!(
+                    pool.remaining_total(),
+                    8 - drawn,
+                    "id={id}, default={default}"
+                );
+                assert_eq!(exp, 10 - drawn);
+                assert_eq!(hand.len(), 1 + drawn as usize);
+                assert_eq!(hand[0], card + 10_000);
+                if drawn == 1 {
+                    assert_eq!(hand[1], card);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn scheduled_cards_ronghui_only_fires_on_the_due_round_including_same_round_choice() {
     let t = tables();
     let cards = card_table();

@@ -404,7 +404,7 @@ impl CardPool {
         Some(self.entries[i].card_id)
     }
 
-    /// The AddCardPool guarantee can arrive before this realm is unlocked.
+    /// AddCardPool and JiCard draws can arrive before this realm is unlocked.
     /// Debit a reserved copy without unlocking the pile or touching other jobs.
     pub(crate) fn take_strategy_guarantee(&mut self, card: i64) {
         let base = crate::cards::base_id(card);
