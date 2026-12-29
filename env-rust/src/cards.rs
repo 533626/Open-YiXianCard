@@ -190,6 +190,23 @@ pub fn refine_base_exp_gain(card_id: i64) -> i64 {
     i64::from(!(115..122).contains(&base_id(card_id)))
 }
 
+/// The seven unupgradable event numbers form a ring, not a random draw.
+pub fn number_after_refine(card_id: i64) -> Option<i64> {
+    match card_id {
+        115 => Some(121),
+        116..=121 => Some(card_id - 1),
+        _ => None,
+    }
+}
+
+pub fn number_after_exchange(card_id: i64) -> Option<i64> {
+    match card_id {
+        115..=120 => Some(card_id + 1),
+        121 => Some(115),
+        _ => None,
+    }
+}
+
 pub fn refine_product_bonus_exp(card_id: i64) -> i64 {
     match card_id {
         2_000_012 => 1,
@@ -244,6 +261,35 @@ pub fn material_pair(table: &CardTable, source: i64, target: i64) -> bool {
     }
 }
 
+/// Steam 27685464 CardCombineConfig: all 15 Kunlun outputs are fixed-tier.
+/// The panel filters displayed recipes by sect/career. The actual combination
+/// checks the relic and the two owned base IDs in either order.
+pub fn kunlun_fusion(table: &CardTable, relic_type: Option<i64>, a: i64, b: i64) -> Option<i64> {
+    if relic_type != Some(4) || !table.contains(a) || !table.contains(b) {
+        return None;
+    }
+    let (a, b) = (base_id(a), base_id(b));
+    let output = match (a.min(b), a.max(b)) {
+        (1_000_037, 1_000_064) => 167,
+        (4_000_035, 4_000_066) => 168,
+        (7_000_056, 7_000_066) => 169,
+        (10_000_042, 10_000_052) => 170,
+        (182, 1_000_045) => 171,
+        (182, 4_000_026) => 172,
+        (182, 7_000_058) => 173,
+        (182, 10_000_068) => 174,
+        (182, 2_000_013) => 175,
+        (182, 3_000_014) => 176,
+        (182, 5_000_014) => 177,
+        (182, 6_000_013) => 178,
+        (182, 8_000_012) => 179,
+        (182, 9_000_015) => 180,
+        (182, 11_000_018) => 181,
+        _ => return None,
+    };
+    table.get(output).filter(|c| c.no_upgrade).map(|_| output)
+}
+
 pub fn fuse_game_valid(table: &CardTable, card_id: i64) -> bool {
     hand_fuse_valid(table, card_id) && table.card_type(card_id) != CARD_TYPE_REFINE
 }
@@ -276,7 +322,8 @@ pub fn cleans_pool(table: &CardTable, card_id: i64) -> bool {
 pub fn replace_pool_debit(table: &CardTable, card_id: i64, season: i64) -> i64 {
     // An explicit addition can put a hidden or Change card in an active pile.
     // The pool clips this request to actual unlocked stock.
-    if season < 9 && !cleans_pool(table, card_id)
+    if number_after_exchange(card_id).is_some()
+        || season < 9 && !cleans_pool(table, card_id)
         || matches!(base_id(card_id), 6_000_002 | 6_000_009 | 6_000_010 | 6_000_015 | 421)
     {
         return 0;

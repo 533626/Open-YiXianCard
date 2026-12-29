@@ -434,6 +434,37 @@ fn talent_188_fzjx_unlocks_secondary_and_duplicate_primary_career_pools() {
 }
 
 #[test]
+fn npc40_decline_481_spends_use_without_grant_or_pool_changes() {
+    let mut m = audit_s10(9310, Some(1_000_001));
+    audit_unlock(&mut m, 1, Some(1), 3);
+    hold_xianmo(&mut m, 0, 40003);
+    m.phase = GamePhase::Arrange;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 40003 }).unwrap();
+    let pick = m.seats[0].xian_mo.pending_card_pick.clone().unwrap();
+    assert_eq!(pick.choices().last(), Some(481));
+    let invalid = GlobalAction::PickXianMoCard { choice_index: pick.candidates.len() + 1 };
+    assert!(m.step(0, invalid).is_err());
+    assert_eq!(m.seats[0].xian_mo.pending_card_pick.as_ref(), Some(&pick));
+    let stock = audit_pool_copies(&m, pick.candidates[0]);
+    let seat = &m.seats[0];
+    let (hand, exp, life, chance) = (seat.hand.clone(), seat.exp, seat.life, seat.chance);
+    let mut plans = vec![SeatPlan::default(); SEAT_COUNT];
+    plans[0].xianmo_card_rank = vec![449, 481, pick.candidates[0]];
+    m.apply_replace_wave(&plans).unwrap();
+    let seat = &m.seats[0];
+    assert_eq!((seat.chance, seat.exp, seat.life), (chance + 5, exp, life));
+    assert_eq!(seat.hand, hand);
+    assert_eq!(audit_pool_copies(&m, pick.candidates[0]), stock);
+    assert!(seat.xian_mo.pending_card_pick.is_none());
+    assert!(seat.xian_mo.scroll_retry_strategy.is_none());
+    assert!(seat.xian_mo.scroll_pending_grants.is_empty());
+    assert!(!seat.xian_mo.temp_arr_datas.contains_key(&40003));
+    assert_eq!(seat.xian_mo.counters.get(&40003), Some(&1));
+    assert_eq!(m.pending_round_card_picks.last().unwrap().chosen, 0);
+    assert!(m.step(0, GlobalAction::UseXianMo { strategy_id: 40003 }).is_err());
+}
+
+#[test]
 fn npc40_active_pick_adds_special_copies_and_defers_grant_until_realm() {
     let mut m = audit_s10(9309, Some(1_000_001));
     audit_unlock(&mut m, 1, Some(1), 3);

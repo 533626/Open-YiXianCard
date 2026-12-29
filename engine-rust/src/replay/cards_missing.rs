@@ -24,6 +24,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             40 | 41 | 60..=69 | 76 | 77 | 80 => {
                 self.apply_pearl_event(actor_side, card, slot, was_used_before_effect, base_id)
             }
+            // 鱼跃龙门 attacks for its current star. Only the owning formation
+            // advances at settlement, so borrowed plays cannot upgrade a slot.
+            78 => Some(self.attack_by_config(actor_side, card, 0, slot)),
             83..=93 | 95..=99 | 101 | 104..=114 | 301..=303 | 306 | 393 | 394 | 397..=399 => {
                 self.apply_event_zongzi(actor_side, card, slot, base_id)
             }

@@ -716,9 +716,13 @@ pub struct XianMoState {
     #[serde(default)]
     pub used_23052: bool,
     /// 4045 `下{otherParams[0]}次通过道韵预感获得牌时`: remaining
-    /// DaoYun charges (set at select, decremented per `SelectDaoyun`).
+    /// DaoYun charges consumed on receipt, not on a deferred selection.
     #[serde(default)]
     pub daoyun_4045_remaining: i64,
+    /// Actual DaoYun choices in the shared owed queue. Lessons and talent
+    /// rewards can have the same card ID but never consume 4045.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub daoyun_pending: Vec<i64>,
     /// 7106 cross-seat pending grants: `(card_id, due_round)` queued
     /// on OTHER seats at use time, granted at the due round start in
     /// `fire_round_start` (self grants land immediately at use).

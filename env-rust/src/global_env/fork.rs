@@ -210,6 +210,7 @@ impl MatchState {
             let mut clean = SeatState {
                 profile: src.profile,
                 career_id: src.career_id,
+                relic_type: None,
                 round,
                 level: src.level,
                 exp: src.exp,

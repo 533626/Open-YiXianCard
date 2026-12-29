@@ -1189,6 +1189,15 @@ impl MatchState {
                 }
             }
         }
+        // 鱼跃龙门 is a formation passive. It also advances when combat
+        // ended before reaching this slot, but never for copies in hand.
+        for id in &mut s.grid {
+            match *id {
+                78 | 10_078 => *id += 10_000,
+                20_078 => *id = 79,
+                _ => {}
+            }
+        }
         s.exp -= planned.exp_pay;
         let mut draws = planned.draws;
         if draws > 0 {

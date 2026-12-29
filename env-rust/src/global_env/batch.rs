@@ -28,7 +28,7 @@ pub struct SeatPlan {
     /// in order before consulting the card rank.
     #[serde(default)]
     pub xianmo_card_picks: Vec<usize>,
-    /// Ordered raw card IDs for picker windows that open during this round.
+    /// Ordered picker IDs, including retry (449) and decline (481) where offered.
     #[serde(default)]
     pub xianmo_card_rank: Vec<i64>,
     /// `(strategy_id, grid_index)` FuMo placements during arrange.
@@ -168,7 +168,7 @@ pub struct XianMoCardPickRecord {
     pub seat: usize,
     pub strategy_id: i64,
     pub candidates: Vec<i64>,
-    /// Raw selected candidate, or zero for a scroll retry.
+    /// Raw selected card, or zero for a scroll retry or NPC #40 decline.
     pub chosen: i64,
 }
 

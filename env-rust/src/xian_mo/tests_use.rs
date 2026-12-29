@@ -795,6 +795,7 @@ fn npc40_holds_the_pick_until_an_explicit_activation() {
         let pick = held.pending_card_pick.as_ref().expect("npc40 opens card pick");
         assert_eq!(pick.strategy_id, id);
         assert_eq!(pick.candidates.len(), 4, "npc40 {id} offers 2 special + 2 normal");
+        assert_eq!(pick.choices().nth(4), Some(481));
         assert_eq!(held.counters.get(&id), Some(&1));
         held.temp_arr_datas.insert(id, vec![pick.candidates[0]]);
         assert!(fixture_strategies(&held).is_ok());

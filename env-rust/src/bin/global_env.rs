@@ -25,6 +25,18 @@ use yixian_env::global_env::{
     SeatState, SEAT_COUNT,
 };
 
+// Optional per-seat private data in reset.configs[i].roster[j]. Keep
+// ProfileId and MatchConfig unchanged for ordinary and older clients.
+fn load_relic_types(game: &mut MatchState, config: &serde_json::Value) -> Result<(), String> {
+    for (seat, state) in game.seats.iter_mut().enumerate() {
+        if let Some(value) = config["roster"][seat].get("relicType") {
+            state.relic_type = serde_json::from_value(value.clone())
+                .map_err(|e| format!("roster[{seat}].relicType: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn smoke() -> Result<(), String> {
     let roster = (0..SEAT_COUNT)
         .map(|i| ProfileId::new(2_000_004, 2 + (i % 4) as i64).map_err(|e| e.to_string()))
@@ -525,6 +537,7 @@ fn serve(root: &str) -> Result<(), String> {
                 let mut batch = BatchEnv::reset(configs).map_err(|e| e.to_string())?;
                 for (idx, m) in batch.matches.iter_mut().enumerate() {
                     m.attach(&mut tables).map_err(|e| e.to_string())?;
+                    load_relic_types(m, &req["configs"][idx])?;
                     if fitted_weights {
                         for p in m.pools.iter_mut().flatten() {
                             p.fitted_weights = true;
@@ -804,6 +817,25 @@ fn fixed_tables(root: &std::path::Path) -> yixian_env::global_env::GlobalResult<
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    #[test]
+    fn kunlun_relic_reset_is_explicit_per_seat_and_survives_snapshot() {
+        let mut raw = json!({
+            "seed": 42, "seasonMechanism": 0, "maxRounds": 2,
+            "roster": vec![ProfileId::new(2_000_004, 2).unwrap(); SEAT_COUNT],
+        });
+        raw["roster"][1]["relicType"] = json!(4);
+        let mut m = MatchState::new(serde_json::from_value(raw.clone()).unwrap()).unwrap();
+        load_relic_types(&mut m, &raw).unwrap();
+        let seats = serde_json::to_value(&m.seats).unwrap();
+        assert!(seats[0].get("relicType").is_none());
+        assert_eq!(seats[1]["relicType"], 4);
+        let restored: Vec<SeatState> = serde_json::from_value(seats).unwrap();
+        assert_eq!(restored[0].relic_type, None);
+        assert_eq!(restored[1].relic_type, Some(4));
+        raw["roster"][1]["relicType"] = json!("invalid");
+        assert!(load_relic_types(&mut m, &raw).is_err());
+    }
 
     #[test]
     fn upgrade_only_wave_reports_updated_seat_limits() {

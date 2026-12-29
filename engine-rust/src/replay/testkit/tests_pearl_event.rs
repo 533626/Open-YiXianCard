@@ -33,6 +33,17 @@ fn play(state: &mut ReplayState, id: i64, slot: usize) {
 }
 
 #[test]
+fn fish_uses_its_printed_attack_without_advancing_on_play() {
+    for (id, damage) in [(78, 3), (10_078, 6), (20_078, 9)] {
+        let mut state = setup(&[id]);
+        let hp = state.p2.core.hp;
+        play(&mut state, id, 0);
+        play(&mut state, id, 0);
+        assert_eq!(state.p2.core.hp, hp - 2 * damage);
+    }
+}
+
+#[test]
 fn event_angle_and_power_have_no_combat_effect() {
     for id in [326, 327] {
         let mut state = setup(&[id]);

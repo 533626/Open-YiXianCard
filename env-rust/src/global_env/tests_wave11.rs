@@ -759,6 +759,7 @@ fn wave11_scroll_retry_and_deferred_grant() {
     assert_eq!(m.seats[0].xian_mo.scroll_retry_strategy, Some(10001));
     assert_eq!(m.seats[0].xian_mo.counters.get(&10001), Some(&1));
     m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[0].life, 99, "449 charges at the next round start");
     assert_eq!(m.seats[0].xian_mo.scroll_retry_strategy, None);
     assert_eq!(m.seats[0].xian_mo.counters.get(&10001), None);
     let mut m = attached(11019);
@@ -816,6 +817,36 @@ fn wave11_scroll_retry_and_deferred_grant() {
     assert!(m.seats[0].hand.contains(&chosen));
     assert_eq!(m.seats[0].exp, exp0 - 1);
     assert!(m.seats[0].xian_mo.scroll_pending_grants.is_empty());
+}
+
+#[test]
+fn scroll_retry_449_charges_actual_loss_once_and_preserves_last_life() {
+    for life in [1, 2] {
+        let mut m = attached(11021);
+        hold(&mut m, 0, 10003);
+        let threshold = m.talents.as_ref().unwrap().get(19).unwrap().other_params[0];
+        m.seats[0].life = life;
+        m.seats[0].talents = vec![19];
+        m.seats[0].blood_loss_counter = threshold - 1;
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 10003 }).unwrap();
+        let pick = m.seats[0].xian_mo.pending_card_pick.as_ref().unwrap();
+        assert_eq!(pick.choices().last(), Some(449));
+        let hand = m.seats[0].hand.len();
+        let mut plans = vec![SeatPlan::default(); SEAT_COUNT];
+        plans[0].xianmo_card_rank = vec![481, 449];
+        m.apply_replace_wave(&plans).unwrap();
+        assert_eq!(m.seats[0].xian_mo.scroll_retry_strategy, Some(10003));
+        assert_eq!(m.seats[0].life, life);
+        assert_eq!(m.seats[0].hand.len(), hand);
+        m.phase = GamePhase::RoundSettle;
+        m.advance_phase().unwrap();
+        assert_eq!(m.seats[0].life, 1);
+        assert_eq!(m.seats[0].hand.len(), hand + usize::from(life == 2));
+        assert_eq!(m.seats[0].blood_loss_counter, if life == 2 { 0 } else { threshold - 1 });
+        assert!(!m.seats[0].xian_mo.counters.contains_key(&10003));
+        assert!(m.seats[0].xian_mo.scroll_retry_strategy.is_none());
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 10003 }).unwrap();
+    }
 }
 
 #[test]

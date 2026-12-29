@@ -445,6 +445,21 @@ fn pearl_rewards_follow_the_owner_and_skip_mirrors() {
 }
 
 #[test]
+fn fish_advances_each_occupied_slot_once_after_battle() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.seats[0].grid = vec![0, 78, 10_078, 20_078, 79, 78];
+    m.seats[0].hand = vec![78, 20_078];
+    let side = settle_side(vec![], 0);
+    m.apply_battle_end_intents(0, &side, true);
+    assert_eq!(m.seats[0].grid, [0, 78, 10_078, 20_078, 79, 78]);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].grid, [0, 10_078, 20_078, 79, 79, 10_078]);
+    assert_eq!(m.seats[0].hand, [78, 20_078]);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].grid, [0, 20_078, 79, 79, 79, 20_078]);
+}
+
+#[test]
 fn settle_preserves_consumed_cards_and_empty_slots_while_paying_draws() {
     let mut m = MatchState::new(config(23)).unwrap();
     m.cards = Some(settle_table().into());
@@ -728,30 +743,36 @@ fn batch3_23039_and_4045_via_steps() {
         m.seats[0].exp = 10;
         m.step(0, GlobalAction::SelectXianMo { choice_index: 0 }).unwrap();
         assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 2);
-        m.phase = GamePhase::DaoyunSelect;
-        m.seats[0].daoyun_candidates = vec![46, 100, 101, 102];
-        let owed0 = m.seats[0].daoyun_owed.len();
+        // A higher-realm choice does not change cultivation until delivery.
         let exp0 = m.seats[0].exp;
+        m.seats[0].level = 1;
+        m.seats[0].hand.clear();
+        m.seats[0].daoyun_owed = vec![8]; // identical, unrelated talent grant
+        m.phase = GamePhase::DaoyunSelect;
+        m.seats[0].daoyun_candidates = vec![8];
         m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].exp, exp0);
+        assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 2);
+        assert_eq!(m.seats[0].daoyun_owed, [8, 8]);
+        assert!(m.seats[0].hand.is_empty());
+        m.phase = GamePhase::TalentSelect;
+        m.seats[0].talent_candidates = vec![71];
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].hand.iter().filter(|&&id| id == 8).count(), 3);
+        assert!(m.seats[0].daoyun_owed.is_empty());
+        assert!(m.seats[0].xian_mo.daoyun_pending.is_empty());
         assert_eq!(m.seats[0].exp, exp0 - 1);
         assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 1);
-        assert_eq!(m.seats[0].daoyun_owed.len(), owed0 + 2);
-        assert_eq!(m.seats[0].daoyun_owed[owed0..].to_vec(), vec![46, 46]);
-        m.phase = GamePhase::DaoyunSelect;
-        m.seats[0].daoyun_candidates = vec![46, 100, 101, 102];
-        let owed1 = m.seats[0].daoyun_owed.len();
-        let exp1 = m.seats[0].exp;
-        m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
-        assert_eq!(m.seats[0].exp, exp1 - 1);
-        assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 0);
-        assert_eq!(m.seats[0].daoyun_owed.len(), owed1 + 2);
-        m.phase = GamePhase::DaoyunSelect;
-        m.seats[0].daoyun_candidates = vec![46, 100, 101, 102];
-        let owed2 = m.seats[0].daoyun_owed.len();
-        let exp2 = m.seats[0].exp;
-        m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
-        assert_eq!(m.seats[0].exp, exp2);
-        assert_eq!(m.seats[0].daoyun_owed.len(), owed2 + 1);
+        for copies in [2, 1] {
+            m.phase = GamePhase::DaoyunSelect;
+            m.seats[0].daoyun_candidates = vec![46];
+            m.seats[0].daoyun_immediate = true;
+            let before = m.seats[0].hand.len();
+            m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
+            assert_eq!(m.seats[0].exp, exp0 - 2);
+            assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 0);
+            assert_eq!(&m.seats[0].hand[before..], vec![46; copies]);
+        }
     }
 }
 

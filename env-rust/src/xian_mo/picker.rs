@@ -60,6 +60,25 @@ pub struct PendingXianMoCardPick {
     pub grant_star_override: Option<i64>,
 }
 
+impl PendingXianMoCardPick {
+    // Keep the non-card option out of the sampled cards and all stock operations.
+    fn menu_action(&self) -> Option<i64> {
+        if self.candidates.is_empty() {
+            return None;
+        }
+        match self.strategy_id {
+            10001 | 10003 => Some(449), // 再试一次
+            40001..=40020 => Some(481), // 放弃卡牌
+            _ => None,
+        }
+    }
+
+    /// Valid PickXianMoCard choices in index order, including the final menu action.
+    pub fn choices(&self) -> impl Iterator<Item = i64> + '_ {
+        self.candidates.iter().copied().chain(self.menu_action())
+    }
+}
+
 /// 33015 fixed candidate list (desc-named 3级 cards).
 pub const PICKER_33015_IDS: &[i64] = &[
     2020011, 3020012, 5020010, 6020014, 8020009, 8020016, 9020013, 11020014,
@@ -307,12 +326,14 @@ pub fn apply_card_pick(
     let pending = state.pending_card_pick.clone().ok_or_else(|| {
         GlobalError::IllegalAction("no pending xianmo card pick".into())
     })?;
-    if choice_index == pending.candidates.len()
-        && matches!(pending.strategy_id, 10001 | 10003)
-    {
-        state.scroll_retry_strategy = Some(pending.strategy_id);
-        state.pending_card_pick = None;
-        return Ok(0);
+    if choice_index == pending.candidates.len() {
+        if let Some(action) = pending.menu_action() {
+            if action == 449 {
+                state.scroll_retry_strategy = Some(pending.strategy_id);
+            }
+            state.pending_card_pick = None;
+            return Ok(0);
+        }
     }
     let chosen = *pending.candidates.get(choice_index).ok_or_else(|| {
         GlobalError::IllegalAction(format!(

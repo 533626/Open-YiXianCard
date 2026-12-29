@@ -148,6 +148,7 @@ pub enum GlobalAction {
         hand_index: usize,
         grid_index: usize,
     },
+    /// Fuse two hand indices, including an explicitly enabled relic recipe.
     FuseLinked {
         source: usize,
         target: usize,
@@ -200,8 +201,8 @@ pub enum GlobalAction {
         strategy_id: i64,
     },
     /// XianMo interactive card-picker resolution (Arrange only, season 10):
-    /// choose `candidates[choice_index]` of the pending
-    /// `PendingXianMoCardPick` (`xian_mo/picker.rs`).
+    /// index into `PendingXianMoCardPick::choices()`, which may append a
+    /// retry (449) or decline (481) after the sampled cards.
     PickXianMoCard {
         choice_index: usize,
     },
@@ -348,6 +349,9 @@ pub const GROWTH_GRANT_POOL: [i64; 13] = [
 pub struct SeatState {
     pub profile: ProfileId,
     pub career_id: Option<i64>,
+    /// Known private relic selection. No relic is inferred from the hand or season.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relic_type: Option<i64>,
     pub round: u32,
     pub level: i64,
     pub exp: i64,
@@ -571,6 +575,7 @@ impl SeatState {
         Self {
             profile,
             career_id: None,
+            relic_type: None,
             round: 1,
             level: 1,
             exp: 0,

@@ -13,6 +13,7 @@ pub mod matchmaking;
 pub mod offers;
 pub mod policy;
 pub mod profiles;
+pub mod ta18;
 pub mod tables;
 pub mod talents;
 pub mod xian_mo;

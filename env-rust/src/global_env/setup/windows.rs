@@ -428,7 +428,7 @@ impl MatchState {
                     &plan.xianmo_card_rank
                 };
                 rank.iter()
-                    .find_map(|id| pending.candidates.iter().position(|candidate| candidate == id))
+                    .find_map(|id| pending.choices().position(|candidate| candidate == *id))
                     .unwrap_or(0)
             });
             let record = XianMoCardPickRecord {

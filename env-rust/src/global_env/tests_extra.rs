@@ -1,4 +1,48 @@
 #[test]
+fn event_number_counts_for_fanqu_before_the_no_exp_rule_unless_137_is_active() {
+    let mut m = attached_economy_match(config(403));
+    m.phase = GamePhase::Arrange;
+    m.seats[0].talents = vec![204];
+    m.seats[0].hand = vec![115];
+    let initial = m.seats[0].exp;
+    let body = m.seats[0].physique_noheal;
+    for resonance in [None, Some(137)] {
+        m.seats[0].talent_resonance_id = resonance;
+        m.step(0, GlobalAction::Refine { hand_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].fanqu_skipped_exp, 1);
+        assert_eq!(m.seats[0].physique_noheal, body + 1);
+        assert_eq!(m.seats[0].exp, initial);
+    }
+    assert_eq!(m.seats[0].hand, [120]);
+}
+
+#[test]
+fn event_numbers_rotate_both_ways_without_a_pool_draw_or_refine_exp() {
+    let mut m = attached_economy_match(config(402));
+    m.begin_round_economy(&vec![SeatPlan::default(); SEAT_COUNT]).unwrap();
+    let s = &mut m.seats[0];
+    s.hand = vec![2, 115];
+    s.talents.clear();
+    s.chance = 7;
+    let exp = s.exp;
+    for expected in [121, 120, 119, 118, 117, 116, 115] {
+        m.step(0, GlobalAction::Refine { hand_index: 1 }).unwrap();
+        assert_eq!(m.seats[0].hand, [2, expected]);
+        assert_eq!((m.seats[0].exp, m.seats[0].chance), (exp, 7));
+    }
+    for expected in [116, 117, 118, 119, 120, 121, 115] {
+        m.step(0, GlobalAction::Replace { hand_index: 1 }).unwrap();
+        assert_eq!(m.seats[0].hand, [2, expected]);
+    }
+    assert_eq!((m.seats[0].exp, m.seats[0].chance), (exp, 0));
+    assert!(m.step(0, GlobalAction::Replace { hand_index: 1 }).is_err());
+    assert_eq!(m.seats[0].hand, [2, 115]);
+    for id in 115..=121 {
+        assert_eq!(crate::cards::replace_pool_debit(m.cards.as_ref().unwrap(), id, 10), 0);
+    }
+}
+
+#[test]
 fn upgrade_material_never_deploys_as_a_fighter() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../shared/data/original-card-configs.json");
@@ -15,6 +59,52 @@ fn upgrade_material_never_deploys_as_a_fighter() {
         assert_eq!(m.seats[0].hand, before.hand);
         assert_eq!(m.seats[0].grid, before.grid);
         assert_eq!(m.seats[0].exp, before.exp);
+    }
+}
+
+#[test]
+fn kunlun_relic_fuses_only_known_pairs_in_either_order_at_fixed_tier() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../shared/data/original-card-configs.json");
+    let mut m = MatchState::new(config(182)).unwrap();
+    m.cards = Some(crate::cards::CardTable::load(&path).unwrap().into());
+    m.phase = GamePhase::Arrange;
+    m.seats[0].talent_resonance_id = Some(19);
+    for (a, b, output) in [
+        (1_000_037, 1_000_064, 167), (4_000_035, 4_000_066, 168),
+        (7_000_066, 7_000_056, 169), (10_000_042, 10_000_052, 170),
+        (1_000_045, 182, 171), (4_000_026, 182, 172), (7_000_058, 182, 173),
+        (10_000_068, 182, 174), (2_000_013, 182, 175), (3_000_014, 182, 176),
+        (5_000_014, 182, 177), (6_000_013, 182, 178), (8_000_012, 182, 179),
+        (9_000_015, 182, 180), (11_000_018, 182, 181),
+        (1_020_037, 1_010_064, 167), (1_020_045, 182, 171),
+    ] {
+        for (source, target) in [(0, 2), (2, 0)] {
+            let mut trial = m.clone();
+            trial.seats[0].hand = vec![a, 1_000_001, b, a];
+            trial.seats[0].relic_type = Some(4);
+            trial.step(0, GlobalAction::FuseLinked { source, target }).unwrap();
+            let expected = if target == 2 {
+                vec![1_000_001, output, a]
+            } else {
+                vec![output, 1_000_001, a]
+            };
+            assert_eq!(trial.seats[0].hand, expected);
+            assert_eq!(trial.seats[0].exp, 1);
+            assert_eq!(trial.seats[0].refine_count, 1);
+        }
+    }
+    for (relic, a, b) in [
+        (None, 182, 1_000_045), (Some(3), 182, 1_000_045),
+        (Some(4), 471, 1_000_045), (Some(4), 182, 1_000_001),
+        (Some(4), 10_182, 1_000_045), (None, 1_000_037, 1_000_064),
+    ] {
+        m.seats[0].hand = vec![a, b];
+        m.seats[0].relic_type = relic;
+        let before = m.seats[0].clone();
+        let result = m.step(0, GlobalAction::FuseLinked { source: 0, target: 1 });
+        assert!(matches!(result, Err(GlobalError::IllegalAction(_))));
+        assert_eq!(m.seats[0], before);
     }
 }
 

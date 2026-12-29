@@ -142,6 +142,8 @@ impl MatchState {
         let level = self.seats[seat].level;
         let generated: Option<i64> = if surprise.is_some() {
             surprise
+        } else if let Some(next) = crate::cards::number_after_exchange(card) {
+            Some(next)
         } else if self.seats[seat].xian_mo.armed_7081 {
             let elem = table
                 .get(card)
@@ -394,6 +396,13 @@ impl MatchState {
             let &other = s.hand.get(target).ok_or_else(|| {
                 GlobalError::IllegalAction("linked target index out of range".into())
             })?;
+            if let Some(output) = crate::cards::kunlun_fusion(table, s.relic_type, card, other) {
+                s.hand[target] = output;
+                s.hand.remove(hand_index);
+                s.exp += 1;
+                s.xian_mo.note_card(output);
+                return self.fuse_study_hook(seat);
+            }
             let linked = card != other
                 && table.get(card).is_some_and(|c| {
                     c.subcategory == 7 && c.linkage_id == Some(other)
@@ -965,6 +974,10 @@ impl MatchState {
             )?
         };
         if granted == 0 {
+            // 481 consumes the use without a grant, cultivation cost or pool injection.
+            if is_npc40 {
+                self.seats[seat].chance += 5;
+            }
             return Ok(());
         }
         if is_scroll || is_npc40 {
@@ -1449,6 +1462,11 @@ impl MatchState {
                     self.seats[seat].xian_mo.refresh_talent_remaining = 0;
                 }
                 self.seats[seat].xian_mo.refresh_talent_converted = true;
+            }
+            // 449 is free when chosen. The round hook below restores the use;
+            // charge here so the actual loss also reaches life-loss talents.
+            if self.seats[seat].xian_mo.scroll_retry_strategy.is_some() {
+                self.pay_life_cost(seat, 1);
             }
             let inputs = SeatOfferInputs::from_parts(
                 &self.seats[seat],

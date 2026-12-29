@@ -32,6 +32,8 @@ static EXECUTABLE_FLAGS: OnceLock<BaseIdFlags> = OnceLock::new();
 
 pub(super) const RECORD_ONLY_CARD_BASE_IDS: &[i64] = &[
     1,
+    // Number cards rotate on refine or exchange, never in battle.
+    115, 116, 117, 118, 119, 120, 121,
     293,
     // Angle and power adjust the event UI. Both OnExecuted methods return immediately.
     326,

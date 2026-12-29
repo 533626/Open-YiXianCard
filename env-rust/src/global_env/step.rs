@@ -1,6 +1,15 @@
 use super::*;
 
 impl SeatState {
+    fn grant_daoyun(&mut self, card: i64) {
+        self.hand.push(card);
+        if self.xian_mo.daoyun_4045_remaining > 0 {
+            self.xian_mo.daoyun_4045_remaining -= 1;
+            self.exp -= 1;
+            self.hand.push(card);
+        }
+    }
+
     /// Keep talent 189 parameters at base ids. Only its actual reward is upgraded.
     pub(super) fn lesson_grant(&self, cards: Option<&crate::cards::CardTable>, id: i64) -> i64 {
         let Some(table) = cards else { return id };
@@ -175,40 +184,24 @@ impl MatchState {
                         "daoyun grant needs an attached card table".into(),
                     ));
                 }
-                let daoyun_4045 = s.xian_mo.daoyun_4045_remaining > 0;
+                let immediate = std::mem::take(&mut s.daoyun_immediate);
                 s.selected_daoyun.push(picked);
                 s.dao_yun = picked;
                 s.daoyun_candidates.clear();
-                let mut granted: Option<i64> = None;
-                let mut granted_owed = false;
                 if picked == 27 {
                     if let Some(Some(pool)) = self.pools.get_mut(seat) {
                         let sect = self.seats[seat].profile.character_id / 1_000_000;
                         let career = self.seats[seat].career_id;
                         let level = self.seats[seat].level;
                         let drawn = pool.ordinary(sect, career, level);
-                        self.seats[seat].hand.push(drawn);
-                        granted = Some(drawn);
+                        self.seats[seat].grant_daoyun(drawn);
                     }
                 } else if let Some(table) = &self.cards {
-                    let immediate = std::mem::take(&mut self.seats[seat].daoyun_immediate);
                     if !immediate && table.realm(picked) > self.seats[seat].level {
                         self.seats[seat].daoyun_owed.push(picked);
-                        granted_owed = true;
+                        self.seats[seat].xian_mo.daoyun_pending.push(picked);
                     } else {
-                        self.seats[seat].hand.push(picked);
-                    }
-                    granted = Some(picked);
-                }
-                if daoyun_4045 {
-                    self.seats[seat].xian_mo.daoyun_4045_remaining -= 1;
-                    self.seats[seat].exp -= 1;
-                    if let Some(card) = granted {
-                        if granted_owed {
-                            self.seats[seat].daoyun_owed.push(card);
-                        } else {
-                            self.seats[seat].hand.push(card);
-                        }
+                        self.seats[seat].grant_daoyun(picked);
                     }
                 }
                 if self.round == 15
@@ -858,6 +851,10 @@ impl MatchState {
                         let grant = if let Some(i) = s.xian_mo.wujian_pending.iter().position(|&id| id == card) {
                             s.xian_mo.wujian_pending.remove(i);
                             s.lesson_grant(Some(ct), card)
+                        } else if let Some(i) = s.xian_mo.daoyun_pending.iter().position(|&id| id == card) {
+                            s.xian_mo.daoyun_pending.remove(i);
+                            s.grant_daoyun(card);
+                            continue;
                         } else {
                             card
                         };
@@ -1326,7 +1323,12 @@ impl MatchState {
                         "card {card} is not refinable"
                     )));
                 }
-                s.hand.remove(hand_index);
+                if let Some(previous) = crate::cards::number_after_refine(card) {
+                    s.hand[hand_index] = previous;
+                    s.xian_mo.note_card(previous);
+                } else {
+                    s.hand.remove(hand_index);
+                }
                 apply_refine_hooks(s, table, card, self.talents.as_deref(), self.xianmo.as_deref());
                 s.extra_max_hp += crate::cards::refine_max_hp_gain(table, card);
                 if let Some(target_star) = crate::cards::ronghui_orb_upgrade_star(table, card) {
@@ -1343,7 +1345,9 @@ impl MatchState {
                 match self.seats[seat].refine_physique_gain(self.talents.as_deref()) {
                     Some(n) => {
                         self.seats[seat].add_clamped_physique(n);
-                        self.seats[seat].fanqu_skipped_exp += crate::cards::refine_exp_gain(card);
+                        // CardPanel updates 204 before excluding event numbers
+                        // from normal cultivation. Each normal refine counts once.
+                        self.seats[seat].fanqu_skipped_exp += 1;
                     }
                     None => self.seats[seat].exp += crate::cards::refine_exp_gain(card),
                 }
