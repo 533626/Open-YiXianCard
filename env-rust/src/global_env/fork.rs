@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use crate::card_pool::CardPool;
 use crate::offers::OfferRng;
 use crate::xian_mo::{
-    is_skip_strategy, sample_offer_in_context, sample_schedule, sample_shared_single_pending,
-    XianMoSelection, XianMoState, XianMoTables, MAX_VISIT_ROUND, SUAN_NI_NPC_ID, VISITS_PER_MATCH,
+    is_plain_skip, is_public_pick, sample_offer_in_context, sample_schedule, sample_shared_single_pending,
+    sample_visit_npc, XianMoSelection, XianMoState, XianMoTables, MAX_VISIT_ROUND,
+    SECOND_VISIT_ROUNDS, VISITS_PER_MATCH,
 };
 
 use super::{stream_seed, GlobalError, GlobalResult, MatchState, SeatState, SEAT_COUNT};
@@ -110,14 +111,13 @@ impl MatchState {
         let xianmo_tables = self.xianmo.as_deref().cloned();
         let talent_table = self.talents.as_deref().cloned();
         let table_characters: Vec<i64> = self.seats.iter().map(|s| s.profile.character_id).collect();
-        let seat_schedule = self.seats[seat].xian_mo.npc_display.clone();
-        // For isSinglePendingNpc visits, all 8 seats observe the same strategy.
-        let seat_shared_single = self.seats[seat]
-            .xian_mo
-            .strategies
-            .iter()
-            .find(|s| s.id == i64::from(round))
-            .and_then(|s| s.pendings.iter().copied().find(|&id| !is_skip_strategy(id)));
+        let own = &self.seats[seat].xian_mo;
+        let seat_schedule = if let Some(xm) = xianmo_tables.as_ref() {
+            fork_schedule(xm, &self.seats, seat, round, mid_round, branch_seed)?
+        } else {
+            Vec::new()
+        };
+        let seat_shared_single = xianmo_tables.as_ref().and_then(|xm| own.original_offer(xm, round));
 
         for opp in 0..SEAT_COUNT {
             if opp == seat {
@@ -130,7 +130,7 @@ impl MatchState {
                 .xian_mo
                 .strategies
                 .iter()
-                .filter(|s| s.selected >= 1000 && !is_skip_strategy(s.selected) && s.selected != 26001)
+                .filter(|s| is_public_pick(s.selected) && s.selected != 26001)
                 .map(|s| XianMoSelection {
                     id: s.id,
                     pendings: vec![s.selected],
@@ -142,21 +142,27 @@ impl MatchState {
             if let Some(cap) = src.profile.natural_physique_limit(round) {
                 perms.insert(super::PHYSIQUE_LIMIT.into(), cap);
             }
-            let resampled_schedule = if let Some(xm) = xianmo_tables.as_ref() {
-                shared_or_resampled_schedule(
-                    xm,
-                    &seat_schedule,
-                    &public_strategies,
-                    round,
-                    mid_round,
-                    branch_seed,
-                    opp,
-                )?
-            } else {
-                Vec::new()
-            };
+            let mut resampled_schedule = seat_schedule.clone();
+            // An exclusive SuanNi pick or a plain skip proves this seat
+            // already spent its one summon. Keep all private menus scrubbed.
+            let mut suan_ni_used = false;
+            if let Some(xm) = xianmo_tables.as_ref() {
+                for selection in &public_strategies {
+                    if let Some(npc) = selected_visitor(xm, selection.selected)
+                        .filter(|&n| is_plain_skip(selection.selected) || xm.is_suan_ni_skip(n))
+                    {
+                        suan_ni_used = true;
+                        if let Some(slot) = resampled_schedule.iter_mut()
+                            .find(|(_, r)| i64::from(*r) == selection.id)
+                        {
+                            slot.0 = npc;
+                        }
+                    }
+                }
+            }
             let mut xian_mo = XianMoState {
                 npc_display: resampled_schedule,
+                suan_ni_used,
                 transformed_34001: public_strategies.iter().any(|s| s.selected == 34001),
                 strategies: public_strategies,
                 ..Default::default()
@@ -176,13 +182,14 @@ impl MatchState {
                             );
                             let ctx = inputs.ctx(round, src.level, &table_characters, self.cards.as_deref());
                             let single = if xm.npc(*npc).is_some_and(|n| n.is_single_pending_npc) {
-                                seat_shared_single.or(sample_shared_single_pending(
-                                    xm,
-                                    *npc,
-                                    round,
-                                    &table_characters,
-                                    &mut xrng,
-                                )?)
+                                if let Some((_, id)) = seat_shared_single.filter(|(n, _)| n == npc) {
+                                    Some(id)
+                                } else {
+                                    let mut rng = OfferRng::new(stream_seed(
+                                        branch_seed, 0, round, "xianmo-single",
+                                    ));
+                                    sample_shared_single_pending(xm, *npc, round, &table_characters, &mut rng)?
+                                }
                             } else {
                                 None
                             };
@@ -190,7 +197,7 @@ impl MatchState {
                                 xm,
                                 *npc,
                                 character_id,
-                                false,
+                                xian_mo.suan_ni_used,
                                 &ctx,
                                 single,
                                 &mut xrng,
@@ -348,123 +355,119 @@ impl MatchState {
     }
 }
 
-fn eligible_npc_ids(xm: &XianMoTables, round: Option<u32>, used: &[i64]) -> Vec<i64> {
-    xm.npcs
-        .iter()
-        .filter(|n| {
-            n.weight > 0
-                && n.id != SUAN_NI_NPC_ID
-                && round.is_none_or(|r| n.min_round <= r && r <= n.max_round)
-                && !used.contains(&n.id)
-        })
-        .map(|n| n.id)
-        .collect()
+fn selected_visitor(xm: &XianMoTables, selected: i64) -> Option<i64> {
+    if is_plain_skip(selected) {
+        Some(selected)
+    } else {
+        xm.strategy(selected).map(|row| row.npc)
+    }
 }
 
-fn shared_or_resampled_schedule(
+/// One shared schedule per branch. Only the observer's own menu/echo
+/// and opponents' public selections may constrain a missing schedule.
+fn fork_schedule(
     xm: &XianMoTables,
-    seat_schedule: &[(i64, u32)],
-    public_strategies: &[XianMoSelection],
+    seats: &[SeatState],
+    observer: usize,
     current_round: u32,
     mid_round: bool,
     branch_seed: u64,
-    opp: usize,
 ) -> GlobalResult<Vec<(i64, u32)>> {
-    if !seat_schedule.is_empty() {
-        let mut rng = OfferRng::new(stream_seed(branch_seed, opp, current_round, "fork-npc-display"));
-        let mut schedule = seat_schedule.to_vec();
-        let mut used: Vec<i64> = schedule
-            .iter()
-            .map(|&(npc, _)| npc)
-            .filter(|&n| !xm.is_suan_ni_skip(n))
-            .collect();
-        for (npc, r) in &mut schedule {
-            if xm.is_suan_ni_skip(*npc) {
-                if let Some(pub_npc) = public_strategies.iter().find_map(|sel| {
-                    (sel.id == i64::from(*r))
-                        .then(|| xm.strategy(sel.selected).map(|row| row.npc))
-                        .flatten()
-                        .filter(|&n| !xm.is_suan_ni_skip(n))
-                }) {
-                    *npc = pub_npc;
-                    used.push(pub_npc);
-                } else {
-                    let eligible = eligible_npc_ids(xm, Some(*r), &used);
-                    if !eligible.is_empty() {
-                        let pick = eligible[rng.below(eligible.len())];
-                        *npc = pick;
-                        used.push(pick);
-                    }
-                }
-            }
-        }
+    let own = &seats[observer].xian_mo;
+    let mut schedule = own.npc_display.clone();
+    let missing = schedule.is_empty();
+    if !missing && !schedule.iter().any(|&(npc, _)| xm.is_suan_ni_skip(npc)) {
         return Ok(schedule);
     }
-    resample_opp_schedule(xm, public_strategies, current_round, mid_round, branch_seed, opp)
+    let mut rng = OfferRng::new(stream_seed(branch_seed, observer, current_round, "fork-npc-display"));
+    for (seat, s) in seats.iter().enumerate() {
+        let echo = own.suan_ni.as_ref().filter(|_| seat == observer);
+        for pick in s.xian_mo.strategies.iter().chain(echo) {
+            let Ok(r) = u32::try_from(pick.id) else { continue };
+            if r == 0 || r > current_round {
+                continue;
+            }
+            let visible = selected_visitor(xm, pick.selected).filter(|_| pick.selected != 26001);
+            let npc = if seat == observer {
+                own.original_offer(xm, r).map(|(npc, _)| npc).or(visible)
+            } else {
+                visible
+            };
+            let Some(npc) = npc else { continue };
+            if let Some((known, _)) = schedule.iter_mut().find(|(_, when)| *when == r) {
+                if xm.is_suan_ni_skip(*known) && !xm.is_suan_ni_skip(npc) {
+                    *known = npc;
+                }
+            } else if missing {
+                schedule.push((npc, r));
+            }
+        }
+    }
+    if missing {
+        if schedule.is_empty() && !mid_round && current_round == 1 {
+            return sample_schedule(xm, &mut rng);
+        }
+        let next = current_round.saturating_add(u32::from(mid_round)).max(2);
+        if schedule.len() < VISITS_PER_MATCH && next <= MAX_VISIT_ROUND {
+            for r in remaining_visit_rounds(&schedule, next, &mut rng) {
+                schedule.push((0, r));
+            }
+        }
+        schedule.sort_by_key(|&(_, round)| round);
+    }
+    let mut used: Vec<_> = schedule.iter().map(|&(npc, _)| npc).collect();
+    for (npc, r) in &mut schedule {
+        let special_skip = xm.is_suan_ni_skip(*npc).then_some(*npc);
+        if (missing && *npc == 0) || special_skip.is_some() {
+            if let Some(sampled) = sample_visit_npc(xm, *r, &used, special_skip, &mut rng) {
+                *npc = sampled;
+                used.push(sampled);
+            } else if *npc == 0 {
+                return Err(GlobalError::Unmodeled("xianmo fork schedule sampling exhausted".into()));
+            }
+        }
+    }
+    Ok(schedule)
 }
 
-fn resample_opp_schedule(
-    xm: &XianMoTables,
-    public_strategies: &[XianMoSelection],
-    current_round: u32,
-    mid_round: bool,
-    branch_seed: u64,
-    opp: usize,
-) -> GlobalResult<Vec<(i64, u32)>> {
-    let mut rng = OfferRng::new(stream_seed(branch_seed, opp, current_round, "fork-npc-display"));
-    let mut schedule: Vec<(i64, u32)> = Vec::with_capacity(VISITS_PER_MATCH);
-    let mut used_npcs: Vec<i64> = Vec::with_capacity(VISITS_PER_MATCH);
-    let mut used_rounds: Vec<u32> = Vec::with_capacity(VISITS_PER_MATCH);
-
-    for sel in public_strategies {
-        if let (Ok(r), Some(row)) = (u32::try_from(sel.id), xm.strategy(sel.selected)) {
-            if r <= current_round && !used_rounds.contains(&r) {
-                schedule.push((row.npc, r));
-                if !used_npcs.contains(&row.npc) {
-                    used_npcs.push(row.npc);
-                }
-                used_rounds.push(r);
+/// Condition sample_schedule's 34 possible round triples on the known
+/// visits. Don't backfill unknown past slots or invent a fourth visit.
+fn remaining_visit_rounds(
+    known: &[(i64, u32)],
+    next: u32,
+    rng: &mut OfferRng,
+) -> Vec<u32> {
+    let seen = |r| known.iter().any(|&(_, when)| when == r);
+    let mut candidates = Vec::new();
+    let mut fewest_missing = usize::MAX;
+    let mut total = 0;
+    for &second in SECOND_VISIT_ROUNDS {
+        // Uniform second, then uniform third. 1260 is a common multiple
+        // of the possible numbers of third-visit slots (9, 7, 6, 5, 4, 3).
+        let weight = 1260 / (MAX_VISIT_ROUND - second - 1) as usize;
+        for third in second + 2..=MAX_VISIT_ROUND {
+            let rounds = [second, third];
+            if !known.iter().all(|&(_, r)| r == 1 || rounds.contains(&r)) {
+                continue;
             }
-        }
-    }
-
-    if schedule.is_empty() && !mid_round && current_round == 1 {
-        return sample_schedule(xm, &mut rng);
-    }
-
-    let first_future = if mid_round {
-        current_round + 1
-    } else {
-        current_round.max(2)
-    };
-    if first_future <= MAX_VISIT_ROUND && schedule.len() < VISITS_PER_MATCH {
-        let mut candidates: Vec<u32> = (first_future..=MAX_VISIT_ROUND)
-            .filter(|r| !used_rounds.contains(r))
-            .collect();
-        let needed = (VISITS_PER_MATCH - schedule.len()).min(candidates.len());
-        let mut chosen_rounds = Vec::with_capacity(needed);
-        for _ in 0..needed {
-            let idx = rng.below(candidates.len());
-            chosen_rounds.push(candidates.swap_remove(idx));
-        }
-        chosen_rounds.sort_unstable();
-        for round in chosen_rounds {
-            let eligible = eligible_npc_ids(xm, Some(round), &used_npcs);
-            let fallback = if eligible.is_empty() {
-                eligible_npc_ids(xm, None, &used_npcs)
-            } else {
-                eligible
-            };
-            if fallback.is_empty() {
-                return Err(GlobalError::Unmodeled(
-                    "xianmo fork schedule sampling exhausted".into(),
-                ));
+            let missing = rounds.iter().filter(|&&r| r < next && !seen(r)).count();
+            if missing > fewest_missing {
+                continue;
             }
-            let npc = fallback[rng.below(fallback.len())];
-            used_npcs.push(npc);
-            schedule.push((npc, round));
+            if missing < fewest_missing {
+                candidates.clear();
+                total = 0;
+                fewest_missing = missing;
+            }
+            total += weight;
+            candidates.push((total, rounds));
         }
     }
-    schedule.sort_by_key(|&(_, r)| r);
-    Ok(schedule)
+    if total == 0 {
+        // An explicitly nonstandard history takes precedence.
+        return Vec::new();
+    }
+    let roll = rng.below(total);
+    let (_, rounds) = candidates.into_iter().find(|(end, _)| roll < *end).unwrap();
+    rounds.into_iter().filter(|&r| r >= next && !seen(r)).collect()
 }

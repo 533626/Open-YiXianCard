@@ -1287,34 +1287,16 @@ impl MatchState {
         };
         let round = self.round;
         let table_characters: Vec<i64> = self.seats.iter().map(|s| s.profile.character_id).collect();
-        let shared_single = self
-            .seats
-            .iter()
-            .filter(|s| !s.eliminated)
-            .find_map(|s| {
-                s.xian_mo
-                    .npc_display
-                    .iter()
-                    .find(|(_, r)| *r == round)
-                    .map(|(n, _)| *n)
-            })
-            .map(|npc| {
-                let mut trng = crate::offers::OfferRng::new(stream_seed(
-                    self.config.seed,
-                    0,
-                    round,
-                    "xianmo-single",
-                ));
-                crate::xian_mo::sample_shared_single_pending(
-                    &tables,
-                    npc,
-                    round,
-                    &table_characters,
-                    &mut trng,
-                )
-            })
-            .transpose()?
-            .flatten();
+        // A restored seat can already have the room-wide offer, or have
+        // replaced it with SuanNi. Never reuse it for a different visitor.
+        let mut shared = std::collections::BTreeMap::new();
+        for s in self.seats.iter().filter(|s| !s.eliminated) {
+            if let Some((npc, id)) = s.xian_mo.original_offer(&tables, round) {
+                if tables.npc(npc).is_some_and(|n| n.is_single_pending_npc) {
+                    shared.entry(npc).or_insert(id);
+                }
+            }
+        }
         for seat in 0..SEAT_COUNT {
             if self.seats[seat].eliminated {
                 continue;
@@ -1324,6 +1306,23 @@ impl MatchState {
                 self.seats[seat].chance += 1;
             }
             let character = self.seats[seat].profile.character_id;
+            let visitor = self.seats[seat].xian_mo.npc_display.iter()
+                .find(|(_, r)| *r == round).map(|&(npc, _)| npc);
+            let mut shared_single = None;
+            if let Some(npc) = visitor.filter(|&n| tables.npc(n).is_some_and(|v| v.is_single_pending_npc)) {
+                shared_single = shared.get(&npc).copied();
+                if shared_single.is_none() {
+                    let mut trng = crate::offers::OfferRng::new(stream_seed(
+                        self.config.seed, 0, round, "xianmo-single",
+                    ));
+                    shared_single = crate::xian_mo::sample_shared_single_pending(
+                        &tables, npc, round, &table_characters, &mut trng,
+                    )?;
+                    if let Some(id) = shared_single {
+                        shared.insert(npc, id);
+                    }
+                }
+            }
             let level = self.seats[seat].level;
             let career = self.seats[seat].career_id;
             let held = self.seats[seat].xian_mo.held();

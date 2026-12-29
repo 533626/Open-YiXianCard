@@ -504,9 +504,6 @@ pub fn fire_round_start_in_context(
         .filter(|(_, r)| *r == round)
         .map(|(n, _)| *n)
         .collect();
-    if visits.is_empty() && state.pending_round(round).is_none() {
-        state.remaining_refresh_count = 0;
-    }
     for npc in visits {
         if state.strategies.iter().any(|s| s.id == round as i64) {
             continue;

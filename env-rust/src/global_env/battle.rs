@@ -139,7 +139,7 @@ impl MatchState {
             }
         }
         rival.xian_mo.strategies = b.xian_mo_strategies.iter().copied()
-            .filter(|&id| id >= 1000 && id != 26001)
+            .filter(|&id| crate::xian_mo::is_public_pick(id) && id != 26001)
             .map(|id| crate::xian_mo::XianMoSelection { id: 0, pendings: vec![id], selected: id })
             .collect();
         rival
@@ -339,7 +339,7 @@ impl MatchState {
             talent_resonance_id: s.talent_resonance_id,
             fate_strategies: Vec::new(),
             fate_strategy_temp_datas: Default::default(),
-            // XianMo pass-through: held strategies + tempDatas; codeless
+            // XianMo pass-through: public selections + tempDatas; codeless
             // battle-claims fail closed (season 0 holds nothing).
             // Only the owner and the actual battle receive this private
             // selector. Never project card pools or active picker contents.
@@ -574,7 +574,7 @@ impl MatchState {
                 s.xian_mo.strategies = snap
                     .xian_mo_strategies
                     .into_iter()
-                    .filter(|&id| id >= 1000 && id != 26001)
+                    .filter(|&id| crate::xian_mo::is_public_pick(id) && id != 26001)
                     .map(|id| crate::xian_mo::XianMoSelection {
                         id: 0,
                         pendings: vec![id],

@@ -387,7 +387,6 @@ pub fn apply_select(
         .pending_round_mut(round)
         .expect("pending offer reborrow");
     entry.selected = picked;
-    state.remaining_refresh_count = 0;
     state.temp_datas.insert(picked, 0);
     if picked == 30005 {
         state.temp_arr_datas.insert(picked, vec![0]);
@@ -679,8 +678,8 @@ fn apply_skip(
         .expect("pending offer reborrow");
     let pendings = entry.pendings.clone();
     entry.selected = skip_id;
-    state.remaining_refresh_count = 0;
     if tables.is_suan_ni_skip(skip_id) && !state.suan_ni_used {
+        state.remaining_refresh_count = 0;
         state.suan_ni_used = true;
         state.suan_ni = Some(XianMoSelection {
             id: round as i64,
