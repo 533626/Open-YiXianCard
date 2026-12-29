@@ -437,6 +437,7 @@ pub fn fire_round_start_in_context(
                     cards,
                     rng,
                 )?;
+                state.grant_learned_cards(picked, level, cards, exp, hand);
             }
             if picked == 30027 {
                 super::open_30027_pick(

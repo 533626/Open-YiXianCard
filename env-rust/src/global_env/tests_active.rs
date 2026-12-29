@@ -1,4 +1,73 @@
 #[test]
+fn passive_learned_cards_keep_their_wire_shape_and_pay_once() {
+    let mut template = audit_s10(9464, Some(1_000_002));
+    template.seats[0].xian_mo.strategies.clear();
+    for id in [30006, 38001] {
+        for (level, auto) in [(1, false), (5, false), (5, true)] {
+            let mut m = template.clone();
+            m.phase = GamePhase::Arrange;
+            m.round = 1;
+            m.seats[0].level = level;
+            m.seats[0].exp = 70;
+            m.seats[0].hand.clear();
+            push_xianmo(&mut m, 1, id, 0);
+            if auto {
+                let s = &mut m.seats[0];
+                s.xian_mo.suan_ni = Some(s.xian_mo.strategies[0].clone());
+                m.round = 2;
+                m.xianmo_round_start().unwrap();
+            } else {
+                m.step(0, GlobalAction::SelectXianMo { choice_index: 0 })
+                    .unwrap();
+            }
+            let learned = if id == 30006 {
+                m.seats[0].xian_mo.temp_arr_datas[&id].clone()
+            } else {
+                vec![m.seats[0].xian_mo.temp_datas[&id]]
+            };
+            let table = m.cards.clone().unwrap();
+            if id == 30006 {
+                assert_eq!(
+                    learned.iter().map(|&c| table.realm(c)).collect::<Vec<_>>(),
+                    [3, 4, 5]
+                );
+            }
+            for realm in level..=5 {
+                let s = &mut m.seats[0];
+                if realm != level {
+                    s.xian_mo
+                        .grant_learned_cards(id, realm, Some(&table), &mut s.exp, &mut s.hand);
+                }
+                let due = learned
+                    .iter()
+                    .copied()
+                    .filter(|&c| table.realm(c) <= realm)
+                    .collect::<Vec<_>>();
+                assert_eq!(s.hand, due, "{id} realm {realm}");
+                if id == 30006 {
+                    assert_eq!(s.xian_mo.temp_arr_datas[&id], learned);
+                    assert_eq!(s.xian_mo.temp_datas[&id], (1 << due.len()) - 1);
+                    assert_eq!(s.exp, 70);
+                } else {
+                    assert_eq!(s.xian_mo.temp_datas[&id], learned[0]);
+                    if due.is_empty() {
+                        assert!(!s.xian_mo.temp_arr_datas.contains_key(&id));
+                    } else {
+                        assert_eq!(s.xian_mo.temp_arr_datas[&id], [1]);
+                    }
+                    assert_eq!(s.exp, 70 - due.len() as i64);
+                }
+                let exp = s.exp;
+                s.xian_mo
+                    .grant_learned_cards(id, realm, Some(&table), &mut s.exp, &mut s.hand);
+                assert_eq!(s.hand, due);
+                assert_eq!(s.exp, exp);
+            }
+        }
+    }
+}
+
+#[test]
 fn fumo_and_switch_effect_catalog_reaches_the_battle_fixture() {
     let mut template = audit_s10(9462, Some(1_000_001));
     template.seats[0].xian_mo.strategies.clear();

@@ -948,12 +948,12 @@ impl MatchState {
         if !pair.is_mirror || p1_won {
             self.apply_2011_win_chance_bonus(winner);
             self.record_battle_win(winner);
-            if !pair.is_mirror && dealt > 0 {
-                self.accum_threshold_draws(winner, dealt, 30008, 30);
-            }
+            // 30008 counts the winner's pre-mitigation damage even if
+            // the opponent is a mirror and its real seat loses no life.
+            let base = summary.life_detail.as_ref().map_or(dealt, |detail| detail.base_damage);
+            self.accum_threshold_draws(winner, base, 30008, 30);
             // The real winner's 114 uses damage before the loser's mitigation,
             // even against a mirror. A copied fighter never receives a draw.
-            let base = exact.map_or(dealt, |(_, _, detail)| detail.base_damage);
             self.trigger_blood_damage(winner, base);
         }
         for &(seat, _, _, intents) in real {

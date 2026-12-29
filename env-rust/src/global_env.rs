@@ -1205,15 +1205,17 @@ impl MatchState {
                 crate::offers::OfferRng::new(stream_seed(self.config.seed, seat, round, "xianmoSelect27200831"));
             let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
             let cards = self.cards.as_deref();
+            let s = &mut self.seats[seat];
             crate::xian_mo::apply_select_sampling_27200831(
                 &tables,
-                &mut self.seats[seat].xian_mo,
+                &mut s.xian_mo,
                 picked_id,
                 character,
                 pool,
                 cards,
                 &mut rng,
             )?;
+            s.xian_mo.grant_learned_cards(picked_id, s.level, cards, &mut s.exp, &mut s.hand);
         }
         if picked_id == 30027 {
             let level = self.seats[seat].level;

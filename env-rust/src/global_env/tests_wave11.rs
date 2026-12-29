@@ -161,6 +161,47 @@ fn wave11_sever_115_removes_first_realm_from_both_zones_and_pays_only_for_missin
 }
 
 #[test]
+fn passive_life_draws_count_unmitigated_wins_and_actual_losses() {
+    use crate::matchmaking::MatchPair;
+    use yixian_engine::PlayerSide::{P1, P2};
+    let mut m = attached(30008);
+    m.phase = GamePhase::Battle;
+    for (seat, strategy) in [(0, 30008), (1, 30002)] {
+        hold(&mut m, seat, strategy);
+        m.seats[seat].talents.clear();
+        m.seats[seat].grid = vec![2, 0, 0];
+    }
+    let mut report = m.run_battle(&m.build_battle_fixture(0, 1, P1).unwrap()).unwrap();
+    report.winner_side = P1;
+    let pair = MatchPair { p1: 0, p2: 1, is_mirror: false };
+    let hands = [m.seats[0].hand.len(), m.seats[1].hand.len()];
+    for (base, actual, unspent, draws, loss_rem) in [(25, 20, 25, 0, 20), (34, 17, 29, 1, 12)] {
+        let detail = report.life_detail.as_mut().unwrap();
+        detail.base_damage = base;
+        detail.actual_dealt = actual;
+        report.final_life.as_mut().unwrap().p2 = m.seats[1].life - actual;
+        m.settle_battle_summary(pair, P1, &report).unwrap();
+        assert_eq!(m.seats[0].xian_mo.counters[&30008], unspent);
+        assert_eq!(m.seats[0].xian_mo.temp_datas[&30008], draws);
+        assert_eq!(m.seats[1].xian_mo.counters[&30002], loss_rem);
+        assert_eq!(m.seats[1].xian_mo.temp_datas[&30002], 0);
+    }
+    assert_eq!(m.seats[0].hand.len(), hands[0] + 1);
+    assert_eq!(m.seats[1].hand.len(), hands[1] + 1);
+    let mirror = MatchPair { is_mirror: true, ..pair };
+    report.life_detail.as_mut().unwrap().base_damage = 9;
+    report.life_detail.as_mut().unwrap().actual_dealt = 0;
+    m.settle_battle_summary(mirror, P1, &report).unwrap();
+    assert_eq!(m.seats[0].xian_mo.counters[&30008], 8);
+    assert_eq!(m.seats[0].xian_mo.temp_datas[&30008], 2);
+    assert_eq!(m.seats[0].hand.len(), hands[0] + 2);
+    assert_eq!(m.seats[1].xian_mo.counters[&30002], 12);
+    report.winner_side = P2;
+    m.settle_battle_summary(mirror, P1, &report).unwrap();
+    assert_eq!(m.seats[0].xian_mo.counters[&30008], 8);
+}
+
+#[test]
 fn wave11_blood_damage_tracks_total_draws_and_uses_the_pre_win_tier() {
     let mut m = attached(116);
     let s = &mut m.seats[0];
@@ -1104,9 +1145,11 @@ fn build_27644787_env_xianmo_30008_30013_30018_30019_31006_31010_31019() {
     let h0 = m.seats[0].hand.len();
     m.accum_threshold_draws(0, 150, 30008, 30);
     assert_eq!(m.seats[0].hand.len(), h0 + 3);
-    assert_eq!(m.seats[0].xian_mo.counters.get(&30008), Some(&3));
+    assert_eq!(m.seats[0].xian_mo.temp_datas.get(&30008), Some(&3));
+    assert_eq!(m.seats[0].xian_mo.counters.get(&30008), Some(&60));
     m.accum_threshold_draws(0, 60, 30008, 30);
     assert_eq!(m.seats[0].hand.len(), h0 + 3);
+    assert_eq!(m.seats[0].xian_mo.counters.get(&30008), Some(&120));
 
     // 30013 cap: at most +12 replace chances cumulatively.
     let mut m = attached(27645);

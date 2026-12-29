@@ -311,10 +311,10 @@ impl MatchState {
     }
 
     /// Shared threshold-draw hook (30002 loss / 30008 dealt):
-    /// every `op[0]` accumulated life draws 1 card; remainder kept
-    /// in the row's accumulator field.
+    /// counters retains unspent damage. Only 30008 records the
+    /// cumulative draw count in tempDatas, capped at otherParams[1].
     pub(crate) fn accum_threshold_draws(&mut self, seat: usize, dealt: i64, id: i64, fb: i64) {
-        if !self.seats[seat].xian_mo.held().contains(&id) {
+        if dealt <= 0 || !self.seats[seat].xian_mo.held().contains(&id) {
             return;
         }
         let threshold = self
@@ -325,32 +325,21 @@ impl MatchState {
         if threshold <= 0 {
             return;
         }
-        let cap = self
-            .xianmo
-            .as_ref()
-            .and_then(|t| t.strategy(id))
-            .and_then(|r| r.other_params.get(1).copied());
+        let cap = self.xianmo.as_ref().map_or(3, |t| crate::xian_mo::op_param(t, id, 1, 3));
         let st = &mut self.seats[seat].xian_mo;
-        let already = st.counters.get(&id).copied().unwrap_or(0);
-        if let Some(limit) = cap {
-            if already >= limit {
-                return;
-            }
-        }
-        let acc = st.temp_datas.entry(id).or_insert(0);
+        let acc = st.counters.entry(id).or_insert(0);
         *acc += dealt;
         let mut draws = *acc / threshold;
+        if id == 30008 {
+            let already = st.temp_datas.entry(id).or_insert(0);
+            draws = draws.min((cap - *already).max(0));
+            *already += draws;
+        }
         if draws <= 0 {
             return;
         }
-        *acc %= threshold;
-        if let Some(limit) = cap {
-            draws = draws.min((limit - already).max(0));
-            if draws <= 0 {
-                return;
-            }
-            st.counters.insert(id, already + draws);
-        }
+        // Once all three draws have been paid, even full thresholds accumulate.
+        *acc -= draws * threshold;
         if let Some(Some(pool)) = self.pools.get_mut(seat) {
             let sect = self.seats[seat].profile.character_id / 1_000_000;
             let career = self.seats[seat].career_id;

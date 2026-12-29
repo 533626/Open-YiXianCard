@@ -736,41 +736,66 @@ pub fn apply_breakthrough_hooks_27200831(
     if held.contains(&30027) {
         open_30027_pick(tables, state, character_id, level, pool, exp, pick_rng);
     }
-    if held.contains(&30006) && (3..=5).contains(&level) {
-        let slot = (level - 3) as usize;
-        let card = state
-            .temp_arr_datas
-            .get(&30006)
-            .and_then(|a| a.get(slot).copied())
-            .unwrap_or(0);
-        let arr = state.temp_arr_datas.entry(30006).or_default();
-        while arr.len() < 6 {
-            arr.push(0);
-        }
-        if card != 0 && arr[3 + slot] == 0 {
-            arr[3 + slot] = 1;
-            hand.push(card);
-            state.note_card(card);
-        }
-    }
-    if held.contains(&38001) {
-        let stored = state.temp_datas.get(&38001).copied().unwrap_or(0);
-        let ready = stored > 0
-            && cards
-                .map(|ct| level >= ct.realm(stored))
-                .unwrap_or(false);
-        let arr = state.temp_arr_datas.entry(38001).or_default();
-        while arr.len() < 2 {
-            arr.push(0);
-        }
-        if ready && arr[0] == 0 {
-            arr[0] = 1;
-            *exp -= 1;
-            hand.push(stored);
-            state.note_card(stored);
+    for id in [30006, 38001] {
+        if held.contains(&id) {
+            state.grant_learned_cards(id, level, cards, exp, hand);
         }
     }
     let _ = character_id;
+}
+
+impl XianMoState {
+    /// Both explicit/default selection and later breakthroughs can reach
+    /// the learned card's realm. Keep the private wire fields intact.
+    pub(crate) fn grant_learned_cards(
+        &mut self,
+        id: i64,
+        level: i64,
+        cards: Option<&crate::cards::CardTable>,
+        exp: &mut i64,
+        hand: &mut Vec<i64>,
+    ) {
+        if id == 30006 {
+            let Some(learned) = self.temp_arr_datas.get_mut(&id) else { return };
+            let mut mask = self.temp_datas.get(&id).copied().unwrap_or(0);
+            // Earlier simulator saves appended three paid flags after the IDs.
+            for (slot, flag) in learned.iter().skip(3).take(3).enumerate() {
+                if *flag != 0 {
+                    mask |= 1 << slot;
+                }
+            }
+            learned.truncate(3);
+            let mut grants = [0; 3];
+            for (slot, &card) in learned.iter().enumerate() {
+                let bit = 1 << slot;
+                if level >= 3 + slot as i64 && card > 0 && mask & bit == 0 {
+                    mask |= bit;
+                    grants[slot] = card;
+                }
+            }
+            self.temp_datas.insert(id, mask);
+            for card in grants.into_iter().filter(|&c| c > 0) {
+                hand.push(card);
+                self.note_card(card);
+            }
+        } else if id == 38001 {
+            let stored = self.temp_datas.get(&id).copied().unwrap_or(0);
+            if stored <= 0 || !cards.is_some_and(|ct| level >= ct.realm(stored)) {
+                return;
+            }
+            let flags = self.temp_arr_datas.entry(id).or_default();
+            if flags.first().copied().unwrap_or(0) == 0 {
+                if flags.is_empty() {
+                    flags.push(1);
+                } else {
+                    flags[0] = 1;
+                }
+                *exp -= 1;
+                hand.push(stored);
+                self.note_card(stored);
+            }
+        }
+    }
 }
 
 /// Realm-gated one-time `Normal` grants. Selection and breakthrough

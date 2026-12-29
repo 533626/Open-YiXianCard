@@ -154,8 +154,9 @@ fn refine_products_366_requires_live_target_and_triggers_actual_loss_for_both_se
     )
     .unwrap();
     assert_eq!((m.seats[0].life, m.seats[1].life), (2, 1));
-    assert_eq!(m.seats[0].xian_mo.temp_datas.get(&30002), Some(&3));
-    assert_eq!(m.seats[1].xian_mo.temp_datas.get(&30002), Some(&2));
+    assert_eq!(m.seats[0].xian_mo.counters.get(&30002), Some(&3));
+    assert_eq!(m.seats[1].xian_mo.counters.get(&30002), Some(&2));
+    assert_eq!(m.seats[0].xian_mo.temp_datas.get(&30002), Some(&0));
     m.step(
         0,
         product_result(RefineResult::Life {
@@ -165,7 +166,7 @@ fn refine_products_366_requires_live_target_and_triggers_actual_loss_for_both_se
     )
     .unwrap();
     assert_eq!(m.seats[0].life, 4);
-    assert_eq!(m.seats[0].xian_mo.temp_datas.get(&30002), Some(&4));
+    assert_eq!(m.seats[0].xian_mo.counters.get(&30002), Some(&4));
 }
 
 #[test]
