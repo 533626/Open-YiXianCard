@@ -155,6 +155,19 @@ fn role_266_hand_fusion_honors_the_addressed_target_even_with_duplicates() {
 }
 
 #[test]
+fn role_121_triples_refine_life_before_the_battle_effect_unlocks() {
+    for (resonance, gain) in [(None, 16), (Some(121), 48)] {
+        let mut m = role_match(2_000_005);
+        let s = &mut m.seats[0];
+        s.talent_resonance_id = resonance;
+        s.hand = vec![10_022];
+        let before = s.life;
+        m.step(0, GlobalAction::Refine { hand_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].life, before + gain);
+    }
+}
+
+#[test]
 fn role_strategy_card_refund_uses_its_base_id_and_resonance() {
     let mut m = role_match(2_000_005);
     for (resonance, expected) in [(None, 7), (Some(121), 21)] {
@@ -200,9 +213,9 @@ fn role_204_resonance_restores_only_future_refine_exp() {
 }
 
 #[test]
-fn role_204_transforms_each_existing_nunchaku_tier_before_208() {
+fn role_204_preserves_nunchaku_stars_in_hand_and_grid_with_or_without_208() {
     let base = role_match(4_000_005);
-    for picked in [208, 66] {
+    for picked in [208, 66, 30149] {
         let mut m = base.clone();
         m.phase = GamePhase::TalentSelect;
         let s = &mut m.seats[0];
@@ -219,6 +232,40 @@ fn role_204_transforms_each_existing_nunchaku_tier_before_208() {
         assert_eq!(s.exp, if picked == 208 { 47 } else { 40 });
         assert_eq!(s.talents[0], if picked == 208 { 209 } else { 204 });
     }
+}
+
+#[test]
+fn role_32_prefers_the_last_paid_draw_without_141_even_before_round_12() {
+    let mut m = role_match(2_000_005);
+    m.phase = GamePhase::Arrange;
+    m.round = 11;
+    let s = &mut m.seats[0];
+    s.level = 2;
+    s.chance = 2;
+    s.first_replace_free = true;
+    s.hand = vec![4_000_001, 4_000_002];
+    s.talent_resonance_id = Some(32);
+    assert!(!s.talents.contains(&141));
+    let stock = [(4_000_003, 1, 8), (4_000_016, 2, 1)].into_iter()
+        .map(|(card_id, min_realm, remaining)| crate::card_pool::PoolEntry {
+            card_id, min_realm, remaining, sect: Some(2), career: None, owner: None,
+            name: card_id.to_string(),
+        }).collect();
+    m.pools[0] = Some(crate::card_pool::CardPool::from_entries(stock, 16));
+    let mut single = m.clone();
+    single.round = 12;
+    single.seats[0].chance = 1;
+    single.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    assert_eq!(single.seats[0].hand, [4_000_002, 4_000_016]);
+    let mut plain = m.clone();
+    plain.seats[0].talent_resonance_id = None;
+    for game in [&mut m, &mut plain] {
+        for _ in 0..2 {
+            game.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+        }
+    }
+    assert_eq!(plain.seats[0].hand, [4_000_003, 4_000_003]);
+    assert_eq!(m.seats[0].hand, [4_000_003, 4_000_016]);
 }
 
 #[test]
@@ -248,6 +295,27 @@ fn role_141_resonance_distinguishes_first_and_last_paid_exchanges() {
 }
 
 #[test]
+fn role_32_does_not_upgrade_an_existing_two_star_draw_to_three() {
+    let mut m = role_match(2_000_005);
+    m.phase = GamePhase::Arrange;
+    m.round = 12;
+    let s = &mut m.seats[0];
+    s.level = 2;
+    s.chance = 1;
+    s.first_replace_free = true;
+    s.talents = vec![141];
+    s.talent_resonance_id = Some(32);
+    s.hand = vec![4_000_001];
+    let card = crate::card_pool::PoolEntry {
+        card_id: 4_010_016, min_realm: 2, remaining: 1, sect: Some(2),
+        career: None, owner: None, name: "艮卦".into(),
+    };
+    m.pools[0] = Some(crate::card_pool::CardPool::from_entries(vec![card], 16));
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, [4_010_016]);
+}
+
+#[test]
 fn role_7108_does_not_use_last_chance_when_30019_pays_life_instead() {
     let mut m = role_match(2_000_005);
     m.phase = GamePhase::Arrange;
@@ -272,7 +340,10 @@ fn role_curiosity_resonance_upgrades_one_surprise_each_round() {
     let mut m = role_match(1_000_004);
     m.phase = GamePhase::Arrange;
     m.seats[0].talent_resonance_id = Some(110);
-    m.seats[0].chance = 1;
+    m.seats[0].chance = 2;
+    m.seats[0].hand = vec![1_000_001];
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].curiosity_triggers, 0);
     for (round, star) in [(1, 2), (1, 1), (2, 2)] {
         m.round = round;
         m.seats[0].hand = vec![1_000_001];
@@ -281,6 +352,26 @@ fn role_curiosity_resonance_upgrades_one_surprise_each_round() {
         assert_eq!(crate::cards::card_star(reward), star, "reward {reward}");
         assert_eq!(m.seats[0].chance, 1);
     }
+}
+
+#[test]
+fn role_110_spends_the_first_trigger_even_when_the_reward_has_no_upgrade() {
+    let mut m = role_match(1_000_004);
+    m.phase = GamePhase::Arrange;
+    m.seats[0].talent_resonance_id = Some(110);
+    m.seats[0].chance = 1;
+    m.seats[0].hand = vec![1_000_001, 1_000_001];
+    // This seed draws 35 then 36. Only the second has an upgrade in this table.
+    m.cards = Some(crate::cards::CardTable::parse(r#"[
+        {"id":35,"name":"逗猫棒"},
+        {"id":36,"name":"云剑•飞砂"},
+        {"id":10036,"name":"云剑•飞砂"}
+    ]"#).unwrap().into());
+    for _ in 0..2 {
+        m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    }
+    assert_eq!(m.seats[0].hand, [35, 36]);
+    assert_eq!(m.seats[0].curiosity_triggers, 2);
 }
 
 #[test]

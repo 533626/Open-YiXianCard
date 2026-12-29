@@ -67,7 +67,7 @@ impl MatchState {
         let paid_last = matches!(payment, Replacement::Chance) && s.chance == 1;
         let has_141 = self.talents.as_ref().is_some_and(|t| t.held_has_talent_id(&s.talents, 141));
         let first_141 = s.first_replace_free && has_141;
-        let resonant_141 = has_141 && s.talent_resonance_id == Some(32);
+        let resonance_32 = s.talent_resonance_id == Some(32);
         match payment {
             Replacement::Free => s.xian_mo.talent18_used_round = self.round,
             Replacement::Chance => s.chance -= 1,
@@ -88,8 +88,9 @@ impl MatchState {
         s.chance += gain - late;
         // Life, physique and early refunds cannot spend the last chance.
         let last = paid_last && s.chance == 0;
-        let prefer_same_realm = first_141 || (last && (resonant_141 || s.xian_mo.held().contains(&7108)));
-        let upgrade_first = first_141 && resonant_141 && self.round >= 12;
+        // Only the second clause of resonance 32 requires 141 and round 12.
+        let prefer_same_realm = first_141 || (last && (resonance_32 || s.xian_mo.held().contains(&7108)));
+        let upgrade_first = first_141 && resonance_32 && self.round >= 12;
         // ReplaceArea.ReplaceCard checks the card family, then resonance 121.
         let strategy_refund = if family == 22 {
             self.talents.as_ref()
@@ -666,7 +667,8 @@ impl MatchState {
                 }
                 if crate::cards::base_id(card) == 22 {
                     if let Some(info) = table_t.find_by_talent_id(&s.talents, 104) {
-                        s.life += info.other_params.first().copied().unwrap_or_default();
+                        let multiplier = if s.talent_resonance_id == Some(121) { 3 } else { 1 };
+                        s.life += info.other_params.first().copied().unwrap_or_default() * multiplier;
                     }
                 }
             }
