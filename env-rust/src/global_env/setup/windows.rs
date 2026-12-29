@@ -145,25 +145,22 @@ impl MatchState {
                     self.seats[seat].hand.push(draw.unwrap_or(-1));
                 }
             }
-            if season == crate::global_env::NO_SEASON_MECHANISM {
+            // The opening talent belongs to the character in both modes.
+            // Fixed cards and learned sword IDs never consume natural draw slots.
+            if let Some(tid) = opening {
                 let s = &mut self.seats[seat];
-                if let Some(tid) = opening {
-                    Self::init_innate(s, tid, self.config.seed, seat, self.round);
-                    if tid == 189 {
-                        Self::init_swords(s, &tables.cards, self.config.seed, seat, self.pools[seat].as_ref());
-                    }
-                    if tid == 18 {
-                        s.first_replace_free = true;
-                    }
-                    if let Some(id) = crate::talents::opening_card(&tables.talents, tid) {
-                        s.hand.push(id);
-                    }
+                Self::init_innate(s, tid, self.config.seed, seat, self.round);
+                if tid == 189 {
+                    Self::init_swords(s, &tables.cards, self.config.seed, seat, self.pools[seat].as_ref());
+                }
+                if tid == 18 {
+                    s.first_replace_free = true;
+                }
+                if let Some(id) = crate::talents::opening_card(&tables.talents, tid) {
+                    s.hand.push(id);
                 }
             }
             match opening {
-                Some(92) if season != crate::global_env::NO_SEASON_MECHANISM => {
-                    self.seats[seat].hand.push(crate::cards::HEART_BLOOD_SWORD_ID);
-                }
                 Some(114) => {
                     self.seats[seat].blood_damage_counter = self
                         .talents
@@ -173,7 +170,6 @@ impl MatchState {
                         .copied()
                         .ok_or_else(|| GlobalError::Unmodeled("missing 114 initial count".into()))?;
                 }
-                Some(204) if season != crate::global_env::NO_SEASON_MECHANISM => self.seats[seat].hand.push(219),
                 _ => {}
             }
             let hand = self.seats[seat].hand.clone();

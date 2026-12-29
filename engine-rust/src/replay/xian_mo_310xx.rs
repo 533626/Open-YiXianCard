@@ -494,7 +494,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 self.modify_actor_hp(side, amount, false, false);
             }
         }
-        if self.is_xian_mo_effective(side, 31033, 6) {
+        if !is_temporary && self.is_xian_mo_effective(side, 31033, 6) {
             let base_id = super::support::normalized_base_id(card);
             if matches!(base_id, 7_000_009 | 7_000_069) {
                 let anima = self.actor(side).core.anima.max(0);

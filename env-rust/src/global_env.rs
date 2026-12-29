@@ -384,6 +384,9 @@ pub struct SeatState {
     pub life_lock_used: bool,
     pub innate_element: Option<String>,
     pub curiosity_triggers: i64,
+    /// Only a replacement receipt counts, even if the card later leaves the hand.
+    #[serde(default)]
+    pub received_catnip_by_exchange: bool,
     /// 澄心剑胚选效: (talentId, choice index) recorded at breakthrough.
     pub sword_embryo_choices: Vec<(i64, usize)>,
     /// Sword forging attack (TALENT_92 + 7012/7134/23043): exported
@@ -472,11 +475,8 @@ impl SeatState {
 
     /// PlayerSelfInfoItem checks the two positive reductions independently,
     /// with LinZhenDunWu on both paths. This does not grant actual resources.
-    fn breakthrough_inputs(&self, season: i64) -> (i64, i64) {
+    fn breakthrough_inputs(&self) -> (i64, i64) {
         let physique = self.effective_physique();
-        if season != NO_SEASON_MECHANISM {
-            return (self.exp, physique);
-        }
         let reduction = |key: &str| self.perms.get(key).copied().unwrap_or(0).max(0);
         let shared = reduction(LIN_ZHEN_DUN_WU);
         (self.exp + shared + reduction(LESS_EXP), physique + shared + reduction(LESS_PHYSIQUE))
@@ -570,6 +570,7 @@ impl SeatState {
             life_lock_used: false,
             innate_element: None,
             curiosity_triggers: 0,
+            received_catnip_by_exchange: false,
             sword_embryo_choices: Vec::new(),
             sword_forging_attack: 0,
             refine_count: 0,
@@ -740,7 +741,7 @@ impl Eq for MatchState {}
 impl MatchState {
     /// No target means the menu is closed, including at max level.
     pub fn breakthrough_shortfall(&self, s: &SeatState, round: u32) -> Option<i64> {
-        let (exp, physique) = s.breakthrough_inputs(self.config.season_mechanism);
+        let (exp, physique) = s.breakthrough_inputs();
         crate::xian_mo::breakthrough_shortfall(
             self.xianmo.as_deref(), &s.xian_mo, s.level, exp, &self.levels, round, physique,
         )
@@ -1379,6 +1380,7 @@ mod fork;
 mod setup;
 mod phases;
 mod xianmo_hooks;
+mod curiosity;
 
 pub use batch::{
     BatchEnv, BattleReport, PublicRoundBoard, RoundBattleCapture, RoundReport, SeatPlan,

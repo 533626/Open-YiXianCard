@@ -391,6 +391,29 @@ fn painter_random_cards_empty_param_queue_is_no_op() {
 }
 
 #[test]
+fn card_6000007_records_unknown_buff_id_in_extra_buffs() {
+    let card = original_card(6_000_007);
+    let mut b = fixture(
+        player(deck_with(vec![card.clone(), card.clone()])),
+        player(deck_with(vec![basic_attack()])),
+    );
+    b.decision_tape = vec![21, 21];
+    let mut state = ReplayState::<true>::test_from_fixture(&b);
+    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
+    assert_eq!(
+        state.detailed_side_state(PlayerSide::P2).machine_buffs.get(&21),
+        Some(&2)
+    );
+    assert_eq!(state.negative_status_stack_count(PlayerSide::P2), 0);
+    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
+    assert_eq!(
+        state.detailed_side_state(PlayerSide::P2).machine_buffs.get(&21),
+        Some(&4)
+    );
+    assert_eq!(state.negative_status_stack_count(PlayerSide::P2), 0);
+}
+
+#[test]
 fn carry_weight_forward_counts_entangle_after_star_erosion() {
     let mut card = custom_card(10_010_031, 10_000_031, "荷重前行");
     card.defense = Some(11);

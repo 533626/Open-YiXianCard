@@ -3,7 +3,7 @@
 use super::{Element, PlayerSide, ReplayDetailedSideState, ReplayPlayer, ReplayState};
 use std::collections::BTreeMap;
 
-#[derive(Default, Clone, Copy, Debug)]
+#[derive(Default, Clone, Debug)]
 pub(super) struct BuffCounters {
     pub(super) momentum_agility_trigger: bool,
     pub(super) attacks_received: i64,
@@ -18,9 +18,10 @@ pub(super) struct BuffCounters {
     pub(super) star_forge_attack_bonus: i64,
     pub(super) chan_plus: i64,
     pub(super) chan_plus_triggered: i64,
+    pub(super) extra_buffs: BTreeMap<i64, i64>,
 }
 
-pub(super) const ZERO_BUFF_COUNTERS: BuffCounters = BuffCounters {
+pub(super) static ZERO_BUFF_COUNTERS: BuffCounters = BuffCounters {
     momentum_agility_trigger: false,
     attacks_received: 0,
     agility_gained: 0,
@@ -34,6 +35,7 @@ pub(super) const ZERO_BUFF_COUNTERS: BuffCounters = BuffCounters {
     star_forge_attack_bonus: 0,
     chan_plus: 0,
     chan_plus_triggered: 0,
+    extra_buffs: BTreeMap::new(),
 };
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
@@ -450,7 +452,16 @@ impl ReplayPlayer {
     }
 
     pub(super) fn machine_buffs_with(&self, diagnostic: &BuffCounters) -> BTreeMap<i64, i64> {
-        BTreeMap::from(self.machine_buff_entries(diagnostic))
+        let mut buffs = BTreeMap::from(self.machine_buff_entries(diagnostic));
+        for (&buff_id, &value) in &diagnostic.extra_buffs {
+            if value > 0 {
+                buffs
+                    .entry(buff_id)
+                    .and_modify(|existing| *existing += value)
+                    .or_insert(value);
+            }
+        }
+        buffs
     }
 }
 

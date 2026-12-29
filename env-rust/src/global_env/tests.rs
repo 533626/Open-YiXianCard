@@ -1726,6 +1726,8 @@ fn own_board_capture_does_not_change_battle_or_state() {
 mod extra {
     use super::*;
     include!("tests_extra.rs");
+    include!("tests_curiosity.rs");
+    include!("tests_baijia_draws.rs");
     include!("tests_no_season.rs");
 }
 

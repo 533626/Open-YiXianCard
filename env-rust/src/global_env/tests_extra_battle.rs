@@ -1216,6 +1216,79 @@ fn defer_talent_select_pauses_cleanly_before_post_refine_and_allows_talent_only_
 }
 
 #[test]
+fn blood_loss_counts_in_battle_debits_without_netting_heals() {
+    let mut cfg = config(19);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(1_000_002, 1).unwrap();
+    let mut m = attached_economy_match(cfg);
+    assert_eq!(m.seats[0].talents, [19]);
+    m.seats[0].blood_loss_counter = 17;
+    m.seats[0].grid = vec![2, 0, 0];
+    m.seats[1].grid = vec![2, 0, 0];
+    let f = m.build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1).unwrap();
+    assert_eq!(f.players.p1.talent_temp_datas["19"], 17);
+    let hand = m.seats[0].hand.len();
+    let mut winner = m.clone();
+    winner.apply_win(0, Some(99));
+    assert_eq!(winner.seats[0].blood_loss_counter, 0);
+    assert_eq!(winner.seats[0].hand.len(), hand + 1);
+    winner.apply_win(0, Some(105));
+    assert_eq!(winner.seats[0].blood_loss_counter, 0);
+    // A heal of 6 before a 26-point loss must not reduce the debit to 20.
+    m.seats[0].life = 57;
+    assert_eq!(m.apply_exact_battle_loss(0, 37, 26, None, false).unwrap(), 26);
+    assert_eq!(m.seats[0].blood_loss_counter, 7);
+    assert_eq!(m.seats[0].hand.len(), hand + 2);
+    // A separate 4-point battle cost followed by 31 damage counts as 35.
+    m.seats[0].life = 1;
+    m.seats[0].blood_loss_counter = 9;
+    assert_eq!(m.apply_exact_battle_loss(0, -34, 31, None, false).unwrap(), 31);
+    assert_eq!(m.seats[0].blood_loss_counter, 8);
+    assert_eq!(m.seats[0].hand.len(), hand + 4);
+}
+
+#[test]
+fn blood_victory_adds_five_to_progress_not_to_the_opponents_loss() {
+    use crate::matchmaking::MatchPair;
+    use yixian_engine::PlayerSide::P1;
+    let mut cfg = config(115);
+    cfg.season_mechanism = 10;
+    cfg.roster[0] = ProfileId::new(2_000_002, 1).unwrap();
+    cfg.roster[1] = ProfileId::new(1_000_002, 1).unwrap();
+    let mut m = attached_economy_match(cfg);
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![115];
+    let exp = m.seats[0].exp;
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].exp, exp + 1);
+    m.seats[0].blood_damage_counter = 22;
+    m.seats[1].life = 101;
+    m.seats[0].grid = vec![2, 0, 0];
+    m.seats[1].grid = vec![2, 0, 0];
+    let f = m.build_battle_fixture(0, 1, P1).unwrap();
+    let mut report = run_replay_fixture(&f).unwrap();
+    report.winner_side = P1;
+    report.final_life.as_mut().unwrap().p1 = m.seats[0].life;
+    report.final_life.as_mut().unwrap().p2 = 90;
+    let detail = report.life_detail.as_mut().unwrap();
+    detail.base_damage = 11;
+    detail.actual_dealt = 11;
+    let pair = MatchPair { p1: 0, p2: 1, is_mirror: false };
+    let hand = m.seats[0].hand.len();
+    let mut ai = m.clone();
+    m.settle_battle_summary(pair, P1, &report).unwrap();
+    assert_eq!((m.seats[1].life, m.seats[1].blood_loss_counter), (90, 11));
+    assert_eq!((m.seats[0].blood_damage_counter, m.seats[0].hand.len()), (10, hand + 1));
+
+    // Recorded AI boards have no after-battle blood progression.
+    ai.seats[0].replay_ai = true;
+    ai.seats[1].replay_ai = true;
+    ai.settle_battle_summary(pair, P1, &report).unwrap();
+    assert_eq!((ai.seats[1].life, ai.seats[1].blood_loss_counter), (90, 0));
+    assert_eq!((ai.seats[0].blood_damage_counter, ai.seats[0].hand.len()), (22, hand));
+}
+
+#[test]
 fn native_victory_blood_uses_base_damage_and_only_the_real_winner() {
     use crate::matchmaking::MatchPair;
     use yixian_engine::PlayerSide::P1;

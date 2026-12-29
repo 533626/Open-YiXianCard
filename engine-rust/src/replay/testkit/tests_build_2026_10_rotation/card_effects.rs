@@ -677,3 +677,17 @@ fn build_27685464_cards_4000063_and_4000091_use_consume_guaxiang_for_random() {
     let s91_31014 = run_case(&card_91, tape_91, 2, true, 0);
     assert_eq!((s91_31014.p1.core.anima, s91_31014.p1.astrology.hexagram), (0, 2));
 }
+
+#[test]
+fn card_4000063_counts_zero_attack_segment() {
+    // Card_4000063.cs calls src.Attack(context, num2) unconditionally even when
+    // num2 == 0, and CalculateAttack increments 323/493/326.
+    let card_63 = original(4_000_063);
+    let mut b = fixture(deck(card_63), deck(basic_attack()));
+    b.decision_tape = vec![1, 0];
+    let mut s = ReplayState::test_from_fixture(&b);
+    s.test_execute_one_card(PlayerSide::P1);
+    assert_eq!(s.p1.turn.turn_attack_segments, 2);
+    assert_eq!(s.p1.turn.battle_attack_segments_total, 2);
+    assert_eq!(s.p2.core.hp, 29);
+}

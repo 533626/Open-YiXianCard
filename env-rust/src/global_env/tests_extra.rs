@@ -594,8 +594,17 @@ fn comprehensive_talents_coverage_draws_breakthrough_and_locks() {
     assert_eq!(m.seats[0].curiosity_triggers, 1);
     assert_eq!(
         m.seats[0].hand.len(),
-        h_len_before + 1,
-        "curiosity draws surprise card"
+        h_len_before,
+        "curiosity replaces the outgoing card 1-for-1"
+    );
+    let reward_id = m.seats[0].hand[0];
+    let reward_base = crate::cards::base_id(reward_id);
+    let reward_card = m.cards.as_ref().unwrap().get(reward_id).unwrap();
+    assert!(
+        (33..=37).contains(&reward_base)
+            || reward_card.subcategory == crate::cards::SUBCAT_ARTIFACT
+            || reward_card.subcategory == crate::cards::SUBCAT_PET,
+        "unexpected curiosity reward {reward_id}"
     );
 
     m.seats[0].talents = vec![7];
@@ -1707,7 +1716,7 @@ fn non_battle_life_payments_trigger_talent_draws_and_recharge_7119() {
     s.xian_mo.counters.insert(7119, 1);
     let hand = s.hand.len();
     let chance = s.chance;
-    for (life, remainder, draws, chances) in [(33, 5, 0, 0), (23, 15, 0, 1), (8, 12, 1, 3)] {
+    for (life, remainder, draws, chances) in [(33, 5, 0, 0), (23, 15, 0, 2), (8, 12, 1, 5)] {
         m.step(0, GlobalAction::UseXianMo { strategy_id: 18004 })
             .unwrap();
         let s = &m.seats[0];

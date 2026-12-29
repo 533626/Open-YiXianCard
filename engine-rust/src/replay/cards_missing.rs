@@ -736,23 +736,29 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if self.decision_tape.is_empty() && self.synthetic_seed_for(actor_side).is_none() {
                     return Some(false);
                 }
-                let selected = self
-                    .consume_required_negative_status_decision()
-                    .or_else(|| {
-                        let index = self.consume_random_range_or_default_plain(
-                            actor_side,
-                            0,
-                            RANDOM_NEGATIVE_STATUSES.len() as i64 - 1,
-                            0,
-                        );
-                        RANDOM_NEGATIVE_STATUSES.get(index as usize).copied()
-                    });
-                if let Some(selected) = selected {
-                    self.add_actor_negative_status(
-                        opponent_side(actor_side),
-                        selected,
-                        param0(card),
+                let opp = opponent_side(actor_side);
+                let amount = param0(card);
+                if let Some(selected) = self.consume_required_negative_status_decision() {
+                    self.add_actor_negative_status(opp, selected, amount);
+                } else {
+                    let raw = self.consume_random_range_or_default_plain(
+                        actor_side,
+                        0,
+                        RANDOM_NEGATIVE_STATUSES.len() as i64 - 1,
+                        0,
                     );
+                    if let Some(&selected) = RANDOM_NEGATIVE_STATUSES.get(raw as usize) {
+                        self.add_actor_negative_status(opp, selected, amount);
+                    } else if raw > 0 && amount > 0 {
+                        // Card_6000007.cs:89 unconditionally executes
+                        // dst.ModifyBuffValue((BuffType)nextParam, otherParams[0])
+                        // when nextParam != -1. On drifted server tapes, nextParam
+                        // can be an undefined BuffType ID (e.g. 21) with no hooks
+                        // that still lands in battleTempData.buffs[nextParam].
+                        self.record_diagnostic(opp, |diag| {
+                            *diag.extra_buffs.entry(raw).or_insert(0) += amount;
+                        });
+                    }
                 }
                 Some(false)
             }

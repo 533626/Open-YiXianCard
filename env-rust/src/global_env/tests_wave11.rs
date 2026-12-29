@@ -81,6 +81,13 @@ fn wave11_23041_talent19_opens_pick_and_23068_cap_bonus() {
     m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 })
         .unwrap();
     assert_eq!(m.seats[0].hand.len(), hand0 + 1);
+    let next = m.seats[0].xian_mo.pending_card_pick.as_ref().unwrap();
+    assert_eq!(next.strategy_id, 23041);
+    assert!(next.candidates.iter().all(|&id| m.pools[0].as_ref().unwrap()
+        .live_entries().any(|entry| entry.card_id == id)));
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand.len(), hand0 + 2);
+    assert!(m.seats[0].xian_mo.pending_card_pick.is_none());
     let mut m = attached(11003);
     hold(&mut m, 0, 23068);
     m.seats[0].talents = vec![151];
@@ -126,8 +133,57 @@ fn pending_23041_resolves_after_the_last_copy_is_spent() {
         assert!(state.seats[0].xian_mo.pending_card_pick.is_none());
         assert_eq!(state.pools[0].as_ref().unwrap().remaining_total(), 0);
     }
-    assert_eq!(m.seats[0].hand, [last, -1, -1]);
-    assert_eq!(exchange.seats[0].hand, [-1, -1]);
+    // Both the stale first offer and the second draw pay the exhausted-pool fallback.
+    assert_eq!(m.seats[0].hand, [last, -1, -1, -1]);
+    assert_eq!(exchange.seats[0].hand, [-1, -1, -1]);
+}
+
+#[test]
+fn blood_loss_queues_behind_an_existing_pick_and_rechecks_stock() {
+    let mut m = attached(11002);
+    hold(&mut m, 0, 23041);
+    m.seats[0].talents = vec![19];
+    let mut entry = m.pools[0].as_ref().unwrap().live_entries()
+        .find(|e| e.card_id == 4_000_002).unwrap().clone();
+    entry.remaining = 1;
+    let mut pool = crate::card_pool::CardPool::from_entries(vec![entry], 11);
+    pool.unlock(2, None, 1);
+    m.pools[0] = Some(pool);
+    m.seats[0].hand.clear();
+    crate::xian_mo::open_static_pick(&mut m.seats[0].xian_mo, 136, vec![22]);
+    m.apply_life_damage(0, 18).unwrap();
+    m.apply_life_damage(0, 19).unwrap();
+    assert_eq!(m.seats[0].blood_loss_counter, 1);
+    assert!(m.seats[0].hand.is_empty());
+    assert!(m.step(0, GlobalAction::PickXianMoCard { choice_index: 1 }).is_err());
+    assert_eq!(m.seats[0].xian_mo.pending_card_pick.as_ref().unwrap().strategy_id, 136);
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].xian_mo.pending_card_pick.as_ref().unwrap().strategy_id, 23041);
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].hand, [22, 4_000_002, -1]);
+    assert!(m.seats[0].xian_mo.pending_card_pick.is_none());
+}
+
+#[test]
+fn blood_loss_counts_life_paid_instead_of_a_replacement_chance() {
+    let mut m = attached(27646);
+    hold(&mut m, 0, 30019);
+    let s = &mut m.seats[0];
+    s.talents = vec![19];
+    s.blood_loss_counter = 17;
+    s.first_replace_free = false;
+    s.chance = 3;
+    s.life = 20;
+    let hand = s.hand.len();
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    let s = &m.seats[0];
+    assert_eq!((s.life, s.chance, s.blood_loss_counter), (18, 3, 1));
+    assert_eq!(s.hand.len(), hand + 1);
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 30019 }).unwrap();
+    m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+    let s = &m.seats[0];
+    assert_eq!((s.life, s.chance, s.blood_loss_counter), (18, 2, 1));
+    assert_eq!(s.hand.len(), hand + 1);
 }
 
 #[test]

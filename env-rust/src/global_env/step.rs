@@ -223,11 +223,7 @@ impl MatchState {
                     GlobalError::Unmodeled("talent select needs an attached talent table".into())
                 })?;
                 let personal = s.talent_pool(self.config.season_mechanism);
-                let draw_effect = if personal.is_some() {
-                    crate::talents::no_season_draw(talent_table, picked)
-                } else {
-                    crate::talents::select_draw_effect(talent_table, picked)
-                };
+                let draw_effect = crate::talents::select_draw_effect(talent_table, picked);
                 let mut opportunity_grants = Vec::new();
                 if let Some(crate::talents::DrawEffectOnSelect::Opportunity(count, realm)) = draw_effect {
                     let cards = self.cards.as_ref().ok_or_else(|| {
@@ -272,7 +268,7 @@ impl MatchState {
                 // Check the pre-payment threshold even when exp also qualifies.
                 if s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
                     self.xianmo.as_deref(), &s.xian_mo, s.level, &self.levels,
-                ).is_some_and(|need| s.breakthrough_inputs(self.config.season_mechanism).1 >= need) {
+                ).is_some_and(|need| s.breakthrough_inputs().1 >= need) {
                     s.extra_max_hp += 1;
                 }
                 s.talents.push(picked);
@@ -447,13 +443,12 @@ impl MatchState {
                     if let Some(info) = table.find_by_talent_id(&[picked], 111) {
                         let s = &mut self.seats[seat];
                         if let Some(grant) = s.innate_element.as_deref().and_then(|element|
-                            crate::talents::innate_grant(info, element, personal.is_some()))
+                            crate::talents::innate_grant(info, element))
                         {
                             s.hand.push(grant);
                         }
                     }
-                    if table.held_has_talent_id(&[picked], 144) {
-                        let info = table.find_by_talent_id(&[picked], 144).unwrap();
+                    if let Some(info) = table.get(picked).filter(|info| matches!(info.talent_id, 144 | 258)) {
                         let count = info.other_params.first().copied().unwrap_or(1);
                         let min_realm = if info.desc.contains("筑基期以上") {
                             2
@@ -483,31 +478,13 @@ impl MatchState {
                     }
                     if table.held_has_talent_id(&[picked], 189) {
                         if let Some(cards) = &self.cards {
-                            let pool = personal.and(self.pools[seat].as_ref());
+                            let pool = self.pools[seat].as_ref();
                             Self::init_swords(&mut self.seats[seat], cards, self.config.seed, seat, pool);
                         }
                     }
-                    if let Some(count) = crate::talents::sword_offer_count(table, picked)
-                        .filter(|_| personal.is_some())
-                    {
-                        // TalentDesc_190's +1 is already in immediate_gains.
+                    if let Some(count) = crate::talents::sword_offer_count(table, picked) {
+                        // 190 adds a lesson, not a random draw from the live deck.
                         self.offer_sword(seat, count);
-                    } else if table.held_has_talent_id(&[picked], 190) {
-                        // TalentDesc_190's +1 exp is already applied by `immediate_gains_with_physique_cap`.
-                        if let Some(ct) = &self.cards {
-                            let names = ct.names_by_id();
-                            if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                if let Some(drawn) = pool.draw_talent(personal, |cid| {
-                                    ct.realm(cid) >= 3
-                                        && names
-                                            .get(&cid)
-                                            .map(|n| n.contains('剑'))
-                                            .unwrap_or(false)
-                                }) {
-                                    self.seats[seat].hand.push(drawn);
-                                }
-                            }
-                        }
                     }
                     if let Some(draw_fx) = draw_effect {
                         let sect = self.seats[seat].profile.character_id / 1_000_000;
@@ -774,14 +751,6 @@ impl MatchState {
                     }
                     let lvl = self.seats[seat].level;
                     if (3..=5).contains(&lvl) {
-                        if personal.is_some() {
-                            let s = &mut self.seats[seat];
-                            if let Some(&extra) = s.xian_mo.wujian_learned.get(s.wujian_cards.len()) {
-                                if self.cards.as_ref().is_some_and(|ct| ct.realm(extra) == lvl) {
-                                    s.hand.push(extra);
-                                }
-                            }
-                        }
                         let card = self.seats[seat].wujian_cards[(lvl - 3) as usize];
                         if card != 0 {
                             let grant = if self.seats[seat].xian_mo.held().contains(&23077) {
@@ -1306,7 +1275,10 @@ impl MatchState {
                 }
             }
             GlobalAction::Replace { hand_index } => {
+                let before = self.seats[seat].life;
                 self.step_replace(seat, hand_index)?;
+                // Active 30019 can spend life instead of one chance.
+                self.trigger_life_loss_since(seat, before);
             }
             GlobalAction::Feed { hand_index, .. } => self.step_feed(seat, hand_index, None)?,
             GlobalAction::FuseLinked { source, target } => {
@@ -1351,6 +1323,7 @@ impl MatchState {
             }
             GlobalAction::PickXianMoCard { choice_index } => {
                 self.step_pick_xian_mo_card(seat, choice_index)?;
+                self.resume_blood_picks(seat);
             }
             GlobalAction::RefreshXianMoStrategy { choice_index } => {
                 self.step_refresh_xian_mo_strategy(seat, choice_index)?;

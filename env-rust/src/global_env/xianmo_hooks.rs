@@ -85,34 +85,32 @@ impl MatchState {
             s.first_replace_free = false;
         }
         s.hand.remove(hand_index);
-        s.chance += gain;
-        if crate::cards::base_id(card) == 22 {
-            if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 104)) {
-                s.chance += info.other_params.get(1).copied().unwrap_or_default();
-            }
-        }
-        if self.seats[seat].chance <= 0 {
-            if let Some(table_t) = &self.talents {
-                if let Some(info) =
-                    table_t.find_by_talent_id(&self.seats[seat].talents, 129)
-                {
-                    let cap = info.other_params.first().copied().unwrap_or(9)
-                        + self.seats[seat].xian_mo.curiosity_cap_bonus;
-                    if self.seats[seat].curiosity_triggers < cap {
-                        self.seats[seat].curiosity_triggers += 1;
-                        self.seats[seat].chance += 1;
-                        let sect_id = self.seats[seat].profile.character_id / 1_000_000;
-                        let career_id = self.seats[seat].career_id;
-                        let lvl = self.seats[seat].level;
-                        if let Some(Some(p)) = self.pools.get_mut(seat) {
-                            if let Some(surprise) = p.draw_any(sect_id, career_id, lvl) {
-                                self.seats[seat].hand.push(surprise);
-                            }
-                        }
-                    }
+        let family = crate::cards::base_id(card);
+        // Practice and analogy refund before the zero-chance check.
+        // 融汇宝珠, 玄冥之水 and 算无遗策 pay out after that check.
+        let late = if matches!(family, 421 | 155) { gain } else { 0 };
+        s.chance += gain - late;
+        let strategy_refund = if family == 22 {
+            self.talents.as_ref()
+                .and_then(|t| t.find_by_talent_id(&s.talents, 104))
+                .and_then(|info| info.other_params.get(1).copied())
+                .unwrap_or_default()
+        } else { 0 };
+        let mut surprise = None;
+        if s.chance == 0 {
+            if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 129)) {
+                let cap = info.other_params.first().copied().unwrap_or(9) + s.xian_mo.curiosity_cap_bonus;
+                if s.curiosity_triggers < cap {
+                    s.curiosity_triggers += 1;
+                    s.chance += 1;
+                    let seed = stream_seed(self.config.seed, seat, self.round,
+                        &format!("curiosity:{}", s.curiosity_triggers));
+                    surprise = Some(curiosity::reward(table, card, s.level, seed,
+                        s.curiosity_triggers == cap && !s.received_catnip_by_exchange));
                 }
             }
         }
+        s.chance += late + strategy_refund;
         let prefer_realm_7108 = self.seats[seat].xian_mo.held().contains(&7108)
             && !was_free
             && chance_before == 1;
@@ -120,10 +118,10 @@ impl MatchState {
             && self.seats[seat].xian_mo.prefer_realm_round == self.round;
         let prefer_career_xianmo = self.seats[seat].xian_mo.prefer_career_remaining > 0
             && self.seats[seat].xian_mo.prefer_career_round == self.round;
-        if prefer_realm_xianmo {
+        if prefer_realm_xianmo && surprise.is_none() {
             self.seats[seat].xian_mo.prefer_realm_remaining -= 1;
         }
-        if prefer_career_xianmo {
+        if prefer_career_xianmo && surprise.is_none() {
             self.seats[seat].xian_mo.prefer_career_remaining -= 1;
         }
         let is_first_exchange = self.seats[seat].xian_mo.replaced_round != self.round;
@@ -135,7 +133,9 @@ impl MatchState {
         let sect = self.seats[seat].profile.character_id / 1_000_000;
         let career = self.seats[seat].career_id;
         let level = self.seats[seat].level;
-        let generated: Option<i64> = if self.seats[seat].xian_mo.armed_7081 {
+        let generated: Option<i64> = if surprise.is_some() {
+            surprise
+        } else if self.seats[seat].xian_mo.armed_7081 {
             let elem = table
                 .get(card)
                 .and_then(crate::xian_mo::wuxing_element_index);
@@ -318,6 +318,9 @@ impl MatchState {
             self.seats[seat]
                 .hand
                 .push(pool.exchange_ordinary(sect, career, level, is_first_exchange));
+        }
+        if self.seats[seat].hand.last().is_some_and(|&id| crate::cards::base_id(id) == 34) {
+            self.seats[seat].received_catnip_by_exchange = true;
         }
         if table.card_type(card) != crate::cards::CARD_TYPE_CHANGE || gain > 0 {
             *self.seats[seat].perms.entry("10000".into()).or_default() += 1;
@@ -875,19 +878,21 @@ impl MatchState {
         choice_index: usize,
     ) -> GlobalResult<()> {
         let peeked = self.seats[seat].xian_mo.pending_card_pick.clone();
-        if self.config.season_mechanism == NO_SEASON_MECHANISM {
-            if let Some(p) = peeked.as_ref().filter(|p| p.strategy_id == 190) {
-                let &chosen = p.candidates.get(choice_index).ok_or_else(|| {
-                    GlobalError::IllegalAction("sword choice out of range".into())
-                })?;
-                let s = &mut self.seats[seat];
-                s.xian_mo.wujian_learned.push(chosen);
-                if self.cards.as_ref().is_some_and(|ct| ct.realm(chosen) <= s.level) {
-                    s.hand.push(chosen);
-                }
-                s.xian_mo.pending_card_pick = None;
-                return Ok(());
+        if let Some(p) = peeked.as_ref().filter(|p| p.strategy_id == 190) {
+            let &chosen = p.candidates.get(choice_index).ok_or_else(|| {
+                GlobalError::IllegalAction("sword choice out of range".into())
+            })?;
+            let s = &mut self.seats[seat];
+            s.xian_mo.wujian_learned.push(chosen);
+            if self.cards.as_ref().is_some_and(|ct| ct.realm(chosen) <= s.level) {
+                s.hand.push(chosen);
+            } else {
+                // Release this exact choice on reaching its realm. Other lessons
+                // (e.g. 7015) may already occupy the fourth learned-sword slot.
+                s.daoyun_owed.push(chosen);
             }
+            s.xian_mo.pending_card_pick = None;
+            return Ok(());
         }
         if self.config.season_mechanism != XIAN_MO_SEASON_MECHANISM
             && !peeked.as_ref().is_some_and(|p| p.strategy_id == 136)

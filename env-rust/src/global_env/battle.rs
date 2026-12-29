@@ -284,8 +284,7 @@ impl MatchState {
         };
         let (xian_mo_strategies, xian_mo_temp_datas) =
             crate::xian_mo::combat_strategies(&s.xian_mo, recorded)?;
-        let no_season = self.config.season_mechanism == NO_SEASON_MECHANISM;
-        let mark = if no_season { s.innate_element.as_deref() } else { None };
+        let mark = s.innate_element.as_deref();
         let mut player = yixian_engine::FixturePlayer {
             level: s.level,
             base_max_hp,
@@ -325,6 +324,9 @@ impl MatchState {
                     tt.insert("183".to_string(), s.physique_cap_wins);
                 }
                 if let Some(table) = &self.talents {
+                    if table.held_has_talent_id(&s.talents, 19) {
+                        tt.insert("19".to_string(), s.blood_loss_counter);
+                    }
                     if table.held_has_talent_id(&s.talents, 114) {
                         tt.insert("114".to_string(), s.blood_damage_counter);
                     }
@@ -346,7 +348,7 @@ impl MatchState {
                 let mut tcp = std::collections::BTreeMap::new();
                 // BattleCharacter.GetLingWuCards reads 189.commonParams when
                 // 192 is active. Only a real fight or the owner gets the list.
-                if no_season && hand_override.is_none() && s.talents.contains(&192)
+                if hand_override.is_none() && s.talents.contains(&192)
                     && !s.xian_mo.wujian_learned.is_empty()
                 {
                     tcp.insert("189".into(), s.xian_mo.wujian_learned.clone());
@@ -497,10 +499,8 @@ impl MatchState {
             if let Some(temp) = snap.talent_temp_datas {
                 s.physique_cap_wins = temp.get("183").copied().unwrap_or(0);
                 s.blood_damage_counter = temp.get("114").copied().unwrap_or(0);
-                if self.config.season_mechanism == NO_SEASON_MECHANISM {
-                    s.blood_loss_counter = temp.get("19").copied().unwrap_or(0);
-                    s.loss_chance_counter = temp.get("151").copied().unwrap_or(0);
-                }
+                s.blood_loss_counter = temp.get("19").copied().unwrap_or(0);
+                s.loss_chance_counter = temp.get("151").copied().unwrap_or(0);
             }
             s.hand = hand;
             if snap.character_id > 0 {
@@ -1251,6 +1251,9 @@ impl MatchState {
     }
 
     pub(crate) fn trigger_blood_damage(&mut self, seat: usize, base: i64) {
+        if self.seats[seat].replay_ai && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
+            return;
+        }
         if let Some(table) = &self.talents {
             let s = &mut self.seats[seat];
             if let Some(info) = table.find_by_talent_id(&s.talents, 114) {
@@ -1261,6 +1264,7 @@ impl MatchState {
                         .and_then(|t| t.other_params.first())
                         .copied()
                         .unwrap_or(0);
+                    // 115 advances 114 only. It does not change the loser's debit.
                     s.blood_damage_counter += base + bonus;
                     let draws = s.blood_damage_counter / threshold;
                     if draws > 0 {

@@ -36,3 +36,17 @@ cargo run --release --locked --manifest-path engine-rust/Cargo.toml --bin replay
 3. **7149（开战体魄）**：客户端读上轮体魄；排位服务端对非镜像读开战天赋生效后的体魄。
 4. **31001**：客户端扫描当前前 2/4 格（临时牌覆盖时可能匹配自身）；排位模式按实际装备牌判断。
 5. **27023 与转势**：客户端在非李㵘（`4000005`）处空引用跳过崩拳加成清理；排位模式照常清理。
+6. **轰雷掣电（4000063）**：27685464 客户端按 `ConsumeGuaXiangForRandom()` 返回值返还灵气（含 `31014` 耗灵气转卦象）；排位服务端仍按随机前 `HasBuff(GuaXiang)` 判断（同 27644787）。
+
+## Contributing
+
+本仓库是私有开发仓库的**单向导出仓库**（私有仓库保留原版取证语料、自动化验证与训练代码，公开树按清单自动导出）。
+
+非常欢迎提交 Issue 与 Pull Request：
+- 被采纳的 PR 会保留原作者署名 cherry-pick / 移植回私有 `main`，通过全套 Rust 测试、导出门禁与回放校验后，经自动导出提交同步回本仓库并关闭 PR；
+- 公开导出提交会自动附带 `Co-authored-by:` 署名，确保贡献者在 GitHub 贡献记录中正常显示。
+
+### 贡献者与致谢
+
+- **sharpobject**：PR #1（按顺序维护门派与副职牌池），以及持续维护 Hugging Face 对局数据集 [sharpobject/yxp_replays](https://huggingface.co/datasets/sharpobject/yxp_replays)。
+- **Airexplosion**：PR #3（`replay_import` 可选 `--ranked-server` 排位复演模式）、PR #5（补齐百家开局/突破仙命、好奇心、血脉潜能与后期发牌规则）。

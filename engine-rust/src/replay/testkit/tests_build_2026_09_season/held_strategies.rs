@@ -376,6 +376,14 @@ fn fire_seals_gain_def_and_reduce_life_by_anima_after_play_from_round_six() {
         assert_eq!(state.p1.core.defense, 3 + expected);
         assert_eq!((state.p2.core.hp, state.p2.core.max_hp), (30 - expected, 30 - expected));
     }
+    // XianMoStrategyFunctions.cs:2307 guards 31033 with !context.isTempCard.
+    let mut temp_state = ReplayState::test_from_fixture(&battle);
+    temp_state.battle_round = Some(6);
+    temp_state.p1.core.anima = 2;
+    temp_state.p1.core.defense = 3;
+    temp_state.apply_verified_xian_mo_after_card(PlayerSide::P1, 0, &fire, true);
+    assert_eq!(temp_state.p1.core.defense, 3);
+    assert_eq!((temp_state.p2.core.hp, temp_state.p2.core.max_hp), (30, 30));
 }
 
 #[test]

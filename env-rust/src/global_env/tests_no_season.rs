@@ -58,13 +58,26 @@ fn same_realm_and_surprise_deplete_only_the_actors_pool() {
     assert_eq!(m.cards.as_ref().unwrap().realm(m.seats[0].hand[0]), 3);
     assert_eq!(m.seats[1].curiosity_triggers, 1);
     assert_eq!(m.seats[1].chance, 1);
-    for (i, mut stock) in old.into_iter().enumerate() {
-        assert_eq!(m.seats[i].hand.len(), 1 + i);
-        for c in &m.seats[i].hand {
-            *stock.get_mut(c).unwrap() -= 1;
-        }
-        assert_eq!(pool(&m, i), stock);
+    assert_eq!(m.seats[0].hand.len(), 1);
+    let mut stock0 = old[0].clone();
+    *stock0.get_mut(&m.seats[0].hand[0]).unwrap() -= 1;
+    assert_eq!(pool(&m, 0), stock0);
+    // Seat 1's curiosity reward is generated 1-for-1 without drawing from the pool.
+    assert_eq!(m.seats[1].hand.len(), 1);
+    let reward1 = m.seats[1].hand[0];
+    let card1 = m.cards.as_ref().unwrap().get(reward1).unwrap();
+    assert!(
+        (33..=37).contains(&crate::cards::base_id(reward1))
+            || card1.subcategory == crate::cards::SUBCAT_ARTIFACT
+            || card1.subcategory == crate::cards::SUBCAT_PET
+    );
+    let mut stock1 = old[1].clone();
+    let debit = crate::cards::replace_pool_debit(m.cards.as_ref().unwrap(), 2, m.config.season_mechanism);
+    if debit > 0 {
+        let key = crate::cards::pool_key(m.cards.as_ref().unwrap(), 2, m.config.season_mechanism);
+        *stock1.get_mut(&key).unwrap() -= debit;
     }
+    assert_eq!(pool(&m, 1), stock1);
     assert_eq!(m.pending_round_invalid, 0);
 }
 

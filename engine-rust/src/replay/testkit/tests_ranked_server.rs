@@ -157,3 +157,45 @@ fn strategy_30014_consumes_echo_buff_in_both_modes() {
         );
     }
 }
+
+#[test]
+fn card_4000063_checks_pre_roll_hexagram_only_for_ranked_server() {
+    let cast = |ranked, xianmo_31014: bool, zm_stars: i64, hexagram: i64, anima: i64| {
+        let mut battle = fixture(ranked);
+        battle.source.as_mut().unwrap().round = Some(10);
+        battle.decision_tape = vec![13, 13];
+        battle.players.p1.cards[0] = original_card(4_010_063);
+        battle.players.p1.initial_anima = anima;
+        if xianmo_31014 {
+            battle.players.p1.xian_mo_strategies = vec![31014];
+        }
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.battle_round = Some(10);
+        state.p1.astrology.hexagram = hexagram;
+        if zm_stars > 0 {
+            state.p1.astrology.zi_mang_xing_bao = 1;
+            state.p1.astrology.star_power = zm_stars;
+        }
+        state.test_execute_one_card(P1);
+        (
+            state.p1.core.anima,
+            state.p1.astrology.hexagram,
+            state.p1.astrology.star_power,
+        )
+    };
+
+    // Under 31014 with no hexagram: client (Build 27685464) refunds +1 anima per
+    // hit via ConsumeGuaXiangForRandom(); ranked server (Build 27644787) checks
+    // pre-roll HasBuff(GuaXiang) and spends both anima without refund.
+    assert_eq!(cast(false, true, 0, 0, 2), (2, 0, 0));
+    assert_eq!(cast(true, true, 0, 0, 2), (0, 0, 0));
+
+    // Under ZiMangXingBao with star power and hexagram: client returns false
+    // without refunding anima; ranked server saw pre-roll hexagram and refunds.
+    assert_eq!(cast(false, false, 2, 1, 0), (0, 1, 0));
+    assert_eq!(cast(true, false, 2, 1, 0), (2, 1, 0));
+
+    // With ordinary hexagram stacks, both modes refund +1 anima per hit.
+    assert_eq!(cast(false, false, 0, 2, 0), (2, 0, 0));
+    assert_eq!(cast(true, false, 0, 2, 0), (2, 0, 0));
+}

@@ -1,6 +1,8 @@
 //! Battle life settlement, life costs and their downstream effects.
 
-use crate::global_env::{stream_seed, GamePhase, GlobalError, GlobalResult, MatchState};
+use crate::global_env::{
+    stream_seed, GamePhase, GlobalError, GlobalResult, MatchState, XIAN_MO_SEASON_MECHANISM,
+};
 
 impl MatchState {
     /// In normal games use the engine's unmodified debit. Preserve the
@@ -145,6 +147,7 @@ impl MatchState {
         survival: Option<i64>,
         jiangsha: bool,
     ) -> GlobalResult<i64> {
+        let spent_in_combat;
         {
             let s = self
                 .seats
@@ -156,6 +159,9 @@ impl MatchState {
             if s.xian_mo.held().contains(&23040) {
                 s.xian_mo.curiosity_cap_bonus += 1;
             }
+            // Undo only the settlement debit. A prior heal must not reduce
+            // that debit, and an in-battle cost is not damage by the winner.
+            spent_in_combat = s.life - (end_life + actual_dealt);
             s.life = end_life;
             if jiangsha {
                 s.jiangsha_used = true;
@@ -166,6 +172,9 @@ impl MatchState {
                 }
                 s.life_lock_used = true;
             }
+        }
+        if spent_in_combat > 0 {
+            self.trigger_blood_loss(seat, spent_in_combat, true);
         }
         self.life_loss_downstream(seat, actual_dealt, true);
         // Native replay AI seats consume the lock, but the replay window
@@ -295,102 +304,102 @@ impl MatchState {
     fn life_loss_downstream(&mut self, seat: usize, dealt: i64, combat: bool) {
         // See 2026-11-campaign-sim-evidence: 151 accumulates across losses,
         // and the 19 combat draw does not block the regular settlement deal.
-        let normal = self.config.season_mechanism == crate::global_env::NO_SEASON_MECHANISM;
         self.accum_threshold_draws(seat, dealt, 30002, 25);
         let Some(table) = &self.talents else { return };
         if let Some(n) = crate::talents::chance_per_life_lost(table, &self.seats[seat].talents) {
             if n > 0 {
-                let granted = if normal {
-                    let counter = &mut self.seats[seat].loss_chance_counter;
-                    let total = *counter + dealt;
-                    *counter = total % n;
-                    total / n
-                } else {
-                    dealt / n
-                };
+                let counter = &mut self.seats[seat].loss_chance_counter;
+                let total = *counter + dealt;
+                *counter = total % n;
+                let granted = total / n;
                 self.seats[seat].chance += granted;
                 if self.seats[seat].xian_mo.held().contains(&23068) {
                     self.seats[seat].xian_mo.physique_cap_bonus += granted;
                 }
             }
         }
-        if let Some(info) = table.find_by_talent_id(&self.seats[seat].talents, 19) {
-            let threshold = info.other_params.first().copied().unwrap_or(18);
-            if threshold > 0 {
-                self.seats[seat].blood_loss_counter += dealt;
-                let draws = self.seats[seat].blood_loss_counter / threshold;
-                if draws > 0 {
-                    self.seats[seat].blood_loss_counter %= threshold;
-                    if self.seats[seat].xian_mo.held().contains(&7119) {
-                        *self.seats[seat]
-                            .xian_mo
-                            .counters
-                            .entry(7119)
-                            .or_insert(0) -= draws;
-                    }
-                    let mut opened = false;
-                    if self.seats[seat].xian_mo.held().contains(&23041)
-                        && self.seats[seat].xian_mo.pending_card_pick.is_none()
-                    {
-                        let count = self
-                            .xianmo
-                            .as_ref()
-                            .and_then(|t| t.strategy(23041))
-                            .and_then(|r| r.count_param)
-                            .unwrap_or(3)
-                            .max(1) as usize;
-                        let level = self.seats[seat].level;
-                        let mut rng = crate::offers::OfferRng::new(stream_seed(
-                            self.config.seed,
-                            seat,
-                            self.round,
-                            "talent19pick",
-                        ));
-                        let sect = self.seats[seat].profile.character_id / 1_000_000;
-                        let career = self.seats[seat].pool_career();
-                        let candidates = {
-                            let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
-                            match pool {
-                                Some(pool) => {
-                                    let avail: Vec<i64> = pool.live_entries()
-                                        .filter(|e| {
-                                            e.min_realm == level
-                                                && ((e.sect == Some(sect) && e.career.is_none())
-                                                    || (career.is_some() && e.career == career))
-                                        })
-                                        .map(|e| e.card_id)
-                                        .collect();
-                                    rng.sample_without_replacement(&avail, count)
-                                }
-                                None => Vec::new(),
-                            }
-                        };
-                        if !candidates.is_empty() {
-                            self.seats[seat].xian_mo.pending_card_pick =
-                                Some(crate::xian_mo::PendingXianMoCardPick {
-                                    strategy_id: 23041,
-                                    candidates,
-                                    remove_from_pool: true,
-                                    grant_star_override: None,
-                                });
-                            opened = true;
-                        }
-                    }
-                    if !opened {
-                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            let sect = self.seats[seat].profile.character_id / 1_000_000;
-                            let career = self.seats[seat].career_id;
-                            let level = self.seats[seat].level;
-                            for _ in 0..draws {
-                                self.seats[seat].hand.push(pool.ordinary(sect, career, level));
-                                if normal && combat {
-                                    self.seats[seat].battle_field_grants += 1;
-                                }
-                            }
-                        }
-                    }
-                }
+        self.trigger_blood_loss(seat, dealt, combat);
+    }
+
+    fn trigger_blood_loss(&mut self, seat: usize, lost: i64, combat: bool) {
+        let s = &mut self.seats[seat];
+        // The recorded Baijia AI seats keep their opening counters on both sides.
+        if lost <= 0
+            || (combat && s.replay_ai && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM)
+        {
+            return;
+        }
+        let Some(threshold) = self
+            .talents
+            .as_ref()
+            .and_then(|t| t.find_by_talent_id(&s.talents, 19))
+            .and_then(|info| info.other_params.first().copied())
+            .filter(|&n| n > 0)
+        else {
+            return;
+        };
+        s.blood_loss_counter += lost;
+        let draws = s.blood_loss_counter / threshold;
+        s.blood_loss_counter %= threshold;
+        if draws == 0 {
+            return;
+        }
+        if s.xian_mo.held().contains(&7119) {
+            *s.xian_mo.counters.entry(7119).or_default() -= draws;
+        }
+        if s.xian_mo.held().contains(&23041) {
+            s.xian_mo.pending_blood_realms.extend((0..draws).map(|_| s.level));
+            self.resume_blood_picks(seat);
+        } else if let Some(Some(pool)) = self.pools.get_mut(seat) {
+            let sect = s.profile.character_id / 1_000_000;
+            for _ in 0..draws {
+                s.hand.push(pool.ordinary(sect, s.career_id, s.level));
             }
+            if combat {
+                s.battle_field_grants += draws as usize;
+            }
+        }
+    }
+
+    pub(in crate::global_env) fn resume_blood_picks(&mut self, seat: usize) {
+        let s = &mut self.seats[seat];
+        while s.xian_mo.pending_card_pick.is_none() {
+            let Some(level) = s.xian_mo.pending_blood_realms.pop_front() else { break };
+            let Some(Some(pool)) = self.pools.get_mut(seat) else { continue };
+            let sect = s.profile.character_id / 1_000_000;
+            let career = s.pool_career();
+            let available: Vec<_> = pool
+                .live_entries()
+                .filter(|e| {
+                    e.min_realm == level
+                        && ((e.sect == Some(sect) && e.career.is_none())
+                            || (career.is_some() && e.career == career))
+                })
+                .map(|e| e.card_id)
+                .collect();
+            if available.is_empty() {
+                s.hand.push(pool.ordinary(sect, s.career_id, level));
+                continue;
+            }
+            let count = self
+                .xianmo
+                .as_ref()
+                .and_then(|t| t.strategy(23041))
+                .and_then(|r| r.count_param)
+                .unwrap_or(3)
+                .max(1) as usize;
+            // Vary successive rolls even if taking a copy did not remove a
+            // card name from the live entries. A single pick keeps its seed.
+            let seed = stream_seed(self.config.seed, seat, self.round, "talent19pick");
+            let mut rng = crate::offers::OfferRng::new(
+                seed.wrapping_add(s.xian_mo.pending_blood_realms.len() as u64),
+            );
+            s.xian_mo.pending_card_pick = Some(crate::xian_mo::PendingXianMoCardPick {
+                strategy_id: 23041,
+                candidates: rng.sample_without_replacement(&available, count),
+                remove_from_pool: true,
+                grant_star_override: None,
+            });
         }
     }
 
@@ -487,6 +496,10 @@ impl MatchState {
         }
         if let Some(end) = exact_end {
             if !self.seats[seat].eliminated {
+                let spent = self.seats[seat].life - end;
+                if spent > 0 {
+                    self.trigger_blood_loss(seat, spent, true);
+                }
                 self.seats[seat].life = end;
                 self.eliminate_if_dead(seat);
                 self.settle_match_end();
