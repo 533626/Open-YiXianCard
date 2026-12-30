@@ -408,12 +408,28 @@ fn wave9_active_prefers_transform_and_removals() {
         assert_eq!(hand, vec![1000007, 8000002]);
         assert_eq!(state.temp_datas.get(&26005), Some(&1000007));
         let mut state2 = held_state(26005);
-        let mut hand2: Vec<i64> = vec![46];
+        let mut hand2: Vec<i64> = vec![];
         let mut rng2 = crate::offers::OfferRng::new(1);
         assert!(matches!(
             use_with(&t, &mut state2, 5, 26005, &mut chance, &mut life, &mut extra, &mut hand2, &mut exp, &mut grid, Some(&mut pool), Some(&cards), 1, &mut rng2),
             Err(GlobalError::IllegalAction(_))
         ));
+        for id in [12, 46] {
+            let mut jar = held_state(26005);
+            let mut special = vec![id];
+            let mut activate = |state: &mut XianMoState, round, hand: &mut Vec<i64>| {
+                use_with(&t, state, round, 26005, &mut chance, &mut life, &mut extra, hand, &mut exp,
+                    &mut grid, Some(&mut pool), Some(&cards), 1, &mut rng2)
+            };
+            activate(&mut jar, 3, &mut special).unwrap();
+            assert_eq!(jar.counters[&26005], 3);
+            assert_eq!(jar.temp_datas.get(&26005).copied().unwrap_or(0), 0);
+            assert_eq!(special, [id]);
+            assert!(activate(&mut jar, 4, &mut special).is_err());
+            activate(&mut jar, 12, &mut special).unwrap();
+            assert!(special.is_empty());
+            assert_eq!(jar.temp_datas[&26005], id);
+        }
     }
     {
         let mut state = held_state(7075);
