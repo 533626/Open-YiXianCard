@@ -5,13 +5,9 @@
 //! upgrade), `7038` / `7011` (post-battle hooks, called from
 //! `global_env/battle.rs`), and the `8006` 灵宠之力 round-start
 //! transform + `effectRound` Lv2 upgrade (called from
-//! `round.rs`). All transforms replace the source hand card with a
-//! pool card (consuming one pool copy) and keep hand size
-//! unchanged; the pick among eligible copies is uniform via the round
-//! RNG, mirroring the trait-draw model. A missing source is
-//! `IllegalAction` (client gate); a missing destination leaves the
-//! source unchanged (the use/cooldown is still consumed, mirroring
-//! trait-draw partials).
+//! `round.rs`). Hand size is unchanged. 16023 generates a second-star
+//! card, and 26003 can spend its cooldown with only career cards in
+//! hand. Neither operation consumes stock.
 //!
 //! Evidence: `XianMoStrategyConfig` + `localization.json`
 //! `XianMoStrategyDesc_*` and `UseXianMoStrategyPanel.CanUseXianMoStrategy`
@@ -199,9 +195,13 @@ pub fn apply_transform_cooldown(
                     "xianmo 16023 needs a career card in hand".into(),
                 ));
             };
-            // Generation may reach a locked realm and does not draw from a pile.
+            // S10: prefer Jindan and above only within the player's realm.
+            let family = |c| crate::cards::pool_key(table, c, crate::global_env::XIAN_MO_SEASON_MECHANISM);
+            let source = family(hand[slot]);
             let mut candidates: Vec<_> = pool.entries.iter().enumerate()
-                .filter(|(i, e)| pool.belongs(*i) && table.contains(e.card_id + 10_000)
+                .filter(|(i, e)| pool.in_catalog(*i) && e.min_realm <= level
+                    && crate::cards::card_star(e.card_id) == 1 && family(e.card_id) != source
+                    && table.get(e.card_id + 10_000).is_some_and(|c| c.realm <= level)
                     && table.get(e.card_id).is_some_and(|c| !c.hidden && c.owner.is_none()))
                 .map(|(_, e)| (e.card_id, e.min_realm))
                 .collect();
@@ -238,14 +238,18 @@ pub fn apply_transform_cooldown(
         }
         26003 => {
             let table = cards_required(cards, 26003)?;
-            let pool = pool_required(pool, 26003)?;
             let Some(slot) = rightmost_hand_slot(hand, |c| {
                 table.get(c).map(|i| i.sect.is_some()).unwrap_or(false)
             }) else {
+                if !hand.is_empty() && hand.iter().all(|&c| table.get(c).is_some_and(|i| i.career.is_some())) {
+                    state.counters.insert(strategy_id, round as i64);
+                    return Ok(());
+                }
                 return Err(GlobalError::IllegalAction(
                     "xianmo 26003 needs a sect card in hand".into(),
                 ));
             };
+            let pool = pool_required(pool, 26003)?;
             let source = hand[slot];
             let source_base = crate::cards::base_id(source);
             let star_off = (crate::cards::card_star(source) - 1) * 10_000;

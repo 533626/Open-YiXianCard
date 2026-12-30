@@ -43,7 +43,12 @@ impl CardPool {
     }
 
     pub(crate) fn belongs(&self, i: usize) -> bool {
-        self.order.level == 0 || self.native(i) || self.foreign_copies.contains_key(&i)
+        self.in_catalog(i) || self.foreign_copies.contains_key(&i)
+    }
+
+    // Generated cards use the seat's catalog, without foreign physical copies.
+    pub(crate) fn in_catalog(&self, i: usize) -> bool {
+        self.order.level == 0 || self.native(i)
     }
 
     fn native(&self, i: usize) -> bool {
