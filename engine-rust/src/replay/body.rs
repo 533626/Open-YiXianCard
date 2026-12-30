@@ -250,6 +250,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_configured_physique(actor_side, card);
                 self.actor_mut(actor_side).fate.mystic_heart_enter_profound +=
                     other_param(card, 1).max(0);
+                if self.resonance_active(actor_side, 135, 10) {
+                    self.actor_mut(actor_side).fate.resonance_mystic_heart_enter_profound += 1;
+                    self.actor_mut(opponent_side(actor_side)).fate.resonance_mystic_heart_enter_profound += 1;
+                }
             }
             82 => {
                 // 万玄破魔掌 Card_82.cs: ModifyTiPo(physique) → 每有
@@ -673,6 +677,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn apply_fate_strategy_stance_switch(&mut self, actor_side: PlayerSide) -> bool {
+        if self.resonance_active(actor_side, 94, 6) && !self.has_locked_li_stance(actor_side) {
+            if self.actor(actor_side).beng.gun_stance > 0 {
+                self.gain_defense(actor_side, 5);
+            } else if self.actor(actor_side).beng.quan_stance > 0 {
+                self.apply_physique_amount(actor_side, 2);
+            }
+        }
         let mut handled = false;
         if self
             .actor(actor_side)

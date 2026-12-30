@@ -10,6 +10,7 @@ impl MatchState {
             .ok_or_else(|| GlobalError::IllegalAction("match already ended".into()))?;
         if next == GamePhase::Battle {
             self.record_2014_battle_entry();
+            self.record_30021_battle_entry();
             self.record_23086_battle_entry()?;
         }
         if next == GamePhase::RoundSettle {
@@ -35,16 +36,20 @@ impl MatchState {
     pub fn effective_hand_cap_for_seat(&self, seat: usize) -> usize {
         let s = &self.seats[seat];
         let base = crate::xian_mo::effective_hand_cap(self.xianmo.as_deref(), &s.xian_mo);
+        // 10044 already includes the 29001/23049 hand allowance.
         let bonus = s.perms.get(super::HAND_CAP_BONUS).copied().unwrap_or(0);
-        (base as i64 + bonus).max(0) as usize
+        base.max((12 + bonus).max(0) as usize)
     }
 
     /// Storage cap on leftover chances, before next round's income.
-    /// Matches live/HF `replaceCardChanceLimit`: `23037` → unlimited,
+    /// Matches live/HF `replaceCardChanceLimit`: `23037` or resonance 104 → unlimited,
     /// otherwise `(base + xianmo.chance_cap_delta + talent_bonus).max(1)`
     /// where `base` is `1` when holding `4004` else `25`.
     pub fn effective_chance_cap_for_seat(&self, seat: usize) -> i64 {
         let s = &self.seats[seat];
+        if s.talent_resonance_id == Some(104) {
+            return i64::MAX;
+        }
         let bonus = self
             .talents
             .as_ref()
@@ -65,9 +70,9 @@ impl MatchState {
         let done_round = self.round;
         let next_round = done_round + 1;
         let income = crate::levels::chance_income(next_round);
-        const HERB_KEYS: [&str; 11] = [
+        const HERB_KEYS: [&str; 12] = [
             "10008", "10009", "10010", "10011", "10012", "10013", "10014", "10017", "10018",
-            "10019", "10020",
+            "10019", "10020", "20078",
         ];
         for (seat_idx, seat) in self.seats.iter_mut().enumerate() {
             if let Some(Some(pool)) = self.pools.get_mut(seat_idx) {
@@ -77,6 +82,13 @@ impl MatchState {
                 seat.perms.remove(key);
             }
             seat.perms.remove("10000");
+            // Check the previous round before rearming the free replacement.
+            // The seasonal 23037 hook pays the same bonus separately.
+            if seat.talent_resonance_id == Some(104) && seat.first_replace_free
+                && seat.talents.contains(&18) && !seat.xian_mo.held().contains(&23037)
+            {
+                seat.chance += 2;
+            }
             seat.first_replace_free = true;
             seat.extra_max_hp += 2;
             if let Some(table) = &self.cards {
@@ -129,7 +141,24 @@ impl MatchState {
                 self.seats[seat].chance += (chance / 10).min(cap);
             }
             let cap = self.effective_chance_cap_for_seat(seat);
-            self.seats[seat].chance = self.seats[seat].chance.min(cap) + income;
+            let s = &mut self.seats[seat];
+            let saved = s.chance.min(cap);
+            s.chance = saved + income;
+            match s.talent_resonance_id {
+                Some(1) if s.life <= 50 => s.chance += 2,
+                Some(42) if next_round >= 7 => {
+                    let elements: std::collections::HashSet<_> = s.grid.iter()
+                        .filter_map(|&id| self.card_traits.get(&crate::cards::base_id(id)))
+                        .flatten().filter(|tag| tag.starts_with("element:")).collect();
+                    s.extra_max_hp += (elements.len() / 2) as i64;
+                }
+                Some(86) if saved >= 10 => s.chance += 1,
+                Some(95) if next_round >= 6 => s.extra_max_hp += 1,
+                Some(103) => s.sun_moon_income(next_round),
+                Some(130) => s.apply_physique_gain(3, 3),
+                _ => {}
+            }
+            self.resonance_grants(seat, self.seats[seat].level, done_round, next_round);
             if next_round % 2 == 1 {
                 self.seats[seat].chance += fx.odd_chance;
             }
@@ -144,7 +173,18 @@ impl MatchState {
                 self.seats[seat].chance += (seed % 2 + 1) as i64;
             }
             let baijia = self.config.season_mechanism == super::XIAN_MO_SEASON_MECHANISM;
+            if self.seats[seat].talent_resonance_id == Some(23) {
+                if self.seats[seat].life > 30 {
+                    self.pay_life_cost(seat, 1);
+                }
+                self.advance_blood_damage(seat, 8, false);
+            }
             let lamp = if self.seats[seat].xian_mo.held().contains(&7107) {
+                0
+            } else if self.seats[seat].talent_resonance_id == Some(118) && next_round >= 12 {
+                for _ in 0..self.seats[seat].extra_draw_per_round {
+                    self.seats[seat].hand.push(46);
+                }
                 0
             } else {
                 self.seats[seat].extra_draw_per_round

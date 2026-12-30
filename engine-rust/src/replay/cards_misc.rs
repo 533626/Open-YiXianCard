@@ -16,6 +16,10 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 self.apply_configured_anima(actor_side, card);
                 self.activate_element(actor_side, Element::Wood);
+                if self.actor(actor_side).identity.talent_resonance_id == Some(125) {
+                    let upgrades = if self.resonance_active(actor_side, 125, 13) { 3 } else { 1 };
+                    self.actor_mut(actor_side).fate.next_wood_upgrades += upgrades;
+                }
                 Some(attacked)
             }
             3_000_010 => {

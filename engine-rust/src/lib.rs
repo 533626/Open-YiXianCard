@@ -38,7 +38,7 @@ pub use replay::{
     ReplayHookTraceChange, ReplayHookTraceStep, ReplayPlayerSnapshot, ReplayPreventionPair,
     ReplayPreventionState, ReplayQueuedCard, ReplayRun, ReplaySummary, ReplayTerminationCause,
     ReplayTurnEndHookPair, ReplayTurnEndHookReceipt, ReplayTurnEndHookSnapshot,
-    ReplayFrameCardSlotSnapshot, ReplayFrameEvent, ReplayFramePlayerSnapshot, ReplayFrameRun, SideEndIntents,
+    CardRewards, ReplayFrameCardSlotSnapshot, ReplayFrameEvent, ReplayFramePlayerSnapshot, ReplayFrameRun, SideEndIntents,
 };
 
 #[derive(Debug, thiserror::Error)]

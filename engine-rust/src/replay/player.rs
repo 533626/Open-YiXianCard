@@ -9,7 +9,7 @@ use super::{
     ReplayPlayer, ReplayPlayerIdentity, ReplayState, ReplayStatusState, ReplaySwordState, ReplayTurnState,
 };
 pub(super) use crate::fixture::ORIGINAL_HP_MUTATION_RUNTIME_BUFF_NAMES;
-use crate::fixture::{apply_historical_card_patch, FixturePlayer, HistoricalCardOverride};
+use crate::fixture::{apply_historical_card_patch, FixturePlayerView, HistoricalCardOverride};
 use crate::model::{CardDefinition, PlayerSide};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,7 +282,11 @@ impl ReplayPlayer {
                 water_stealth: 0,
                 metal_iron_bone: 0,
                 xian_mo_ji_qu_xue: 0,
-                swift_burn_seal: if fixture.talents.contains(&140) { 1 } else { 0 },
+                swift_burn_seal: if fixture.talents.contains(&140) {
+                    1 + i64::from(fixture.talent_resonance_id == Some(129))
+                } else {
+                    0
+                },
                 metal_cauldron_drop: 0,
                 no_sharpness_for_attack: 0,
                 water_blade_seal: 0,
@@ -460,6 +464,7 @@ impl ReplayPlayer {
                 graft_flowers_to_tree: 0,
                 paint_finishing_touch: 0,
                 generating_interaction_upgrade,
+                next_wood_upgrades: 0,
                 tide: 0,
                 spirit_gathering_mindset: 0,
                 swift_sword_shadow: 0,
@@ -471,6 +476,11 @@ impl ReplayPlayer {
                 dismantle_move: 0,
                 dismantle_move_reflect: 0,
                 all_things_inauspicious: 0,
+                attached_anima_base_id: fixture
+                    .permanent_buff_temp_datas
+                    .get("20055")
+                    .copied()
+                    .unwrap_or(0),
                 last_stand_intent: fixture
                     .permanent_buff_temp_datas
                     .get("17")
@@ -593,6 +603,7 @@ impl ReplayPlayer {
                 ignore_defense_attacks: if fixture.talents.contains(&25) { 2 } else { 0 },
                 ignore_guard_attacks: 0,
                 ignore_weakness_attacks: 0,
+                ignore_attack_reduction: false,
                 next_attack_shatter_defense: 0,
                 attack_segments_performed: 0,
                 battle_attack_segments_total: 0,
@@ -632,6 +643,7 @@ impl ReplayPlayer {
                     .iter()
                     .enumerate()
                     .map(|(slot_index, card)| ReplayCardSlot {
+                        permanent_id: card.id,
                         card: prepare_fixture_deck_card(
                             fixture,
                             historical_overrides,
@@ -652,7 +664,7 @@ impl ReplayPlayer {
 }
 
 pub(super) fn prepare_fixture_deck_card(
-    fixture: &FixturePlayer,
+    fixture: &FixturePlayerView<'_>,
     historical_overrides: &[HistoricalCardOverride],
     side: PlayerSide,
     slot_index: usize,

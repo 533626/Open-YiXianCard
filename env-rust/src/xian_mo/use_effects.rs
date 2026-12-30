@@ -229,7 +229,9 @@ pub(crate) fn apply_new_active(
             *chance += row.other_params.first().copied().unwrap_or(1);
             let draws = row.other_params.get(1).copied().unwrap_or(1).max(0);
             for _ in 0..draws {
-                hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                hand.push(pool.draw_matching(Some(rng), |e| {
+                    e.sect == Some(sect) && e.min_realm == level
+                }).unwrap_or(-1));
             }
         }
         2012 => {
@@ -384,7 +386,9 @@ pub(crate) fn apply_new_active(
         }
         24005 => {
             let pool = pool_required(pool, 24005)?;
-            if let Some(c) = pool.draw(Some(sect), None, level) {
+            if let Some(c) = pool.draw_matching(Some(rng), |e| {
+                e.sect == Some(sect) && e.min_realm == level
+            }) {
                 hand.push(c);
             }
         }
@@ -459,13 +463,10 @@ pub(crate) fn apply_new_active(
         }
         25010 => {
             let threshold = row.other_params.first().copied().unwrap_or(50);
-            if *life > threshold {
-                return Err(GlobalError::IllegalAction(format!(
-                    "xianmo 25010 needs life <= {threshold} (life {life})"
-                )));
+            if *life <= threshold {
+                *chance += row.other_params.get(1).copied().unwrap_or(6);
+                *extra_max_hp += row.other_params.get(2).copied().unwrap_or(6);
             }
-            *chance += row.other_params.get(1).copied().unwrap_or(6);
-            *extra_max_hp += row.other_params.get(2).copied().unwrap_or(6);
         }
         25014 => {
             let table = cards_required(cards, 25014)?;
@@ -477,14 +478,14 @@ pub(crate) fn apply_new_active(
                     bases.push(crate::cards::base_id(c));
                 }
             }
-            if !bases.is_empty() {
+            if bases.len() == 2 {
                 validate_pool_adds(pool.as_deref(), Some(table), &bases)?;
+                let pool = pool.as_deref_mut().expect("25014 pool validated");
+                for base in bases {
+                    pool.add_copies(base, copies, Some(table))?;
+                }
             }
             *chance += gain;
-            for &base in &bases {
-                let pool = pool.as_deref_mut().expect("25014 pool validated");
-                pool.add_copies(base, copies, Some(table))?;
-            }
         }
         24008 => {
             *chance += row.other_params.get(1).copied().unwrap_or(3);
@@ -643,6 +644,9 @@ pub fn sample_30027_candidates(
 ) -> Vec<i64> {
     let sect = character_id / 1_000_000;
     let n = op_param(tables, 30027, 0, 3).max(1) as usize;
+    if level >= 5 {
+        return Vec::new();
+    }
     let avail: Vec<i64> = pool
         .entries
         .iter()
@@ -680,6 +684,22 @@ pub fn open_30027_pick(
 }
 
 /// Build-27200831 breakthrough hooks; caller pre-collects draws.
+impl XianMoTables {
+    /// (max HP, replacement chances, cards bought for one cultivation each).
+    /// Current 31049 omits max HP. Older 31049 and 37002 have three fields.
+    pub(crate) fn breakthrough_draw_reward(&self, id: i64) -> (i64, i64, i64) {
+        let params = self.strategy(id).map_or(&[][..], |r| r.other_params.as_slice());
+        if let (31049, [chance, cards]) = (id, params) {
+            return (0, *chance, *cards);
+        }
+        (
+            params.first().copied().unwrap_or(1),
+            params.get(1).copied().unwrap_or(1),
+            params.get(2).copied().unwrap_or(1),
+        )
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn apply_breakthrough_hooks_27200831(
     tables: &XianMoTables,
@@ -704,9 +724,10 @@ pub fn apply_breakthrough_hooks_27200831(
     }
     for id in [31049i64, 37002] {
         if held.contains(&id) {
-            *extra_max_hp += op_param(tables, id, 0, 1);
-            *chance += op_param(tables, id, 1, 1);
-            *exp -= op_param(tables, id, 2, 1);
+            let (hp, replaces, cards) = tables.breakthrough_draw_reward(id);
+            *extra_max_hp += hp;
+            *chance += replaces;
+            *exp -= cards;
         }
     }
     if held.contains(&30024) {
@@ -718,41 +739,66 @@ pub fn apply_breakthrough_hooks_27200831(
     if held.contains(&30027) {
         open_30027_pick(tables, state, character_id, level, pool, exp, pick_rng);
     }
-    if held.contains(&30006) && (3..=5).contains(&level) {
-        let slot = (level - 3) as usize;
-        let card = state
-            .temp_arr_datas
-            .get(&30006)
-            .and_then(|a| a.get(slot).copied())
-            .unwrap_or(0);
-        let arr = state.temp_arr_datas.entry(30006).or_default();
-        while arr.len() < 6 {
-            arr.push(0);
-        }
-        if card != 0 && arr[3 + slot] == 0 {
-            arr[3 + slot] = 1;
-            hand.push(card);
-            state.note_card(card);
-        }
-    }
-    if held.contains(&38001) {
-        let stored = state.temp_datas.get(&38001).copied().unwrap_or(0);
-        let ready = stored > 0
-            && cards
-                .map(|ct| level >= ct.realm(stored))
-                .unwrap_or(false);
-        let arr = state.temp_arr_datas.entry(38001).or_default();
-        while arr.len() < 2 {
-            arr.push(0);
-        }
-        if ready && arr[0] == 0 {
-            arr[0] = 1;
-            *exp -= 1;
-            hand.push(stored);
-            state.note_card(stored);
+    for id in [30006, 38001] {
+        if held.contains(&id) {
+            state.grant_learned_cards(id, level, cards, exp, hand);
         }
     }
     let _ = character_id;
+}
+
+impl XianMoState {
+    /// Both explicit/default selection and later breakthroughs can reach
+    /// the learned card's realm. Keep the private wire fields intact.
+    pub(crate) fn grant_learned_cards(
+        &mut self,
+        id: i64,
+        level: i64,
+        cards: Option<&crate::cards::CardTable>,
+        exp: &mut i64,
+        hand: &mut Vec<i64>,
+    ) {
+        if id == 30006 {
+            let Some(learned) = self.temp_arr_datas.get_mut(&id) else { return };
+            let mut mask = self.temp_datas.get(&id).copied().unwrap_or(0);
+            // Earlier simulator saves appended three paid flags after the IDs.
+            for (slot, flag) in learned.iter().skip(3).take(3).enumerate() {
+                if *flag != 0 {
+                    mask |= 1 << slot;
+                }
+            }
+            learned.truncate(3);
+            let mut grants = [0; 3];
+            for (slot, &card) in learned.iter().enumerate() {
+                let bit = 1 << slot;
+                if level >= 3 + slot as i64 && card > 0 && mask & bit == 0 {
+                    mask |= bit;
+                    grants[slot] = card;
+                }
+            }
+            self.temp_datas.insert(id, mask);
+            for card in grants.into_iter().filter(|&c| c > 0) {
+                hand.push(card);
+                self.note_card(card);
+            }
+        } else if id == 38001 {
+            let stored = self.temp_datas.get(&id).copied().unwrap_or(0);
+            if stored <= 0 || !cards.is_some_and(|ct| level >= ct.realm(stored)) {
+                return;
+            }
+            let flags = self.temp_arr_datas.entry(id).or_default();
+            if flags.first().copied().unwrap_or(0) == 0 {
+                if flags.is_empty() {
+                    flags.push(1);
+                } else {
+                    flags[0] = 1;
+                }
+                *exp -= 1;
+                hand.push(stored);
+                self.note_card(stored);
+            }
+        }
+    }
 }
 
 /// Realm-gated one-time `Normal` grants. Selection and breakthrough
@@ -909,11 +955,13 @@ pub fn apply_refine_active_bonuses_for_card(
         let per = tables.refine_bonus(22002).map(|b| b.amount).unwrap_or(2);
         *chance += per;
         state.refine_chance_remaining -= 1;
+        *state.temp_datas.entry(22002).or_default() += 1;
     }
     if state.refine_maxhp_remaining > 0 && state.held().contains(&22003) {
         let per = tables.refine_bonus(22003).map(|b| b.amount).unwrap_or(2);
         *extra_max_hp += per;
         state.refine_maxhp_remaining -= 1;
+        *state.temp_datas.entry(22003).or_default() += 1;
     }
     if refined_desc.is_some() {
         if state.held().contains(&30007) {
@@ -1032,6 +1080,16 @@ pub fn xianmo_exp_to_next_breakthrough_with_physique(
     breakthrough_shortfall(tables, state, level, exp, levels, round, effective_physique).unwrap_or(0)
 }
 
+pub(crate) fn stable_breakthrough_open(level: i64, round: u32) -> bool {
+    match level {
+        1 => round >= 3,
+        2 => round >= 5,
+        3 => round >= 8,
+        4 => round >= 11,
+        _ => false,
+    }
+}
+
 pub(crate) fn breakthrough_shortfall(
     tables: Option<&XianMoTables>,
     state: &XianMoState,
@@ -1045,10 +1103,7 @@ pub(crate) fn breakthrough_shortfall(
         return None;
     }
     let free = state.strategies.iter().any(|s| matches!(s.selected, 2009 | 25011 | 29001))
-        && ((level == 1 && round >= 3)
-            || (level == 2 && round >= 5)
-            || (level == 3 && round >= 8)
-            || (level == 4 && round >= 11));
+        && stable_breakthrough_open(level, round);
     if free {
         return Some(0);
     }
@@ -1063,15 +1118,20 @@ pub(crate) fn breakthrough_threshold(
     level: i64,
     levels: &[crate::levels::LevelInfo],
 ) -> Option<i64> {
+    let reduction = state.next_breakthrough_reduction + strategy_breakthrough_discount(tables, state);
+    crate::levels::need_exp_for(level + 1, levels).map(|need| need.saturating_sub(reduction))
+}
+
+pub(crate) fn strategy_breakthrough_discount(tables: Option<&XianMoTables>, state: &XianMoState) -> i64 {
     let held = state.held();
-    let mut reduction = state.next_breakthrough_reduction;
+    let mut reduction = 0;
     if held.contains(&2008) {
         reduction += tables.map(|t| op_param(t, 2008, 0, 2)).unwrap_or(2);
     }
     if held.contains(&30009) {
         reduction += tables.map(|t| op_param(t, 30009, 0, 4)).unwrap_or(4);
     }
-    crate::levels::need_exp_for(level + 1, levels).map(|need| need.saturating_sub(reduction))
+    reduction
 }
 
 /// Sect normal-card predicate for 26002: 【常规牌】 in the 门派
@@ -1120,8 +1180,8 @@ pub(crate) fn apply_new_cooldown(
                     if unrestricted { "card" } else { "normal" }
                 )));
             };
-            let removed = hand.remove(slot);
             let pool = pool_required(pool, 26005)?;
+            let removed = hand.remove(slot);
             pool.delete_by_card_id(removed, i64::MAX);
             state.temp_datas.insert(26005, removed);
         }
@@ -1140,7 +1200,7 @@ pub(crate) fn apply_new_cooldown(
                 ));
             };
             let removed = hand.remove(slot);
-            state.temp_datas.insert(7075, removed);
+            state.temp_datas.insert(7075, removed + 10_000);
         }
         7044 => {
             let unlock = row.effect_round.unwrap_or(11);

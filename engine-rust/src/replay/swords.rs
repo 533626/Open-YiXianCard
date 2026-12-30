@@ -89,9 +89,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     && (!self.fail_on_missing_decision
                         || self.synthetic_decision_fallback_seed.is_some());
                 let count = if derive {
-                    card.attack_count.unwrap_or(0).max(0)
-                        + self.opening_hand_count(actor_side)
-                            .min(other_param(card, 0).max(0))
+                    let cap = other_param(card, 0).max(0);
+                    let extra = if self.resonance_active(actor_side, 99, 0) {
+                        cap
+                    } else {
+                        self.opening_hand_count(actor_side).min(cap)
+                    };
+                    card.attack_count.unwrap_or(0).max(0) + extra
                 } else {
                     self.consume_optional_decision()
                 };
@@ -555,6 +559,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 if sword_intent > 0 {
                     self.gain_anima(actor_side, sword_intent);
                     self.remove_sword_intent_buff(actor_side);
+                    if self.take_resonance_once(actor_side, 61, 10) {
+                        self.modify_sword_intent(actor_side, sword_intent / 2);
+                    }
                 }
             }
             1_000_044 => {

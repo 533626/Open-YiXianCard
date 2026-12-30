@@ -80,6 +80,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             178 => {
                 self.modify_actor_max_hp(actor_side, param0(card));
+                self.actor_mut(actor_side).chance.card_rewards.permanent_hp += param0(card);
                 self.actor_mut(actor_side).ronghui.five_emperors_upgrade += param1(card);
                 Some(false)
             }
@@ -564,6 +565,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 super::original_config::upgrade_original_battle_deck_card(drawn.card.id)
             {
                 self.actor_mut(actor_side).ronghui.five_emperors_upgrade -= 1;
+                // 崆峒印 keeps one upgrade, excluding earlier temporary star changes.
+                if let Some(slot) = self.actor_mut(actor_side).deck.slots.get_mut(drawn.source_slot) {
+                    if slot.permanent_id > 0
+                        && super::support::normalize_base_id(slot.permanent_id)
+                            == super::support::normalized_base_id(&drawn.card)
+                        && can_upgrade_original_battle_deck_card(slot.permanent_id)
+                    {
+                        slot.permanent_id += 10_000;
+                    }
+                }
                 self.replace_ronghui_drawn_card(actor_side, drawn, upgraded);
             } else {
                 self.missing_decision("card:178:upgrade definition");

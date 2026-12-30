@@ -1370,6 +1370,23 @@ fn xian_mo_2015_raises_max_hp_then_heals_on_sustain_and_consume() {
 }
 
 #[test]
+fn xian_mo_7011_checks_final_frenzy_layers_for_the_owner_only() {
+    let card = original_card_definition_by_id(4_000_015).unwrap();
+    let mut battle = fixture(deck(card.clone()), deck(card));
+    battle.players.p1.xian_mo_strategies = vec![7011];
+    let mut state = ReplayState::test_from_fixture(&battle);
+    let view = crate::fixture::BattleFixtureView::new(&battle);
+    for (layers, depth, expected) in [(0, 0, 0), (1, 0, 1), (1, 1, 1), (1, 2, 0)] {
+        state.p1.sword.next_cards_as_frenzy_sword = layers;
+        state.p1.sword.next_cards_as_frenzy_sword_effective_count = depth;
+        state.p2.sword.next_cards_as_frenzy_sword = layers;
+        let effects = state.summary(PlayerSide::P1, &view).battle_end_intents;
+        assert_eq!(effects.p1.end_7011_frenzy, expected);
+        assert_eq!(effects.p2.end_7011_frenzy, 0);
+    }
+}
+
+#[test]
 fn xian_mo_7110_only_upgrades_the_second_players_next_two_eligible_cards() {
     let card = original_card_definition_by_id(4_000_015).unwrap();
     let max_rank = original_card_definition_by_id(4_020_015).unwrap();
@@ -1383,8 +1400,12 @@ fn xian_mo_7110_only_upgrades_the_second_players_next_two_eligible_cards() {
     let mut state = ReplayState::test_from_fixture(&battle);
     assert_eq!(state.evaluation_error, None);
     state.test_execute_one_card(PlayerSide::P1);
-    for _ in 0..4 {
+    let view = crate::fixture::BattleFixtureView::new(&battle);
+    for remaining in [2, 1, 0, 0] {
         state.test_execute_one_card(PlayerSide::P2);
+        let effects = state.summary(PlayerSide::P1, &view).battle_end_intents;
+        assert_eq!(effects.p1.end_7110_upgrades, 0);
+        assert_eq!(effects.p2.end_7110_upgrades, remaining);
     }
     let played = state
         .test_events()

@@ -19,6 +19,52 @@ fn upgrade_material_never_deploys_as_a_fighter() {
 }
 
 #[test]
+fn kunlun_relic_fuses_only_known_pairs_in_either_order_at_fixed_tier() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../shared/data/original-card-configs.json");
+    let mut m = MatchState::new(config(182)).unwrap();
+    m.cards = Some(crate::cards::CardTable::load(&path).unwrap().into());
+    m.phase = GamePhase::Arrange;
+    m.seats[0].talent_resonance_id = Some(19);
+    for (a, b, output) in [
+        (1_000_037, 1_000_064, 167), (4_000_035, 4_000_066, 168),
+        (7_000_066, 7_000_056, 169), (10_000_042, 10_000_052, 170),
+        (1_000_045, 182, 171), (4_000_026, 182, 172), (7_000_058, 182, 173),
+        (10_000_068, 182, 174), (2_000_013, 182, 175), (3_000_014, 182, 176),
+        (5_000_014, 182, 177), (6_000_013, 182, 178), (8_000_012, 182, 179),
+        (9_000_015, 182, 180), (11_000_018, 182, 181),
+        (1_020_037, 1_010_064, 167), (1_020_045, 182, 171),
+    ] {
+        for (source, target) in [(0, 2), (2, 0)] {
+            let mut trial = m.clone();
+            trial.seats[0].hand = vec![a, 1_000_001, b, a];
+            trial.seats[0].relic_type = Some(4);
+            trial.step(0, GlobalAction::FuseLinked { source, target }).unwrap();
+            let expected = if target == 2 {
+                vec![1_000_001, output, a]
+            } else {
+                vec![output, 1_000_001, a]
+            };
+            assert_eq!(trial.seats[0].hand, expected);
+            assert_eq!(trial.seats[0].exp, 1);
+            assert_eq!(trial.seats[0].refine_count, 1);
+        }
+    }
+    for (relic, a, b) in [
+        (None, 182, 1_000_045), (Some(3), 182, 1_000_045),
+        (Some(4), 471, 1_000_045), (Some(4), 182, 1_000_001),
+        (Some(4), 10_182, 1_000_045), (None, 1_000_037, 1_000_064),
+    ] {
+        m.seats[0].hand = vec![a, b];
+        m.seats[0].relic_type = relic;
+        let before = m.seats[0].clone();
+        let result = m.step(0, GlobalAction::FuseLinked { source: 0, target: 1 });
+        assert!(matches!(result, Err(GlobalError::IllegalAction(_))));
+        assert_eq!(m.seats[0], before);
+    }
+}
+
+#[test]
 fn upgrade_material_uses_the_target_tier_in_hand_or_on_grid() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../shared/data/original-card-configs.json");
@@ -129,6 +175,50 @@ fn rotation_pool_replacement_debits_the_paid_family() {
         m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
         let remaining = m.pools[0].as_ref().unwrap().remaining_for_seat(4, Some(6));
         assert_eq!(remaining[&key], before - expected);
+    }
+}
+
+#[test]
+fn exchange_debit_checks_tiansui_permanent_buff_on_the_paid_family_only() {
+    for (season, ordinary) in [(0, 2), (10, 3)] {
+        let mut cfg = config(401);
+        cfg.season_mechanism = season;
+        cfg.roster[0] = ProfileId::new(1_000_004, 1).unwrap();
+        let mut template = attached_economy_match(cfg);
+        template.phase = GamePhase::Arrange;
+        let s = &mut template.seats[0];
+        s.level = 5;
+        s.career_id = Some(1);
+        // A final curiosity grant isolates the source debit from the reward draw.
+        s.talents = vec![129];
+        s.curiosity_triggers = 8;
+        s.chance = 1;
+        let pool = template.pools[0].as_mut().unwrap();
+        pool.unlock(1, Some(1), 5);
+        for id in [7_000_073, 7_000_109, 99_000_004] {
+            pool.add_copies(id, 5, template.cards.as_deref()).unwrap();
+        }
+        for (id, buff, expected) in [
+            (7_000_073, 0, ordinary),
+            (7_010_073, -1, ordinary),
+            (7_020_073, 0, ordinary),
+            (7_000_073, 1, 0),
+            (7_010_073, 1, 0),
+            (7_020_073, 2, 0),
+            (7_000_109, 1, ordinary),
+            (99_010_004, 0, 0),
+        ] {
+            let mut m = template.clone();
+            m.seats[0].perms.insert("20035".into(), buff);
+            m.seats[0].hand = vec![id];
+            let key = crate::cards::base_id(id);
+            let copies = |m: &MatchState| m.pools[0].as_ref().unwrap().remaining_for_seat(1, Some(1))[&key];
+            let before = copies(&m);
+            assert!(before >= 5);
+            m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+            assert_eq!(m.seats[0].hand, [34]);
+            assert_eq!(copies(&m), before - expected, "season {season}, {id}, buff {buff}");
+        }
     }
 }
 
@@ -370,6 +460,7 @@ fn lingzhi_tier3_field_and_water() {
     assert_eq!(m.seats[0].hand.len(), 1);
 
     m.seats[0].hand = vec![9010025];
+    m.seats[0].level = crate::levels::LEVEL_HUA_SHEN;
     m.seats[0].life = 50;
     m.seats[0].exp = 10;
     m.step(0, GlobalAction::RefineProduct { hand_index: 0 })
@@ -381,6 +472,7 @@ fn lingzhi_tier3_field_and_water() {
         2,
         "must draw 2 tier-5 cards from pool"
     );
+    assert!(m.seats[0].hand.iter().all(|&id| m.cards.as_ref().unwrap().realm(id) == 5));
 
     m.seats[0].hand = vec![33];
     m.seats[0].life = 50;
@@ -394,10 +486,17 @@ fn lingzhi_tier3_field_and_water() {
     m.seats[0].hand = vec![259];
     m.seats[0].life = 98;
     m.seats[1].life = 80;
+    m.seats[2].life = 0;
+    m.seats[3].life = 40;
+    m.seats[3].eliminated = true;
+    m.seats[4].life = 90;
     m.step(0, GlobalAction::RefineProduct { hand_index: 0 })
         .unwrap();
     assert_eq!(m.seats[0].life, 118);
     assert_eq!(m.seats[1].life, 85);
+    assert_eq!(m.seats[2].life, 0);
+    assert_eq!(m.seats[3].life, 40);
+    assert_eq!(m.seats[4].life, 90);
     m.seats[0].hand = vec![259];
     m.seats[0].life = 80;
     m.seats[1].life = 95;
@@ -405,6 +504,27 @@ fn lingzhi_tier3_field_and_water() {
         .unwrap();
     assert_eq!(m.seats[0].life, 105);
     assert_eq!(m.seats[1].life, 95);
+}
+
+#[test]
+fn analogy_excludes_painter_even_when_held_by_another_career() {
+    let mut m = attached_economy_match(config(105));
+    m.seats[0].career_id = Some(1);
+    m.seats[0].level = 4;
+    m.seats[0].chance = 5;
+    let mut received_own = false;
+    for _ in 0..32 {
+        m.seats[0].hand = vec![6_000_010];
+        m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+        let gift = m.seats[0].hand[0];
+        let table = m.cards.as_ref().unwrap();
+        let job = table.get(gift).unwrap().career.unwrap();
+        assert_ne!(job, 4);
+        assert!((2..=4).contains(&table.realm(gift)));
+        received_own |= job == 1;
+    }
+    assert!(received_own);
+    assert_eq!(m.seats[0].chance, 5);
 }
 
 #[test]

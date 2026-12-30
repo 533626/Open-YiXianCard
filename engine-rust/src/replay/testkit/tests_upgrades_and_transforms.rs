@@ -1,5 +1,140 @@
 use super::*;
 
+#[test]
+fn settlement_rewards_use_actual_effects_and_the_original_percent_roll() {
+    use crate::fixture::BattleFixtureView;
+    use crate::model::PlayerSide::P1;
+    let original = |id| original_config::original_card_definition(id).unwrap();
+    for (id, roll, hp, exchanges, draws, copies, huan) in [
+        (178, 0, 5, 0, 0, 0, 0),
+        (20_430, 0, 0, 3, 0, 0, 0),
+        (10_431, 0, 2, 0, 0, 0, 0),
+        (432, 0, 0, 0, 1, 0, 0),
+        (10_434, 0, 0, 0, 0, 2, 0),
+        (4_000_057, 0, 4, 0, 0, 0, 0),
+        (4_000_057, 1, 2, 0, 0, 0, 0),
+        (99_000_212, 0, 0, 0, 0, 0, 1),
+    ] {
+        let mut battle = minimal_fixture(
+            filler_cards(original(id)), filler_cards(original(0)),
+            FixtureExpected {
+                winner_side: P1, actor_turn_count: 1, hp_delta_p1_minus_p2: 0,
+                final_hp: None, final_life: None, life_damage: None,
+            },
+        );
+        battle.decision_tape = vec![roll];
+        let mut state = ReplayState::test_from_fixture(&battle);
+        assert_eq!(state.p1.chance.card_rewards, crate::CardRewards::default());
+        state.test_execute_one_card(P1);
+        let side = state.summary(P1, &BattleFixtureView::new(&battle)).battle_end_intents.p1;
+        assert_eq!(side.card_rewards.unwrap_or_default(), crate::CardRewards {
+            permanent_hp: hp, exchanges, realm_draws: draws, copies,
+        }, "{id}, roll {roll}");
+        assert_eq!(side.san_wei_huan_replace, huan);
+    }
+}
+
+#[test]
+fn exhausted_slots_become_owned_basic_attacks_only_after_a_real_play() {
+    use crate::fixture::BattleFixtureView;
+    use crate::model::PlayerSide::P1;
+    let original = |id| original_config::original_card_definition(id).unwrap();
+    for id in [280, 281, 282, 283, 284, 285, 329] {
+        let mut battle = minimal_fixture(
+            filler_cards(original(id)),
+            filler_cards(original(0)),
+            FixtureExpected {
+                winner_side: P1,
+                actor_turn_count: 1,
+                hp_delta_p1_minus_p2: 0,
+                final_hp: None,
+                final_life: None,
+                life_damage: None,
+            },
+        );
+        let mut state = ReplayState::test_from_fixture(&battle);
+        let changes = |s: &ReplayState<true>, fixture: &crate::fixture::BattleFixture| {
+            s.summary(P1, &BattleFixtureView::new(fixture)).battle_end_intents.p1.permanent_changes
+        };
+        assert!(changes(&state, &battle).is_empty());
+        state.test_execute_one_card(P1);
+        assert_eq!(changes(&state, &battle), [(0, id, 286)]);
+        battle.players.p1.is_mirror = true;
+        assert!(changes(&state, &battle).is_empty());
+        battle.players.p1.is_mirror = false;
+        state.p1.deck.slots[0].card = original(0).into();
+        state.p1.deck.slots[0].skipped = false;
+        assert_eq!(changes(&state, &battle), [(0, id, 286)]);
+
+        let mut replaced = ReplayState::test_from_fixture(&battle);
+        replaced.p1.deck.slots[0].card = original(1_000_001).into();
+        replaced.test_execute_one_card(P1);
+        assert!(changes(&replaced, &battle).is_empty());
+
+        let mut temp = ReplayState::test_from_fixture(&battle);
+        temp.apply_temporary_card_effect(P1, &original(id), 0);
+        assert!(changes(&temp, &battle).is_empty());
+    }
+}
+
+#[test]
+fn permanent_card_changes_respect_slot_identity_rolls_and_temporary_effects() {
+    use crate::fixture::BattleFixtureView;
+    use crate::model::PlayerSide::P1;
+    let original = |id| original_config::original_card_definition(id).unwrap();
+    let fixture = |id| {
+        minimal_fixture(
+            filler_cards(original(id)),
+            filler_cards(original(0)),
+            FixtureExpected {
+                winner_side: P1,
+                actor_turn_count: 1,
+                hp_delta_p1_minus_p2: 0,
+                final_hp: None,
+                final_life: None,
+                life_damage: None,
+            },
+        )
+    };
+
+    for (id, roll, expected) in [(42, 49, 99_000_210), (10_042, 0, 99_010_210), (42, 50, 42)] {
+        let mut battle = fixture(id);
+        battle.players.p1.cards[0].other_params = vec![50].into();
+        battle.decision_tape = vec![roll, 77];
+        let mut state = ReplayState::test_from_fixture(&battle);
+        state.test_execute_one_card(P1);
+        assert_eq!(state.decision_tape, [77]);
+        assert_eq!(state.p1.deck.slots[0].card.id, expected);
+        let changes = state.summary(P1, &BattleFixtureView::new(&battle)).battle_end_intents.p1.permanent_changes;
+        if id == expected {
+            assert!(changes.is_empty());
+        } else {
+            assert_eq!(changes, [(0, id, expected)]);
+        }
+    }
+
+    let mut battle = fixture(42);
+    battle.decision_tape = vec![0, 77];
+    let mut temp = ReplayState::test_from_fixture(&battle);
+    temp.apply_temporary_card_effect(P1, &original(42), 0);
+    assert_eq!(temp.decision_tape, [77]);
+    assert_eq!(temp.p1.deck.slots[0].permanent_id, 42);
+    assert_eq!(temp.p1.deck.slots[0].card.id, 42);
+
+    let mut replica = ReplayState::test_from_fixture(&fixture(322));
+    replica.p2.deck.slots[0].card = original(1_000_001).into();
+    replica.test_execute_one_card(P1);
+    assert_eq!(replica.p1.deck.slots[0].card.id, 1_000_001);
+    assert_eq!(replica.p1.deck.slots[0].permanent_id, 286);
+
+    let mut seal = ReplayState::test_from_fixture(&fixture(1_000_001));
+    seal.p1.deck.slots[0].card = original(1_010_001).into();
+    seal.p1.ronghui.five_emperors_upgrade = 1;
+    seal.test_execute_one_card(P1);
+    assert_eq!(seal.p1.deck.slots[0].card.id, 1_020_001);
+    assert_eq!(seal.p1.deck.slots[0].permanent_id, 1_010_001);
+}
+
 /// Typed rows for the data-driven upgrades table: every loop iteration of the
 /// migrated test below runs as an individually named `#[test]` with the
 /// verbatim original body and assertions. The row identity is the generated

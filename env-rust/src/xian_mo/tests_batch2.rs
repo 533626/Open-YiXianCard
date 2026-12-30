@@ -110,6 +110,7 @@ fn use_24005_draw() {
     assert_eq!(hand.len(), 1);
     let e = pool.entries.iter().find(|e| e.card_id == hand[0]).unwrap();
     assert_eq!(e.sect, Some(2));
+    assert_eq!(e.min_realm, 2);
     assert_eq!(state.counters.get(&24005), Some(&1));
 }
 
@@ -511,29 +512,13 @@ fn use_25010_life_gate() {
     let mut hand: Vec<i64> = Vec::new();
     let mut exp = 0;
     let mut grid: Vec<i64> = vec![];
-    assert!(matches!(
-        use_with(
-            &t,
-            &mut state,
-            5,
-            25010,
-            &mut chance,
-            &mut life,
-            &mut extra,
-            &mut hand,
-            &mut exp,
-            &mut grid,
-            None,
-            None,
-            None,
-            1,
-            &mut rng
-        ),
-        Err(crate::global_env::GlobalError::IllegalAction(_))
-    ));
+    use_with(
+        &t, &mut state, 5, 25010, &mut chance, &mut life, &mut extra,
+        &mut hand, &mut exp, &mut grid, None, None, None, 1, &mut rng,
+    ).unwrap();
     assert_eq!(chance, 3);
     assert_eq!(extra, 0);
-    assert_eq!(state.counters.get(&25010), Some(&0));
+    assert_eq!(state.counters.get(&25010), Some(&1));
     let mut state = held_state(25010);
     let mut chance = 3;
     let mut life = 50;
@@ -597,7 +582,7 @@ fn use_25014_grid01_pool_adds() {
     )
     .unwrap();
     assert_eq!(chance, 7);
-    assert_eq!(pool.remaining_total() - total0, 4);
+    assert_eq!(pool.remaining_total() - total0, 0);
     assert_eq!(state.counters.get(&25014), Some(&1));
     let mut state = held_state(25014);
     let mut pool = pool_season10();

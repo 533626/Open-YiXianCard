@@ -1159,7 +1159,10 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             return;
         }
         let param = if self.decision_tape.is_empty() {
-            -1
+            // Only generated games supply a seed. Preserve the no-op for a
+            // recorded battle with a missing choice.
+            self.synthetic_pick(actor_side, 16024, &[0, 1, 2, 3])
+                .unwrap_or(-1)
         } else {
             self.decision_tape.remove(0)
         };
@@ -1177,6 +1180,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                     self.gain_defense(actor_side, amount);
                 }
             }
+            2 => self.actor_mut(actor_side).chance.card_rewards.exchanges += 1,
             3 => {
                 self.add_actor_negative_status(actor_side, 101, 1);
             }

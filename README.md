@@ -36,7 +36,13 @@ cargo run --release --locked --manifest-path engine-rust/Cargo.toml --bin replay
 3. **7149（开战体魄）**：客户端读上轮体魄；排位服务端对非镜像读开战天赋生效后的体魄。
 4. **31001**：客户端扫描当前前 2/4 格（临时牌覆盖时可能匹配自身）；排位模式按实际装备牌判断。
 5. **27023 与转势**：客户端在非李㵘（`4000005`）处空引用跳过崩拳加成清理；排位模式照常清理。
-6. **轰雷掣电（4000063）**：27685464 客户端按 `ConsumeGuaXiangForRandom()` 返回值返还灵气（含 `31014` 耗灵气转卦象），且每段读取 1 个 `battleParams`；排位服务端按随机前 `HasBuff(GuaXiang)` 判断（同 27644787），另在 `001.0008.0012` 后期对局（如分片 `35429000`）已观察到服务端每段额外写入 1 个 0/1 卦象消费标志（`[伤害, 0/1]`）。
+6. **轰雷掣电（4000063、4000091）** 在 `001.0008.0012` 的录像中出现过三种规则。未指定 `--ranked-hexagram` 时，`--ranked-server`（`gameMode=3`）默认与历史排位一致按 `legacy`（随机前 `HasBuff(GuaXiang)`）判断，普通客户端模式按 `current`（`ConsumeGuaXiangForRandom()` 返回值，含 `31014` 耗灵气转卦象）判断；可显式传入 `--ranked-hexagram current|legacy|flagged` 覆盖（`flagged` 逐段读取 `[伤害, 0/1]` 并按标志返灵，适用于 `gameMode=1/2/3` 含标志录像）。仅凭版本号无法区分这些录像。
+
+### 指定共鸣的离线对局
+
+在 `env-rust` 的准备阶段，对完成 attach 的对局调用 `MatchState::select_resonance(seat, id)`。也可在 `global_env` 重置请求中传入 `configs[i].talentResonances`，数组按座位排列，0 表示不选。未提供时不自动分配共鸣。选择奖励只结算一次，载入快照沿用已有的选择与消耗记录。
+
+共鸣的轮数门槛按整局轮数判断。单场输入需要提供 `source.round` 和玩家的共鸣编号。普通排位分片可能不含共鸣选择字段，核对这些分片只能验证对应模式的战斗。共鸣触发和跨轮效果另有指定初始状态的测试。
 
 ## Contributing
 

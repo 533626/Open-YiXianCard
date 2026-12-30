@@ -60,6 +60,28 @@ fn matchmaker_pairing_and_mirror_ghost_battle_isolation() {
 }
 
 #[test]
+fn resonance_113_wins_ties_and_adds_speed_only_from_round_eight() {
+    let mut m = MatchState::new(config(886)).unwrap();
+    m.seats[0].exp = 20;
+    m.seats[1].exp = 20;
+    m.seats[1].talent_resonance_id = Some(113);
+    let first = |m: &MatchState| m.resolve_first_side_with(&m.seats[0], &[], &m.seats[1], &[], true);
+    use yixian_engine::PlayerSide::{P1, P2};
+    m.round = 7;
+    assert_eq!(first(&m), P2);
+    m.seats[0].exp += 3;
+    assert_eq!(first(&m), P1);
+    m.round = 8;
+    assert_eq!(first(&m), P2);
+    m.seats[1].perms.insert("369".to_string(), 3);
+    m.seats[0].exp += 1;
+    assert_eq!(first(&m), P1);
+    m.seats[0].talent_resonance_id = Some(113);
+    m.seats[0].exp = 20;
+    assert_eq!(first(&m), P1);
+}
+
+#[test]
 fn resolve_first_side_uses_exp_plus_speed_and_breaks_ties() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let mut tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
@@ -314,15 +336,54 @@ fn settle_side_doubled(
         doubled_effect_stars: dstars,
         jin_mao_shu_draws: jms,
         san_wei_huan_replace: 0,
+        card_rewards: None,
         end_debuff_stacks: 0,
+        end_anima: 0,
+        end_hexagram: 0,
+        end_7011_frenzy: 0,
+        end_7110_upgrades: 0,
         end_physique: 0,
         physique_cap_gain: 0,
+        permanent_changes: Vec::new(),
     }
 }
 
 fn settle_table() -> crate::cards::CardTable {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../shared/data/original-card-configs.json");
     crate::cards::CardTable::load(&path).unwrap()
+}
+
+#[test]
+fn executed_rewards_pay_once_and_mouse_never_downgrades_the_draw() {
+    use crate::card_pool::{CardPool, PoolEntry};
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.cards = Some(settle_table().into());
+    let sect = m.seats[0].profile.character_id / 1_000_000;
+    let card = |id: i64, realm, sect| PoolEntry {
+        name: id.to_string(), card_id: id, min_realm: realm,
+        sect: Some(sect), career: None, remaining: 1, owner: None,
+    };
+    m.pools = vec![Some(CardPool::from_entries(vec![
+        card(1_000_001, 1, sect), card(1_000_045, 5, sect), card(4_000_045, 5, sect + 1),
+    ], 23))];
+    let s = &mut m.seats[0];
+    s.grid = vec![432, 434, 2_010_005];
+    s.level = 5;
+    s.hand.clear();
+    let before = (s.extra_max_hp, s.chance, s.exp);
+    let mut side = settle_side_doubled(vec![(432, 0), (434, 0)], vec![(434, 0)], 0);
+    side.san_wei_huan_replace = 2;
+    side.card_rewards = Some(yixian_engine::CardRewards {
+        permanent_hp: 5, exchanges: 1, realm_draws: 2, copies: 2,
+    });
+    m.apply_battle_end_intents(0, &side, true);
+    let s = &m.seats[0];
+    assert!(s.hand.is_empty());
+    assert_eq!((s.extra_max_hp, s.chance, s.exp), before);
+    m.apply_battle_end_intents(0, &side, false);
+    let s = &m.seats[0];
+    assert_eq!((s.extra_max_hp, s.chance, s.exp), (before.0 + 5, before.1 + 3, before.2 - 4));
+    assert_eq!(s.hand, [1_000_045, 2_000_005, 2_000_005]);
 }
 
 #[test]
@@ -360,6 +421,81 @@ fn settle_plan_dream_field_needs_one_star_normal() {
 }
 
 #[test]
+fn dream_field_copies_unplayed_slots_once_and_only_regular_grade_one_sources() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.cards = Some(settle_table().into());
+    for source in [1_000_001, 3_000_011, 4_000_045] {
+        m.seats[0].grid = vec![350, source, 350, 0, 7_000_087, 1_010_001, 180];
+        m.seats[0].exp = 10;
+        m.seats[0].hand.clear();
+        let side = settle_side_doubled(vec![(350, 0)], vec![(350, 0)], 0);
+        m.apply_battle_end_intents(0, &side, false);
+        assert_eq!(m.seats[0].exp, 8);
+        assert_eq!(m.seats[0].hand.iter().filter(|&&id| id == source).count(), 2);
+    }
+    let unplayed = settle_side(vec![], 0);
+    let plan = MatchState::plan_settle(m.cards.as_deref(), &[350, 434, 1_010_001, 286], &unplayed);
+    assert_eq!((plan.exp_pay, plan.copies), (0, 0));
+    let plan = MatchState::plan_settle(m.cards.as_deref(), &[350, 3_000_011], &unplayed);
+    assert_eq!((plan.exp_pay, plan.copies), (1, 1));
+}
+
+#[test]
+fn formation_seals_and_cauldron_are_gifts_even_before_the_first_play() {
+    let mut c = config(23);
+    c.season_mechanism = 10;
+    let mut m = MatchState::new(c).unwrap();
+    let table = settle_table();
+    let herbs = table.cauldron_refinables(10);
+    assert_eq!(herbs.len(), 13);
+    assert!(herbs.contains(&2_020_006) && herbs.contains(&9_020_014));
+    m.cards = Some(table.into());
+    m.seats[0].grid = vec![180, 7_000_087, 7_010_087, 7_020_087, 7_030_087, 7_040_087];
+    m.seats[0].exp = 10;
+    m.seats[0].hand = vec![180, 7_040_087];
+    let side = settle_side(vec![], 0);
+    m.apply_battle_end_intents(0, &side, true);
+    assert_eq!(m.seats[0].hand.len(), 2);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].exp, 8);
+    assert_eq!(m.seats[0].hand.len(), 6);
+    let seals = [7_000_003, 7_000_009, 7_000_011, 7_000_001, 7_000_006];
+    assert!(m.seats[0].hand[2..4].iter().all(|id| seals.contains(id)));
+    assert!(m.seats[0].hand[4..6].iter().all(|id| herbs.contains(id)));
+    let mut changed = settle_side(vec![(180, 0)], 0);
+    changed.permanent_changes = vec![(0, 180, 286), (4, 7_030_087, 286)];
+    m.apply_battle_end_intents(0, &changed, false);
+    assert_eq!(m.seats[0].exp, 7);
+    assert_eq!(m.seats[0].hand.len(), 7);
+    assert!(seals.contains(&m.seats[0].hand[6]));
+}
+
+#[test]
+fn element_field_prefers_first_element_then_spends_only_eligible_stock() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    m.cards = Some(settle_table().into());
+    m.seats[0].level = 4;
+    m.seats[0].grid = vec![0, 1_000_001, 7_000_030, 7_000_003, 20_202];
+    m.seats[0].hand = vec![10_202];
+    m.seats[0].exp = 10;
+    let entry = |card_id: i64, min_realm: i64| crate::card_pool::PoolEntry {
+        name: card_id.to_string(), card_id, sect: Some(3), career: None,
+        min_realm, remaining: 1, owner: None,
+    };
+    m.pools = vec![Some(crate::card_pool::CardPool::from_entries(vec![
+        entry(7_000_003, 1), entry(7_000_006, 1), entry(7_000_057, 5),
+        entry(7_010_006, 1), entry(7_000_087, 1),
+    ], 23))];
+    let side = settle_side_doubled(vec![(202, 2)], vec![(202, 2)], 0);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].hand, [10_202, 7_000_006, 7_000_003]);
+    assert_eq!(m.seats[0].exp, 7);
+    assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), 3);
+    let plan = MatchState::plan_settle(m.cards.as_deref(), &[202, 10_202, 20_202], &side);
+    assert_eq!((plan.exp_pay, plan.element_draws), (6, 6));
+}
+
+#[test]
 fn parrot_caps_the_copy_instead_of_filtering_the_source_star() {
     let mut m = MatchState::new(config(23)).unwrap();
     m.cards = Some(settle_table().into());
@@ -372,11 +508,30 @@ fn parrot_caps_the_copy_instead_of_filtering_the_source_star() {
         assert_eq!(m.seats[0].exp, 2);
         assert_eq!(m.seats[0].hand, [copied, copied]);
     }
-    let closed = MatchState::plan_settle(m.cards.as_deref(), &[0, 434, 10434], &side);
+    let closed = MatchState::plan_settle(m.cards.as_deref(), &[0, 434, 10434, 286], &side);
     assert_eq!((closed.copies, closed.exp_pay), (0, 0));
     let both = settle_side(vec![(350, 0), (434, 0)], 0);
     let only_parrot = MatchState::plan_settle(m.cards.as_deref(), &[10_010_004], &both);
     assert_eq!((only_parrot.copies, only_parrot.exp_pay), (1, 1));
+}
+
+#[test]
+fn permanent_card_changes_keep_the_slot_and_ignore_ghosts_or_unrelated_cards() {
+    let mut m = MatchState::new(config(23)).unwrap();
+    let grid = vec![42, 42, 322, 1_000_001, 0];
+    m.seats[0].grid = grid.clone();
+    let mut side = settle_side(Vec::new(), 0);
+    side.permanent_changes = vec![
+        (1, 42, 99_000_210),
+        (2, 322, 286),
+        (3, 1_000_001, 1_010_001),
+        (0, 322, 286),
+        (99, 322, 286),
+    ];
+    m.apply_battle_end_intents(0, &side, true);
+    assert_eq!(m.seats[0].grid, grid);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].grid, [42, 99_000_210, 286, 1_010_001, 0]);
 }
 
 #[test]
@@ -663,30 +818,39 @@ fn batch3_23039_and_4045_via_steps() {
         m.seats[0].exp = 10;
         m.step(0, GlobalAction::SelectXianMo { choice_index: 0 }).unwrap();
         assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 2);
-        m.phase = GamePhase::DaoyunSelect;
-        m.seats[0].daoyun_candidates = vec![46, 100, 101, 102];
-        let owed0 = m.seats[0].daoyun_owed.len();
+        assert_eq!(m.seats[0].perms["20054"], 2);
+        // A higher-realm choice does not change cultivation until delivery.
         let exp0 = m.seats[0].exp;
+        m.seats[0].level = 1;
+        m.seats[0].hand.clear();
+        m.seats[0].daoyun_owed = vec![8]; // identical, unrelated talent grant
+        m.phase = GamePhase::DaoyunSelect;
+        m.seats[0].daoyun_candidates = vec![8];
         m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].exp, exp0);
+        assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 2);
+        assert_eq!(m.seats[0].daoyun_owed, [8, 8]);
+        assert!(m.seats[0].hand.is_empty());
+        m.phase = GamePhase::TalentSelect;
+        m.seats[0].talent_candidates = vec![71];
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].hand.iter().filter(|&&id| id == 8).count(), 3);
+        assert!(m.seats[0].daoyun_owed.is_empty());
+        assert!(m.seats[0].xian_mo.daoyun_pending.is_empty());
         assert_eq!(m.seats[0].exp, exp0 - 1);
         assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 1);
-        assert_eq!(m.seats[0].daoyun_owed.len(), owed0 + 2);
-        assert_eq!(m.seats[0].daoyun_owed[owed0..].to_vec(), vec![46, 46]);
-        m.phase = GamePhase::DaoyunSelect;
-        m.seats[0].daoyun_candidates = vec![46, 100, 101, 102];
-        let owed1 = m.seats[0].daoyun_owed.len();
-        let exp1 = m.seats[0].exp;
-        m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
-        assert_eq!(m.seats[0].exp, exp1 - 1);
-        assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 0);
-        assert_eq!(m.seats[0].daoyun_owed.len(), owed1 + 2);
-        m.phase = GamePhase::DaoyunSelect;
-        m.seats[0].daoyun_candidates = vec![46, 100, 101, 102];
-        let owed2 = m.seats[0].daoyun_owed.len();
-        let exp2 = m.seats[0].exp;
-        m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
-        assert_eq!(m.seats[0].exp, exp2);
-        assert_eq!(m.seats[0].daoyun_owed.len(), owed2 + 1);
+        assert_eq!(m.seats[0].perms["20054"], 1);
+        for copies in [2, 1] {
+            m.phase = GamePhase::DaoyunSelect;
+            m.seats[0].daoyun_candidates = vec![46];
+            m.seats[0].daoyun_immediate = true;
+            let before = m.seats[0].hand.len();
+            m.step(0, GlobalAction::SelectDaoyun { choice_index: 0 }).unwrap();
+            assert_eq!(m.seats[0].exp, exp0 - 2);
+            assert_eq!(m.seats[0].xian_mo.daoyun_4045_remaining, 0);
+            assert!(!m.seats[0].perms.contains_key("20054"));
+            assert_eq!(&m.seats[0].hand[before..], vec![46; copies]);
+        }
     }
 }
 
@@ -761,7 +925,7 @@ fn batch3_23052_wins_and_post_battle_via_hooks() {
         selected: 7038,
     }];
     m2.seats[0].grid = vec![4000004, 0, 0];
-    m2.apply_post_battle_hooks(0);
+    m2.apply_post_battle_hooks(0, false);
     assert_eq!(m2.seats[0].grid[0], 4010004);
 }
 

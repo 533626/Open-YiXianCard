@@ -906,6 +906,9 @@ fn daoyun_grant_and_offer_injection() {
     let mut cands = vec![27, 4000027, 4000060, 1];
     ensure_daoyun_candidates(&mut cands, &[4032], &t);
     assert_eq!(cands, vec![27, 4000027, 4000060, 1]);
+    let mut overflow = vec![27, 1, 2, 3, 4];
+    ensure_daoyun_candidates(&mut overflow, &[4019, 4020, 4021], &t);
+    assert_eq!(overflow, vec![27, 1000035, 1000066, 1000040, 1000042]);
     let mut cands = vec![27, 1, 2, 3];
     ensure_daoyun_candidates(&mut cands, &[4003], &t);
     assert_eq!(cands, vec![27, 1, 2, 3]);

@@ -80,6 +80,35 @@ fn mixed_draw_weights_survive_thinning_and_fallback_is_directional() {
 }
 
 #[test]
+fn mixed_at_realm_uses_both_piles_from_the_back_without_drawing_other_realms() {
+    let mut p = CardPool::from_entries(
+        vec![
+            entry(1, None, 1, 1),
+            entry(2, None, 5, 1),
+            entry(3, None, 5, 1),
+            entry(4, Some(1), 2, 1),
+            entry(5, Some(1), 5, 1),
+        ],
+        9,
+    );
+    p.unlock(1, Some(1), 5);
+    p.order.piles = [[1, 2, 0].into(), [4, 3].into()];
+    for seed in 0..32 {
+        let mut q = p.clone();
+        q.rng_state = seed;
+        let first = q.mixed_at_realm(5).unwrap();
+        assert_eq!(first, if splitmix64(seed) % 5 < 3 { 3 } else { 5 });
+        let mut drawn = [first, q.mixed_at_realm(5).unwrap(), q.mixed_at_realm(5).unwrap()];
+        drawn.sort_unstable();
+        assert_eq!(drawn, [2, 3, 5]);
+        assert_eq!(q.mixed_at_realm(5), None);
+        assert_eq!(q.order.piles[0], [0]);
+        assert_eq!(q.order.piles[1], [3]);
+        check(&q);
+    }
+}
+
+#[test]
 fn restricted_draw_removes_just_the_random_matching_copy() {
     let mut p = CardPool::from_entries(
         vec![

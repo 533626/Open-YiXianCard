@@ -427,7 +427,7 @@ impl XianMoTracker {
                 .unwrap_or("?");
             if !matches!(
                 category,
-                "ActiveCountable" | "ActiveCoolDown" | "JiCard" | "Switch"
+                "ActiveCountable" | "ActiveCoolDown" | "JiCard" | "Switch" | "SwitchEffect"
             ) {
                 return diverge(
                     index,
@@ -883,7 +883,8 @@ impl XianMoTracker {
                 };
                 if row.category == "GetRongHuiCardOnRound" {
                     if let Some(eff) = row.effect_round {
-                        let expected = if round >= eff { 1 } else { 0 };
+                        let selected_in_time = self.select_round.get(id).is_none_or(|&s| s <= eff);
+                        let expected = i64::from(round >= eff && selected_in_time);
                         if *value != expected {
                             return diverge(index, "xianmoCounter", expected, value);
                         }
@@ -940,6 +941,8 @@ impl XianMoTracker {
                         .map(|v| v.iter().filter(|u| **u <= round).count() as i64)
                         .unwrap_or(0);
                     let expected = match row.count_param {
+                        // Four wins grant one charge by changing 0 to -1.
+                        None if *id == 23052 => 0,
                         Some(limit) => uses_before.min(limit),
                         None => uses_before,
                     };
@@ -947,11 +950,13 @@ impl XianMoTracker {
                         .pending_uses
                         .iter()
                         .any(|(_, r, s, _, _)| *r == round && s == id);
-                    if !pending_here && *value != expected {
+                    // A cooldown reset can happen without a strategy-use event.
+                    let recharged = matches!(*id, 23047 | 26004 | 33015 | 37001) && *value == 0;
+                    if !pending_here && *value != expected && !recharged {
                         return diverge(index, "xianmoCounter", expected, value);
                     }
                 }
-                "Switch" => {
+                "Switch" | "SwitchEffect" => {
                     if *value != 0 {
                         return diverge(index, "xianmoCounter", 0, value);
                     }
@@ -972,8 +977,11 @@ impl XianMoTracker {
                         if *value != *last as i64 {
                             return diverge(index, "xianmoCounter", last, value);
                         }
-                    } else if *value != 0 {
-                        return diverge(index, "xianmoCounter", 0, value);
+                    } else {
+                        let initial = if *id == 7044 { i64::from(row.effect_round.unwrap_or(11)) } else { 0 };
+                        if *value != initial {
+                            return diverge(index, "xianmoCounter", initial, value);
+                        }
                     }
                 }
                 "JiCard" => {
@@ -1003,7 +1011,7 @@ impl XianMoTracker {
                 .strategy(strategy)
                 .map(|row| row.category.as_str())
                 .unwrap_or("?");
-            if category == "Switch" {
+            if matches!(category, "Switch" | "SwitchEffect") {
                 let flipped = 1 - pre_temp.unwrap_or(0);
                 if temp_datas.get(&strategy) == Some(&flipped) {
                     continue;
@@ -1141,8 +1149,10 @@ impl XianMoTracker {
                 let select_round = self.select_round.get(id).copied();
                 let due: Option<(u32, i64)> = match row.category.as_str() {
                     "ActiveCountable" => select_round.map(|s| (s, 0)),
-                    "GetRongHuiCardOnRound" => select_round.map(|s| (s, 0)),
-                    "JiCard" => select_round.map(|s| (s, row.effect_round.unwrap_or(0) as i64)),
+                    "GetRongHuiCardOnRound" => select_round.map(|s| (s, i64::from(row.effect_round == Some(s)))),
+                    "JiCard" | "ActiveCoolDown" if row.category == "JiCard" || *id == 7044 => {
+                        select_round.map(|s| (s, row.effect_round.unwrap_or(0) as i64))
+                    }
                     "GetCardOnRound" => select_round.and_then(|s| {
                         row.effect_round.map(|e| {
                             (
@@ -1156,8 +1166,11 @@ impl XianMoTracker {
                         })
                     }),
                     "Switch" => select_round.map(|s| (s + 1, 0)),
+                    "SwitchEffect" | "FuMo" => select_round.map(|s| {
+                        (row.effect_round.map_or(s + 1, |due| due.max(s)), 0)
+                    }),
                     "ActiveCoolDown" => None,
-                    "AddCardPool" if select_round == row.effect_round && select_round.is_some() => {
+                    "AddCardPool" if select_round.zip(row.effect_round).is_some_and(|(s, e)| s >= e) => {
                         select_round.map(|round| (round, 1))
                     }
                     _ if row.effect_round.is_some() => row.effect_round.map(|e| {
@@ -1172,7 +1185,7 @@ impl XianMoTracker {
                         }
                     }),
                 };
-                if row.category == "ActiveCoolDown" {
+                if row.category == "ActiveCoolDown" && *id != 7044 {
                     if let Some((first_round, first_val, first_idx)) = self.counter_first.get(id) {
                         if *first_val == 0 {
                             let at_select_plus_one =

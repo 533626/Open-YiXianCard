@@ -67,6 +67,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 PlayerSide::P1 => &fixture.players.p1,
                 PlayerSide::P2 => &fixture.players.p2,
             };
+            // 梦·飞枭灵芝 guarantees the same last stand as 17 when going
+            // second. A tie or an explicit 17 must not grant another charge.
+            if actor_side != first_side
+                && player_fixture.permanent_buff_temp_datas.get("20078").copied().unwrap_or(0) > 0
+            {
+                let intent = &mut self.actor_mut(actor_side).fate.last_stand_intent;
+                *intent = (*intent).max(1);
+            }
             // 牌组升级（虎体 talent 125 / 孤虚金书 talent 198 + FS338）在
             // 该 actor 自己的 OnBattleStarted 天赋循环里执行，早于本 actor
             // 的 [开局] 效果；而次位 actor 的整个 OnBattleStarted 晚于首位
@@ -198,6 +206,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     dream_frenzy_sword_zero;
             }
             self.apply_battle_start_divination(actor_side, player_fixture);
+            if let Some(id) = player_fixture.talent_resonance_id {
+                self.apply_opening_resonance(actor_side, player_fixture, id, actor_side != first_side);
+            }
             if player_fixture.fate_strategies.contains(&342) {
                 self.actor_mut(opponent_side(actor_side))
                     .status
@@ -537,6 +548,21 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.modify_extra_actions(actor_side, 1);
                 }
             }
+            // Opening health effects are ordered. 粽叶 heals only current HP,
+            // after the losses and the separate max-HP increase have resolved.
+            let opening = |key: &str| {
+                player_fixture.permanent_buff_temp_datas.get(key).copied().unwrap_or(0).max(0)
+            };
+            for amount in [opening("20022"), opening("20044")] {
+                if amount > 0 {
+                    self.modify_actor_hp(actor_side, -amount, false, false);
+                }
+            }
+            let gain = opening("20051");
+            if gain > 0 {
+                self.modify_actor_max_hp(actor_side, gain);
+                self.modify_actor_hp(actor_side, gain, false, false);
+            }
             if player_fixture.fate_strategies.contains(&384) {
                 let yun_jian_count = player_fixture
                     .hand_cards
@@ -627,7 +653,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     // / BattleCharacter.AddXingWei（:10633）：已是星位时改为「星位聚灵」加 1 灵气。
     // / 天赋 33/106 无条件 AddXingWei(6)，排在开头梦•斗转星移补星位之后
     // / （oracle pa_57eb5dec：p2 第 7 格已是星位，开局 +1 灵气）。
-    fn add_battle_start_talent_star_slot(&mut self, actor_side: PlayerSide, grid: usize) {
+    pub(super) fn add_battle_start_talent_star_slot(&mut self, actor_side: PlayerSide, grid: usize) {
         if self.actor(actor_side).astrology.star_slots.contains(&grid) {
             self.gain_anima(actor_side, 1);
         } else {
@@ -676,6 +702,17 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .unwrap_or(self.actor(actor_side).core.hp)
         } else {
             self.actor(actor_side).core.hp
+        };
+        // Tiger Body samples HP after its own resonance, before picking a card.
+        let boundary_hp = if player_fixture.talents.contains(&125)
+            && self.resonance_active(actor_side, 127, 0)
+        {
+            let gain = boundary_hp / 12 * if self.resonance_active(actor_side, 127, 15) { 2 } else { 1 };
+            self.modify_actor_max_hp(actor_side, gain);
+            self.modify_actor_hp(actor_side, gain, false, false);
+            boundary_hp + gain
+        } else {
+            boundary_hp
         };
         apply_deck_start_talent_effects(&mut cards, player_fixture, boundary_hp);
         for (slot_index, card) in cards.into_iter().enumerate() {

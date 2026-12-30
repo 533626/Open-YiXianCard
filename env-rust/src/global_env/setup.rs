@@ -849,8 +849,11 @@ impl MatchState {
             }
         }
         for (seat, plan) in plans.iter().enumerate() {
+            if self.seats[seat].eliminated || !self.refresh_planned_daoyun(seat, plan, &mut invalid) {
+                continue;
+            }
             let n = self.seats[seat].daoyun_candidates.len();
-            if n > 0 && !self.seats[seat].eliminated {
+            if n > 0 {
                 self.daoyun_window(seat, plan.daoyun_choice.unwrap_or(0).min(n - 1), &mut invalid);
             }
         }
@@ -868,9 +871,18 @@ impl MatchState {
             }
         }
         self.select_xianmo_windows(plans, &mut invalid);
+        for (seat, plan) in plans.iter().enumerate() {
+            self.refresh_planned_talents(seat, plan, &mut invalid);
+        }
         self.talent_window(plans, &mut invalid, &mut talent_choices, true);
         for seat in 0..SEAT_COUNT {
             while !self.seats[seat].eliminated && !self.seats[seat].pending_fzjx_levels.is_empty() {
+                let level = self.seats[seat].pending_fzjx_levels[0];
+                if plans[seat].fzjx_careers.contains_key(&level) && self.seats[seat].career_id.is_some() {
+                    // An invalid explicit choice must not be replaced by the default.
+                    self.apply_planned_fzjx(seat, &plans[seat], &mut invalid);
+                    break;
+                }
                 let career_id = plans[seat]
                     .career_id
                     .or(self.seats[seat].career_id)
@@ -923,6 +935,26 @@ impl MatchState {
         self.pending_round_talent_choices = talent_choices;
         self.pending_pre_round_seats = pre_round_seats;
         executed
+    }
+
+    fn refresh_planned_daoyun(&mut self, seat: usize, plan: &SeatPlan, invalid: &mut usize) -> bool {
+        let count = plan.daoyun_refreshes.unwrap_or(0);
+        if count == 0 {
+            return true;
+        }
+        if count > self.seats[seat].daoyun_refreshes() as usize {
+            self.note_invalid(invalid, seat, "daoyunRefreshes", None, "insufficient daoyun refreshes");
+            return false;
+        }
+        let previous = self.phase;
+        self.phase = GamePhase::DaoyunSelect;
+        let result = (0..count).try_for_each(|_| self.step(seat, GlobalAction::RefreshDaoyunOffer).map(|_| ()));
+        self.phase = previous;
+        if let Err(error) = result {
+            self.note_invalid(invalid, seat, "daoyunRefreshes", None, error.to_string());
+            return false;
+        }
+        true
     }
 
     fn daoyun_window(&mut self, seat: usize, choice_index: usize, invalid: &mut usize) {
@@ -991,8 +1023,10 @@ impl MatchState {
                 continue;
             }
             // Refining 9020014 opens a new menu. Only act on an explicit follow-up.
-            if let Some(choice_index) = plan.daoyun_choice {
-                self.daoyun_window(seat, choice_index, &mut invalid);
+            if self.refresh_planned_daoyun(seat, plan, &mut invalid) {
+                if let Some(choice_index) = plan.daoyun_choice {
+                    self.daoyun_window(seat, choice_index, &mut invalid);
+                }
             }
             let xian_mo = &self.seats[seat].xian_mo;
             if let Some(choice_index) = plan.xianmo_choice {
@@ -1020,6 +1054,8 @@ impl MatchState {
             if self.seats[seat].xian_mo.next_breakthrough_reduction != reduction {
                 self.ensure_windows_for(std::iter::once(seat));
             }
+            self.apply_planned_fzjx(seat, plan, &mut invalid);
+            self.refresh_planned_talents(seat, plan, &mut invalid);
             if !self.seats[seat].talent_candidates.is_empty()
                 && (plan.talent_choice.is_some()
                     || !plan.defer_talent_select

@@ -431,7 +431,7 @@ fn wave9_active_prefers_transform_and_removals() {
         let mut rng = crate::offers::OfferRng::new(1);
         use_with(&t, &mut state, 5, 7075, &mut chance, &mut life, &mut extra, &mut hand, &mut exp, &mut grid, None, Some(&cards), 1, &mut rng).unwrap();
         assert_eq!(hand, vec![1000007]);
-        assert_eq!(state.temp_datas.get(&7075), Some(&hou));
+        assert_eq!(state.temp_datas.get(&7075), Some(&(hou + 10_000)));
         let mut state2 = held_state(7075);
         let mut hand2: Vec<i64> = vec![1000007];
         let mut rng2 = crate::offers::OfferRng::new(1);

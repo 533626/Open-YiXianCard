@@ -139,7 +139,7 @@ impl MatchState {
             }
         }
         rival.xian_mo.strategies = b.xian_mo_strategies.iter().copied()
-            .filter(|&id| id >= 1000 && id != 26001)
+            .filter(|&id| crate::xian_mo::is_public_pick(id) && id != 26001)
             .map(|id| crate::xian_mo::XianMoSelection { id: 0, pendings: vec![id], selected: id })
             .collect();
         rival
@@ -276,12 +276,13 @@ impl MatchState {
             Some(ov) => ov,
             None => self.seat(seat)?,
         };
+        let hp_level = s.level.max(s.xian_mo.retrain_through_36004);
         let base_max_hp = if self.levels.is_empty() {
-            40 + 5 * (s.level - 1)
+            40 + 5 * (hp_level - 1)
         } else {
             self.levels
                 .iter()
-                .find(|l| l.level == s.level)
+                .find(|l| l.level == hp_level)
                 .map(|l| l.base_max_hp)
                 .unwrap_or(40)
         };
@@ -337,7 +338,7 @@ impl MatchState {
             talent_resonance_id: s.talent_resonance_id,
             fate_strategies: Vec::new(),
             fate_strategy_temp_datas: Default::default(),
-            // XianMo pass-through: held strategies + tempDatas; codeless
+            // XianMo pass-through: public selections + tempDatas; codeless
             // battle-claims fail closed (season 0 holds nothing).
             // Only the owner and the actual battle receive this private
             // selector. Never project card pools or active picker contents.
@@ -371,7 +372,7 @@ impl MatchState {
                         if table.held_has_talent_id(&s.talents, tid) {
                             tt.insert(
                                 tid.to_string(),
-                                if s.survival_used.contains(&tid) { 0 } else { 1 },
+                                s.remaining_life_lock(tid),
                             );
                         }
                     }
@@ -400,7 +401,7 @@ impl MatchState {
             hand_cards: hand_override.unwrap_or(&s.hand).to_vec(),
             used_ke_yin_cards: Vec::new(),
             is_mirror: false,
-            resonance_talent_flags: Default::default(),
+            resonance_talent_flags: s.resonance_flags.clone(),
             cards,
         };
         if s.physique_noheal > 0 {
@@ -418,7 +419,7 @@ impl MatchState {
                 .entry(PHYSIQUE_LIMIT.to_string())
                 .or_insert(0) += s.xian_mo.physique_cap_bonus;
         }
-        if s.xian_mo.armed_3013 {
+        if s.xian_mo.armed_3013 && !recorded {
             let seat_first = if seat == p1_seat {
                 first == yixian_engine::PlayerSide::P1
             } else {
@@ -437,9 +438,11 @@ impl MatchState {
                 .and_then(|tb| tb.strategy(3013))
                 .and_then(|r| r.other_params.first().copied())
                 .unwrap_or(10);
+            let charges = s.xian_mo.charges_3013.max(1);
+            *player.permanent_buff_temp_datas.entry("20078".into()).or_default() += charges;
             if seat_first || s.exp == opp_exp {
-                player.extra_max_hp = Some(player.extra_max_hp.unwrap_or(0) + op);
-                player.last_round_life = Some(player.last_round_life.unwrap_or(s.life) + op);
+                // The battle engine applies 10060 to HP and maximum HP on start.
+                *player.permanent_buff_temp_datas.entry("10060".into()).or_default() += op * charges;
             } else {
                 *player
                     .permanent_buff_temp_datas
@@ -525,7 +528,15 @@ impl MatchState {
             s.extra_max_hp = snap.extra_max_hp;
             s.talents = snap.talents;
             s.talent_resonance_id = snap.talent_resonance_id;
+            s.resonance_flags = snap.resonance_talent_flags;
             if let Some(temp) = snap.talent_temp_datas {
+                if let (Some(131), Some(&left)) = (s.talent_resonance_id, temp.get("154")) {
+                    s.survival_used.retain(|&id| id != 154);
+                    for _ in left.clamp(0, 2)..2 {
+                        s.survival_used.push(154);
+                    }
+                    s.life_lock_used = !s.survival_used.is_empty();
+                }
                 if let Some(&v) = temp.get("18").or_else(|| temp.get("141")) {
                     s.first_replace_free = v == 1;
                 }
@@ -562,7 +573,7 @@ impl MatchState {
                 s.xian_mo.strategies = snap
                     .xian_mo_strategies
                     .into_iter()
-                    .filter(|&id| id >= 1000 && id != 26001)
+                    .filter(|&id| crate::xian_mo::is_public_pick(id) && id != 26001)
                     .map(|id| crate::xian_mo::XianMoSelection {
                         id: 0,
                         pendings: vec![id],
@@ -570,6 +581,15 @@ impl MatchState {
                     })
                     .collect();
                 s.xian_mo.temp_datas = snap.xian_mo_temp_datas;
+                // The replay already accounts for all refreshes and receipts.
+                let held = s.xian_mo.held();
+                let remaining = |id, key: &str| {
+                    if held.contains(&id) { s.perms.get(key).copied().unwrap_or(0) } else { 0 }
+                };
+                s.xian_mo.refresh_daoyun_remaining = remaining(4043, "20068");
+                s.xian_mo.daoyun_4045_remaining = remaining(4045, "20054");
+                s.xian_mo.refresh_daoyun_converted = held.contains(&4043)
+                    && self.round >= 15 && s.xian_mo.refresh_daoyun_remaining == 0;
                 // A recorded board carries no payment from the simulated seat.
                 s.xian_mo.transformed_34001 = false;
                 s.xian_mo.temp_arr_datas.remove(&30005);
@@ -592,6 +612,7 @@ impl MatchState {
             s.survival_used = fighter.survival_used;
             s.jiangsha_used = fighter.jiangsha_used;
             s.xian_mo.armed_3013 = fighter.xian_mo.armed_3013;
+            s.xian_mo.charges_3013 = fighter.xian_mo.charges_3013;
             s.eliminated = fighter.eliminated;
             s.placement = fighter.placement;
             s.last_opponent_grid = fighter.last_opponent_grid;
@@ -731,6 +752,7 @@ impl MatchState {
             });
         }
         self.record_2014_battle_entry();
+        self.record_30021_battle_entry();
         self.record_23086_battle_entry()?;
         let pairs = self.pair_current_round()?;
         let mut results = Vec::with_capacity(pairs.len());
@@ -804,9 +826,15 @@ impl MatchState {
                                     doubled_effect_stars: Vec::new(),
                                     jin_mao_shu_draws: 0,
                                     san_wei_huan_replace: 0,
+                                    card_rewards: None,
                                     end_debuff_stacks: 0,
+                                    end_anima: 0,
+                                    end_hexagram: 0,
+                                    end_7011_frenzy: 0,
+                                    end_7110_upgrades: 0,
                                     end_physique: 0,
                                     physique_cap_gain: 0,
+                                    permanent_changes: Vec::new(),
                                 },
                                 p2: yixian_engine::SideEndIntents {
                                     played_base_ids: Vec::new(),
@@ -815,9 +843,15 @@ impl MatchState {
                                     doubled_effect_stars: Vec::new(),
                                     jin_mao_shu_draws: 0,
                                     san_wei_huan_replace: 0,
+                                    card_rewards: None,
                                     end_debuff_stacks: 0,
+                                    end_anima: 0,
+                                    end_hexagram: 0,
+                                    end_7011_frenzy: 0,
+                                    end_7110_upgrades: 0,
                                     end_physique: 0,
                                     physique_cap_gain: 0,
+                                    permanent_changes: Vec::new(),
                                 },
                             },
                         },
@@ -915,26 +949,28 @@ impl MatchState {
         if !pair.is_mirror || p1_won {
             self.apply_2011_win_chance_bonus(winner);
             self.record_battle_win(winner);
-            if !pair.is_mirror && dealt > 0 {
-                self.accum_threshold_draws(winner, dealt, 30008, 30);
-            }
+            // 30008 counts the winner's pre-mitigation damage even if
+            // the opponent is a mirror and its real seat loses no life.
+            let base = summary.life_detail.as_ref().map_or(dealt, |detail| detail.base_damage);
+            self.accum_threshold_draws(winner, base, 30008, 30);
             // The real winner's 114 uses damage before the loser's mitigation,
             // even against a mirror. A copied fighter never receives a draw.
-            let base = exact.map_or(dealt, |(_, _, detail)| detail.base_damage);
             self.trigger_blood_damage(winner, base);
         }
         for &(seat, _, _, intents) in real {
             self.apply_battle_end_intents(seat, intents, false);
         }
-        for &(seat, _, _, _) in real {
-            self.apply_post_battle_hooks(seat);
+        for &(seat, _, _, intents) in real {
+            self.apply_post_battle_hooks(seat, intents.end_7011_frenzy > 0);
         }
         for &(seat, won, _, _) in real {
             self.record_sword_forging_after_battle(seat, won);
         }
         self.apply_23054_chance_bonus(&pair);
-        self.seats[pair.p1].xian_mo.armed_3013 = false;
-        self.seats[pair.p2].xian_mo.armed_3013 = false;
+        for &(seat, _, _, _) in real {
+            self.seats[seat].xian_mo.armed_3013 = false;
+            self.seats[seat].xian_mo.charges_3013 = 0;
+        }
         Ok(())
     }
 
@@ -969,16 +1005,9 @@ impl MatchState {
         let Some(s) = self.seats.get_mut(winner) else { return };
         if s.xian_mo.held().contains(&23052) {
             s.xian_mo.wins_23052 += 1;
+            *s.xian_mo.temp_datas.entry(23052).or_default() += 1;
         }
-        if let Some(info) = self.talents.as_ref().and_then(|t| t.find_by_talent_id(&s.talents, 183)) {
-            if let [gain, limit, ..] = info.other_params.as_slice() {
-                if s.physique_cap_wins < *limit || s.xian_mo.held().contains(&23062) {
-                    s.physique_cap_wins += 1;
-                    *s.perms.entry(PHYSIQUE_LIMIT.into()).or_default() += gain;
-                }
-            }
-        }
-        self.apply_talent_result(winner, true);
+        self.apply_talent_result(winner, true, self.round);
     }
 
     /// 92 and 23043 appear on the next deal. The battle-end snapshot
@@ -996,7 +1025,9 @@ impl MatchState {
             .iter()
             .any(|id| matches!(id, 7012 | 7134 | 23043));
         if has92 {
-            if uncapped {
+            if self.seats[seat].talent_resonance_id == Some(13) && self.round + 1 >= 9 {
+                self.seats[seat].sword_forging_attack += 2;
+            } else if uncapped {
                 self.seats[seat].sword_forging_attack += 1;
             } else {
                 let cap = self
@@ -1025,7 +1056,16 @@ impl MatchState {
 
     pub(super) fn record_sword_forging_after_battle(&mut self, seat: usize, won: bool) {
         let Some(s) = self.seats.get_mut(seat).filter(|s| !s.eliminated) else { return };
-        if s.talents.contains(&92) || s.xian_mo.held().contains(&23043) {
+        let has_23043 = s.xian_mo.held().contains(&23043);
+        if has_23043 {
+            let from = self.xianmo.as_ref().and_then(|t| t.strategy(23043))
+                .and_then(|row| row.effect_round).unwrap_or(3);
+            if self.round >= from {
+                s.xian_mo.temp_datas.insert(23043, i64::from(won));
+                s.xian_mo.counters.entry(23043).or_insert(0);
+            }
+        }
+        if s.talents.contains(&92) || has_23043 {
             s.pending_forging_win = Some(won);
         }
         // XianMoStrategyDesc_31010 (build 27644787): from round 6, if card 19 is
@@ -1102,7 +1142,7 @@ impl MatchState {
     /// Post-battle hooks for one real fighter: `7038` Lv1 palm upgrade
     /// and `7011` adjacent-sword draws. Mirror ghosts (p2) never call
     /// this (they did not fight).
-    pub(super) fn apply_post_battle_hooks(&mut self, seat: usize) {
+    pub(super) fn apply_post_battle_hooks(&mut self, seat: usize, pending_frenzy: bool) {
         let cards = self.cards.clone();
         let cards_ref = cards.as_deref();
         {
@@ -1125,7 +1165,7 @@ impl MatchState {
         let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
         {
             let s = &mut self.seats[seat];
-            crate::xian_mo::apply_post_battle_7011(
+            crate::xian_mo::apply_post_battle_7011_with_frenzy(
                 &s.xian_mo,
                 cards_ref,
                 pool,
@@ -1133,6 +1173,7 @@ impl MatchState {
                 &mut s.hand,
                 &mut s.exp,
                 &mut rng,
+                pending_frenzy,
             );
         }
     }
@@ -1149,24 +1190,52 @@ impl MatchState {
         if ghost || self.seats.get(seat).map(|s| s.eliminated).unwrap_or(true) {
             return;
         }
-        let planned = Self::plan_settle(self.cards.as_deref(), &self.seats[seat].grid, side);
+        if self.seats[seat].talent_resonance_id == Some(96)
+            && self.seats[seat].talents.contains(&10_096) && side.played_base_ids.contains(&19)
+        {
+            self.resonance_named(seat, "狂剑", 1, 1);
+        }
         let s = &mut self.seats[seat];
+        if s.xian_mo.held().contains(&7110) {
+            // The engine counts actual upgrades, not cards attempted.
+            s.xian_mo.temp_datas.insert(7110, side.end_7110_upgrades);
+        }
+        let rewards = side.card_rewards.unwrap_or_default();
+        s.extra_max_hp += rewards.permanent_hp;
+        s.chance += side.san_wei_huan_replace + rewards.exchanges;
+        // Keep only explicit, slot-matched changes. Temporary copies and
+        // ordinary combat upgrades are absent from this list.
+        for &(slot, from, to) in &side.permanent_changes {
+            if let Some(id) = s.grid.get_mut(slot) {
+                if *id == from {
+                    *id = to;
+                }
+            }
+        }
+        let planned = Self::plan_settle(self.cards.as_deref(), &s.grid, side);
         s.exp -= planned.exp_pay;
-        let mut draws = planned.draws;
-        if draws > 0 {
+        if planned.draws > 0 {
             let limit = self.effective_hand_cap_for_seat(seat);
             if let Some(Some(pool)) = self.pools.get_mut(seat) {
                 let s = &mut self.seats[seat];
                 let sect = s.profile.character_id / 1_000_000;
                 let (career, level) = (s.career_id, s.level);
-                while draws > 0 {
-                    draws -= 1;
+                for index in 0..planned.draws {
                     if s.hand.len() >= limit {
-                        continue;
+                        break;
                     }
-                    s.hand.push(pool.ordinary(sect, career, level));
+                    if index < planned.realm_draws {
+                        if let Some(id) = pool.draw_current_realm(sect, career, level) {
+                            s.hand.push(id);
+                        }
+                    } else {
+                        s.hand.push(pool.ordinary(sect, career, level));
+                    }
                 }
             }
+        }
+        if planned.element_draws > 0 || planned.seal_grants > 0 || planned.herb_grants > 0 {
+            self.settle_formation_cards(seat, &planned);
         }
         if planned.grants > 0 || planned.copies > 0 {
             let mut rng = crate::offers::OfferRng::new(stream_seed(
@@ -1196,6 +1265,30 @@ impl MatchState {
             s.perms.insert(PHYSIQUE.into(), carried);
         }
         let stacks = side.end_debuff_stacks.max(0);
+        let s = &mut self.seats[seat];
+        match s.talent_resonance_id {
+            Some(51) => {
+                s.add_clamped_physique(stacks / 2);
+                if self.round >= 9 && stacks >= 9 {
+                    s.extra_max_hp += 1;
+                }
+            }
+            Some(122) => {
+                s.perms.insert("10037".into(), side.end_hexagram.clamp(0, 8));
+            }
+            Some(137) if self.round >= 9 && side.end_anima >= 4 => s.exp += 1,
+            _ => {}
+        }
+        if s.talent_resonance_id != Some(122) && s.xian_mo.held().contains(&7024) {
+            let cap = self.xianmo.as_ref().and_then(|t| t.strategy(7024))
+                .and_then(|row| row.other_params.first()).copied().unwrap_or(6);
+            let saved = side.end_hexagram.clamp(0, cap);
+            if saved > 0 {
+                s.perms.insert("10037".into(), saved);
+            } else {
+                s.perms.remove("10037");
+            }
+        }
         if self.seats[seat].xian_mo.held().contains(&7121) {
             let per = self
                 .xianmo
@@ -1217,6 +1310,45 @@ impl MatchState {
         }
     }
 
+    fn settle_formation_cards(&mut self, seat: usize, plan: &SettlePlan) {
+        let Some(table) = self.cards.as_deref() else { return };
+        let s = &mut self.seats[seat];
+        if plan.element_draws > 0 {
+            if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                let element = |id| table.get(id).and_then(crate::xian_mo::wuxing_element_index);
+                let first = s.grid.iter().copied().find_map(element);
+                let eligible = |id| table.get(id).is_some_and(|c| {
+                    !c.hidden && c.rarity == 0 && c.sect == Some(3)
+                        && crate::xian_mo::wuxing_element_index(c).is_some()
+                });
+                for _ in 0..plan.element_draws {
+                    let hit = first.and_then(|wanted| {
+                        pool.draw_filtered(Some(3), None, s.level, |id| {
+                            eligible(id) && element(id) == Some(wanted)
+                        })
+                    }).or_else(|| pool.draw_filtered(Some(3), None, s.level, eligible));
+                    if let Some(card) = hit {
+                        s.hand.push(card);
+                    }
+                }
+            }
+        }
+        // Both are gifts. Unlike 五行灵田, they never debit the draw pool.
+        let mut grant = |stream: &str, count: i64, ids: &[i64]| {
+            if count == 0 || ids.is_empty() { return; }
+            let mut rng = crate::offers::OfferRng::new(stream_seed(
+                self.config.seed, seat, self.round, stream,
+            ));
+            for _ in 0..count {
+                s.hand.push(ids[rng.below(ids.len())]);
+            }
+        };
+        grant("dream-seal", plan.seal_grants, &[7_000_003, 7_000_009, 7_000_011, 7_000_001, 7_000_006]);
+        if plan.herb_grants > 0 {
+            grant("settle-cauldron", plan.herb_grants, &table.cauldron_refinables(self.config.season_mechanism));
+        }
+    }
+
     /// Pure settle planner: intents + grid -> actions. Separated for tests.
     pub(super) fn plan_settle(
         cards: Option<&crate::cards::CardTable>,
@@ -1225,7 +1357,7 @@ impl MatchState {
     ) -> SettlePlan {
         let mut plan = SettlePlan::default();
         plan.draws += side.jin_mao_shu_draws.max(0);
-        let trigger = |plan: &mut SettlePlan, base: i64, star: i64| {
+        let trigger = |plan: &mut SettlePlan, base: i64, star: i64, copies: Option<i64>| {
             let starred = base + star.max(0) * 10_000;
             let param = |index: usize, fallback: &[i64]| -> i64 {
                 cards
@@ -1241,29 +1373,41 @@ impl MatchState {
                     plan.grants += n;
                 }
                 432 => {
+                    if side.card_rewards.is_some() {
+                        return;
+                    }
                     let n = param(0, &[1, 2, 3]);
                     plan.exp_pay += n;
                     plan.draws += n;
+                    plan.realm_draws += n;
                 }
                 350 | 434 => {
                     let Some(table) = cards else { return };
                     let candidates: Vec<_> = grid.iter().filter_map(|&id| {
                         let card = table.get(id)?;
-                        if id == 0 || card.hidden {
+                        let regular = (matches!(card.sect, Some(1..=4)) && card.subcategory == 0)
+                            || (matches!(card.career, Some(1..=7)) && matches!(card.subcategory, 0 | 5 | 7));
+                        if id == 0 || card.hidden || !regular || !matches!(card.card_type, 0 | 1 | 3) {
                             return None;
                         }
                         // 350 requires a level-one source. 434 caps the result and
                         // can also copy visible pills and continuous cards.
                         if base == 350 {
-                            return (card.card_type == 0 && crate::cards::card_star(id) == 1)
-                                .then_some(id);
+                            return (card.rarity == 0).then_some(id);
                         }
                         let copy = crate::cards::base_id(id);
-                        (copy != 0 && (card.card_type == 0 || table.is_limited(id))
-                            && table.contains(copy)).then_some(copy)
+                        (copy != 0 && table.contains(copy)).then_some(copy)
                     }).collect();
                     if !candidates.is_empty() {
-                        let n = if base == 434 { param(1, &[1, 2, 3]) } else { 1 };
+                        let n = if base == 350 {
+                            1
+                        } else if let Some(count) = copies {
+                            count
+                        } else if side.card_rewards.is_some() {
+                            return;
+                        } else {
+                            param(1, &[1, 2, 3])
+                        };
                         plan.copies += n;
                         plan.exp_pay += n;
                         plan.copy_pools.push((n, candidates));
@@ -1272,14 +1416,40 @@ impl MatchState {
                 _ => {}
             }
         };
+        // Older and manually supplied summaries only have slot/star lists.
+        // Engine summaries carry actual amounts for copied and repeated effects.
+        if let Some(rewards) = side.card_rewards {
+            plan.realm_draws = rewards.realm_draws;
+            plan.draws += rewards.realm_draws;
+            plan.exp_pay += rewards.realm_draws;
+            if rewards.copies > 0 {
+                trigger(&mut plan, 434, 0, Some(rewards.copies));
+            }
+        }
         for (&base, &star) in side
             .played_base_ids
             .iter()
             .zip(side.played_card_stars.iter())
         {
-            trigger(&mut plan, base, star);
+            trigger(&mut plan, base, star, None);
         }
         if let Some(table) = cards {
+            // Missing a turn, or being in a skip slot, does not disable a
+            // formation passive. Account only for 350s not already paid above.
+            let mut paid_dreams = side.played_base_ids.iter().filter(|&&id| id == 350).count();
+            for &id in grid {
+                let param = |i: usize| table.get(id)
+                    .and_then(|c| c.other_params.get(i).copied()).unwrap_or(0).max(0);
+                match id {
+                    180 => plan.herb_grants += param(1),
+                    202 | 10_202 | 20_202 => plan.element_draws += param(0),
+                    7_030_087 | 7_040_087 => plan.seal_grants += 1,
+                    350 if paid_dreams > 0 => paid_dreams -= 1,
+                    350 => trigger(&mut plan, 350, 0, None),
+                    _ => {}
+                }
+            }
+            plan.exp_pay += plan.element_draws + plan.seal_grants;
             let formation_grants: i64 = grid.iter()
                 .map(|&cid| crate::cards::space_field_gain(table, cid))
                 .sum();
@@ -1293,12 +1463,39 @@ impl MatchState {
             .iter()
             .zip(side.doubled_effect_stars.iter())
         {
-            trigger(&mut plan, base, star);
+            // 梦•空间灵田 is paid by formation slot, not action count.
+            if base != 350 {
+            trigger(&mut plan, base, star, None);
+            }
         }
         plan
     }
 
+    pub(in crate::global_env) fn select_blood_resonance(&mut self, seat: usize, id: i64) {
+        let s = &mut self.seats[seat];
+        match id {
+            27 => {
+                s.life += 20;
+                s.resonance_flags.insert("27".into(), 1);
+            }
+            106 => { s.resonance_flags.insert("106".into(), 0); }
+            116 => Self::refresh_blood_attack(s),
+            _ => {}
+        }
+    }
+
+    fn refresh_blood_attack(s: &mut SeatState) {
+        if s.talent_resonance_id == Some(116) {
+            let flag = match s.blood_damage_draws { 0..=2 => 0, 3..=4 => 1, _ => 2 };
+            s.resonance_flags.insert("116".into(), flag);
+        }
+    }
+
     pub(crate) fn trigger_blood_damage(&mut self, seat: usize, base: i64) {
+        self.advance_blood_damage(seat, base, true);
+    }
+
+    pub(super) fn advance_blood_damage(&mut self, seat: usize, base: i64, victory: bool) {
         if self.seats[seat].replay_ai && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
             return;
         }
@@ -1312,11 +1509,14 @@ impl MatchState {
                         .and_then(|t| t.other_params.first())
                         .copied()
                         .unwrap_or(0);
-                    // 115 advances 114 only. It does not change the loser's debit.
-                    s.blood_damage_counter += base + bonus;
+                    // 23 advances the same remainder without awarding victory bonuses.
+                    let extra = if s.talent_resonance_id == Some(116) && s.blood_damage_draws < 3 { 4 } else { 0 };
+                    s.blood_damage_counter += base + if victory { bonus + extra } else { 0 };
                     let draws = s.blood_damage_counter / threshold;
                     if draws > 0 {
                         s.blood_damage_counter %= threshold;
+                        s.blood_damage_draws += draws;
+                        Self::refresh_blood_attack(s);
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
                             let sect = s.profile.character_id / 1_000_000;
                             let career = s.career_id;
@@ -1406,6 +1606,9 @@ impl MatchState {
         // hypothetical hand under 29001, recompute both parts together.
         let dynamic_hand = seat.xian_mo.held().contains(&29001);
         let recorded_speed = !dynamic_hand && seat.perms.contains_key("369");
+        if !recorded_speed && seat.talent_resonance_id == Some(113) && round >= 8 {
+            speed += 3;
+        }
         speed += if dynamic_hand {
             hand_size
         } else {
@@ -1455,7 +1658,8 @@ impl MatchState {
                 191 if !recorded_speed => {
                     let p0 = info.other_params.first().copied().unwrap_or(0);
                     let p1 = info.other_params.get(1).copied().unwrap_or(0);
-                    speed += p0 + hand_size.min(p1);
+                    // 29001 already counted every retained card. Only 191's flat point stacks.
+                    speed += p0 + if dynamic_hand { 0 } else { hand_size.min(p1) };
                 }
                 178
                     if !recorded_speed && round.is_multiple_of(2) => {
@@ -1469,6 +1673,14 @@ impl MatchState {
 
     fn initiative(&self, seat: &SeatState, grid: &[i64]) -> i64 {
         seat.exp + self.seat_speed_for(seat, grid, self.round)
+    }
+
+    fn initiative_tie(s1: &SeatState, s2: &SeatState, tie_p1: bool) -> bool {
+        match (s1.talent_resonance_id == Some(113), s2.talent_resonance_id == Some(113)) {
+            (true, false) => true,
+            (false, true) => false,
+            _ => tie_p1,
+        }
     }
 
     pub fn resolve_first_side_with(
@@ -1485,7 +1697,7 @@ impl MatchState {
             yixian_engine::PlayerSide::P1
         } else if sc2 > sc1 {
             yixian_engine::PlayerSide::P2
-        } else if tie_p1 {
+        } else if Self::initiative_tie(s1, s2, tie_p1) {
             yixian_engine::PlayerSide::P1
         } else {
             yixian_engine::PlayerSide::P2
@@ -1506,7 +1718,11 @@ impl MatchState {
             let s2 = opp_override.unwrap_or(&self.seats[b]);
             let own = self.seats[a].exp + self.seat_speed_for(&self.seats[a], grid_a, self.round);
             let (low, high) = self.public_rival_initiative_bounds(s2);
-            if own > high || (own >= low && tie_p1) {
+            let wins_tie = Self::initiative_tie(&self.seats[a], s2, tie_p1);
+            if own > high
+                || (own == high && (wins_tie || (own > low && tie_p1)))
+                || (own < high && (own > low || (own == low && wins_tie)) && tie_p1)
+            {
                 yixian_engine::PlayerSide::P1
             } else {
                 yixian_engine::PlayerSide::P2

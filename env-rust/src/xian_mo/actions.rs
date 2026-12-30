@@ -77,39 +77,30 @@ pub(crate) fn validate_pool_adds(
 }
 
 /// DaoYun foresee (`道韵预感必然包含【{otherParams[0]}】和【{otherParams[1]}】`,
-/// all 21 rows `4019..=4039`): ensure every held `DaoYun` strategy's two
-/// foresee cards are present in `candidates`, without duplicating and
-/// preserving the offer size when `candidates.len() >= mandatory.len()`
-/// (mandatory cards take the last slots, so early/random picks keep their
-/// order). No-op without held `DaoYun` or without tables.
+/// all 21 rows `4019..=4039`): keep the draw option and reserve the last
+/// slots for the guaranteed cards, up to the five slots in the client.
 pub fn ensure_daoyun_candidates(
     candidates: &mut Vec<i64>,
     held: &[i64],
     tables: &XianMoTables,
 ) {
-    let mandatory = foreseen_daoyun(held, tables);
+    let mut mandatory = foreseen_daoyun(held, tables);
     if mandatory.is_empty() {
         return;
     }
+    candidates.truncate(5);
+    let pinned = usize::from(candidates.contains(&27));
+    mandatory.truncate(5 - pinned);
     if mandatory.iter().all(|c| candidates.contains(c)) {
         return;
     }
-    if candidates.len() >= mandatory.len() {
-        let mut kept: Vec<i64> = candidates
-            .iter()
-            .copied()
-            .filter(|c| !mandatory.contains(c))
-            .take(candidates.len() - mandatory.len())
-            .collect();
-        kept.extend(mandatory.iter().copied());
-        *candidates = kept;
-    } else {
-        for &c in &mandatory {
-            if !candidates.contains(&c) {
-                candidates.push(c);
-            }
-        }
+    let free = candidates.len().saturating_sub(mandatory.len() + pinned);
+    candidates.retain(|c| *c != 27 && !mandatory.contains(c));
+    candidates.truncate(free);
+    if pinned > 0 {
+        candidates.insert(0, 27);
     }
+    candidates.extend(mandatory);
 }
 
 /// The two card IDs guaranteed by each selected 道韵预感, in selection order.
@@ -152,6 +143,27 @@ pub fn ensure_talent_candidates(
     level_to: i64,
     offers: Option<&crate::offers::TalentPools>,
 ) {
+    let native = offers.and_then(|pools| {
+        candidates.iter().copied()
+            .find(|&id| pools.character_talent_realm(id) == Some(level_to))
+    });
+    ensure_talent_candidates_with_resonance(
+        candidates, held, talents_held, tables, counters, level_to, offers, None, native,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn ensure_talent_candidates_with_resonance(
+    candidates: &mut Vec<i64>,
+    held: &[i64],
+    talents_held: &[i64],
+    tables: &XianMoTables,
+    counters: &BTreeMap<i64, i64>,
+    level_to: i64,
+    offers: Option<&crate::offers::TalentPools>,
+    resonance: Option<i64>,
+    native: Option<i64>,
+) {
     let tier_prefix = (level_to - 2).max(0) * 10_000;
     let mut mandatory_slots: Vec<Vec<i64>> = Vec::new();
     for &id in held {
@@ -189,11 +201,16 @@ pub fn ensure_talent_candidates(
                         if offers.is_some() {
                             return None;
                         }
-                        if row.other_params.len() == 4 && (2..=5).contains(&level_to) {
-                            row.other_params.get((level_to - 2) as usize).copied()
-                        } else {
-                            row.other_params.iter().copied().find(|&t| !holds_base(t))
-                        }
+                        // The partial rows omit realms, not just used talents.
+                        let realms: &[i64] = match id {
+                            27006 => &[2, 5],
+                            27008 => &[3, 4, 5],
+                            27014 => &[4, 5],
+                            27023 => &[2, 3, 4],
+                            _ => &[2, 3, 4, 5],
+                        };
+                        let slot = realms.iter().position(|&r| r == level_to)?;
+                        row.other_params.get(slot).copied()
                     });
                 let Some(t) = matched.filter(|&t| !holds_base(t)) else {
                     continue;
@@ -207,34 +224,37 @@ pub fn ensure_talent_candidates(
             _ => {}
         }
     }
-    if mandatory_slots.is_empty() {
-        return;
+    if let Some(talent) = resonance {
+        mandatory_slots.push(vec![talent]);
     }
-    let flat_mandatory: Vec<i64> = mandatory_slots.iter().flatten().copied().collect();
-    if flat_mandatory.iter().all(|t| candidates.contains(t)) {
-        return;
-    }
-    let slots_needed = mandatory_slots.len();
-    if candidates.len() >= slots_needed {
-        let mut kept: Vec<i64> = candidates
-            .iter()
-            .copied()
-            .filter(|c| !flat_mandatory.contains(c))
-            .take(candidates.len() - slots_needed)
-            .collect();
-        kept.extend(flat_mandatory);
-        *candidates = kept;
-    } else {
-        for t in flat_mandatory {
-            if !candidates.contains(&t) {
-                candidates.push(t);
+    // The native slot can move when a saved offer was reordered. A sword
+    // parent consumes one slot even though all its variants are selectable.
+    let build_from_empty = candidates.is_empty();
+    for group in &mandatory_slots {
+        if !group.iter().any(|t| candidates.contains(t)) {
+            if let Some(index) = candidates.iter().rposition(|c| {
+                Some(*c) != native
+                    && !mandatory_slots.iter().any(|other| other.contains(c))
+                    && !crate::offers::sword_effects(c % 10_000).contains(c)
+            }) {
+                candidates.remove(index);
+            } else if !build_from_empty {
+                // All current slots are protected. Do not push the native
+                // talent out or grow the offer by another ordinary slot.
+                continue;
+            }
+        }
+        for &talent in group {
+            if !candidates.contains(&talent) {
+                candidates.push(talent);
             }
         }
     }
 }
 
 /// Apply a pending-round selection by choice index. Pure state mechanics
-/// plus the select-time effects with wire evidence (`AddCardPool` pool add,
+/// plus the select-time effects with wire evidence (pool additions,
+/// due or overdue `AddCardPool` and `GetCardOnRound` grants,
 /// `GetCardInstant` immediate grant + cultivation cost, `GetManyCardsOnRound`
 /// realm grants, `2037` select cost); everything else fails closed here or
 /// at its fire point (see `fire_round_start`).
@@ -288,6 +308,10 @@ pub fn apply_select(
     } else if picked != 34001 || !state.transformed_34001 {
         check_selectable(tables, row)?;
     }
+    let due_7045 = picked == 7045 && row.effect_round == Some(round);
+    if due_7045 && state.pending_card_pick.is_some() {
+        return Err(GlobalError::IllegalAction("7045 cannot overwrite a pending card pick".into()));
+    }
     // Pool add first: every fallible step below runs before any state
     // mutation, so error paths never partially apply (protocol.rs).
     if row.category == "AddCardPool" {
@@ -299,10 +323,9 @@ pub fn apply_select(
             ));
         };
         pool.add_copies(card, count, cards)?;
-        if row.effect_round == Some(round) {
-            super::round::grant_missing_pool_card(card, hand, grid, exp);
-            state.counters.insert(picked, 1);
-        }
+    }
+    if row.category == "GetRongHuiCardOnRound" && row.effect_round == Some(round) {
+        super::round::grant_ronghui_cards(row, pool.as_deref_mut(), cards, hand, exp)?;
     }
     if picked == 23085 {
         let card = row.other_params.first().copied().unwrap_or(0);
@@ -357,11 +380,13 @@ pub fn apply_select(
             }
         }
     }
+    if picked == 5001 {
+        super::picker::open_lianqi_pick(state, cards, exp)?;
+    }
     let entry = state
         .pending_round_mut(round)
         .expect("pending offer reborrow");
     entry.selected = picked;
-    state.remaining_refresh_count = 0;
     state.temp_datas.insert(picked, 0);
     if picked == 30005 {
         state.temp_arr_datas.insert(picked, vec![0]);
@@ -388,17 +413,25 @@ pub fn apply_select(
         hand.push(19);
     }
     match row.category.as_str() {
-        "ActiveCountable" | "GetRongHuiCardOnRound" => {
+        "ActiveCountable" => {
             state.counters.insert(picked, 0);
         }
-        "GetCardOnRound" => {
-            let at_or_past = row.effect_round.map(|e| round >= e).unwrap_or(false);
-            state.counters.insert(picked, i64::from(at_or_past));
+        "GetRongHuiCardOnRound" => {
+            state.counters.insert(picked, i64::from(row.effect_round == Some(round)));
+        }
+        "GetCardOnRound" | "AddCardPool" => {
+            super::round::settle_selected_cards(state, row, round, pool.as_deref_mut(), hand, grid, exp);
         }
         "JiCard" => {
             state
                 .counters
                 .insert(picked, row.effect_round.unwrap_or(0) as i64);
+        }
+        "ActiveCoolDown" if picked == 7044 => {
+            state.counters.insert(picked, i64::from(row.effect_round.unwrap_or(11)));
+        }
+        "SwitchEffect" | "FuMo" if row.effect_round.is_some_and(|due| round >= due) => {
+            state.counters.insert(picked, 0);
         }
         _ => {}
     }
@@ -440,6 +473,10 @@ pub fn apply_select(
         let base = 430 + rng.below(5) as i64;
         hand.push(base);
         state.pet8006_base = base;
+        state.pet8006_round = round;
+    }
+    if due_7045 {
+        super::picker::open_7045_pick(state, exp)?;
     }
     super::use_effects::apply_normal_landing(
         tables, state, picked, pool, chance, extra_max_hp, level, career,
@@ -495,7 +532,7 @@ pub(crate) fn check_selectable(tables: &XianMoTables, row: &XianMoStrategy) -> G
     ) {
         return Ok(());
     }
-    if row.category == "Switch" {
+    if matches!(row.category.as_str(), "Switch" | "SwitchEffect") {
         return Ok(());
     }
     if row.category == "FuMo" {
@@ -641,8 +678,8 @@ fn apply_skip(
         .expect("pending offer reborrow");
     let pendings = entry.pendings.clone();
     entry.selected = skip_id;
-    state.remaining_refresh_count = 0;
     if tables.is_suan_ni_skip(skip_id) && !state.suan_ni_used {
+        state.remaining_refresh_count = 0;
         state.suan_ni_used = true;
         state.suan_ni = Some(XianMoSelection {
             id: round as i64,
@@ -721,7 +758,7 @@ pub fn apply_fumo_grid(
             row.category
         )));
     }
-    let cap = grid_cap.max(1);
+    let cap = grid_cap;
     if grid >= cap {
         return Err(GlobalError::IllegalAction(format!(
             "fumo grid {grid} out of range (cap {grid_cap})"
@@ -749,7 +786,7 @@ pub fn apply_fumo_grid(
 /// Modeled: all-17 `Switch` (flip `temp_datas` 0=active / 1=disabled,
 /// counters untouched, battle handled in engine-rust), the evidenced
 /// `ActiveCountable` rows, the two `ActiveCoolDown` rows
-/// (2003 / 15001), and `JiCard` (all 18 available rows):
+/// (2003 / 15001), and `JiCard`:
 /// - 2001 `命元底蕴` (count 1): `life += round + other_params[0]`
 /// - 7119 `天衍-血脉潜能` (count 1): `life += other_params[0]`,
 ///   `chance += other_params[1]`; `TALENT_19` draws recharge via
@@ -766,8 +803,8 @@ pub fn apply_fumo_grid(
 /// - 22001 (count 1): life cost 2 (floored at 1); activates the
 ///   per-round refine heal (`refine_life_heal`: next 7 refines this
 ///   round `+4` life each, `refine_heal_remaining` in `XianMoState`).
-/// - 24010 (count 1): requires `life <= other_params[0]` (50, else
-///   `IllegalAction`); `chance += other_params[1]`,
+/// - 24010 (count 1): grants bonuses only at `life <= other_params[0]`:
+///   `chance += other_params[1]`,
 ///   `extra_max_hp += other_params[2]`.
 /// - 2004 (count 2): `exp -= other_params[0]` (3), draw
 ///   `other_params[1]` (3) cards from the seat pool.
@@ -780,10 +817,10 @@ pub fn apply_fumo_grid(
 ///   use round, usable again when `round - last >= count_param`.
 /// - 15001 `ActiveCoolDown` (cooldown 2): `exp -= 1`, draw 1 career
 ///   card preferring realm >= 4 entries, else any career card.
-/// - `JiCard` (all 18 available rows): once `round >= effect_round`,
+/// - `JiCard`: once `round >= effect_round`,
 ///   swaps every hand card on `other_params[0]` to `other_params[1]` and
-///   vice-versa, preserving star (`+ (star - 1) * 10000`); before unlock
-///   it is `IllegalAction`.
+///   vice-versa, preserving star (`+ (star - 1) * 10000`). Counters record
+///   the last use round. Before unlock it is `IllegalAction`.
 /// - New batch (`use_effects.rs`): 22002/22003 refine hooks (cap +10 /
 ///   per-refine chance / max HP), 2002/24005 sect draws, 2012/24001
 ///   breakthrough reduction (24001 HuaShen exp/physique branch),
@@ -838,11 +875,16 @@ pub fn apply_use(
     }
     let held = state.held().contains(&strategy_id);
     match row.category.as_str() {
-        "Switch" => {
+        "Switch" | "SwitchEffect" => {
             if !held {
                 return Err(GlobalError::IllegalAction(format!(
                     "xianmo {strategy_id} is not held"
                 )));
+            }
+            if strategy_id == 30003 && level < 4 {
+                return Err(GlobalError::IllegalAction(
+                    "xianmo 30003 needs YuanYing or above to switch effects".into(),
+                ));
             }
             let cur = state.temp_datas.get(&strategy_id).copied().unwrap_or(0);
             state
@@ -936,14 +978,16 @@ pub fn apply_use(
                 };
                 let Some(pos) = grid
                     .iter()
-                    .position(|&c| crate::cards::is_random_upgrade_target(table, c))
+                    .position(|&c| c > 0 && table.contains(c + 10_000)
+                        && table.get(c).is_some_and(|info| !info.no_upgrade))
                 else {
                     return Err(GlobalError::IllegalAction(
-                        "xianmo 23052 needs a 1-star upgradeable grid card".into(),
+                        "xianmo 23052 needs an upgradeable grid card".into(),
                     ));
                 };
                 grid[pos] += 10_000;
                 state.used_23052 = true;
+                state.counters.insert(strategy_id, 0);
                 return Ok(());
             }
             let Some(limit) = row.count_param else {
@@ -1095,16 +1139,21 @@ pub fn apply_use(
                     } else {
                         *life -= pay;
                     }
+                    let eligible = |c| {
+                        super::use_effects::is_normal_keyword_card(table, c)
+                            && table.get(c).is_some_and(|info| !info.no_upgrade)
+                            && table.contains(c + 10_000)
+                    };
                     let upgrades = row.other_params.get(1).copied().unwrap_or(1).max(0);
                     for _ in 0..upgrades {
                         let mut slots: Vec<(bool, usize)> = Vec::new();
                         for (i, &c) in hand.iter().enumerate() {
-                            if crate::cards::is_random_upgrade_target(table, c) {
+                            if eligible(c) {
                                 slots.push((true, i));
                             }
                         }
                         for (i, &c) in grid.iter().enumerate() {
-                            if crate::cards::is_random_upgrade_target(table, c) {
+                            if eligible(c) {
                                 slots.push((false, i));
                             }
                         }
@@ -1141,13 +1190,10 @@ pub fn apply_use(
                 }
                 24010 => {
                     let threshold = row.other_params.first().copied().unwrap_or(50);
-                    if *life > threshold {
-                        return Err(GlobalError::IllegalAction(format!(
-                            "xianmo 24010 needs life <= {threshold} (life {life})"
-                        )));
+                    if *life <= threshold {
+                        *chance += row.other_params.get(1).copied().unwrap_or(4);
+                        *extra_max_hp += row.other_params.get(2).copied().unwrap_or(4);
                     }
-                    *chance += row.other_params.get(1).copied().unwrap_or(4);
-                    *extra_max_hp += row.other_params.get(2).copied().unwrap_or(4);
                     state.counters.insert(strategy_id, used + 1);
                 }
                 2004 => {
@@ -1195,11 +1241,7 @@ pub fn apply_use(
                     state.counters.insert(strategy_id, used + 1);
                 }
                 3013 => {
-                    if state.armed_3013 {
-                        return Err(GlobalError::IllegalAction(
-                            "xianmo 3013 already armed for the next battle".into(),
-                        ));
-                    }
+                    state.charges_3013 = if state.armed_3013 { state.charges_3013.max(1) + 1 } else { 1 };
                     state.armed_3013 = true;
                     state.counters.insert(strategy_id, used + 1);
                 }
@@ -1213,6 +1255,9 @@ pub fn apply_use(
                     state.counters.insert(strategy_id, used + 1);
                 }
                 _ => unreachable!(),
+            }
+            if (18001..=18004).contains(&strategy_id) {
+                state.temp_datas.insert(strategy_id, used + 1);
             }
             Ok(())
         }
@@ -1301,22 +1346,28 @@ pub fn apply_use(
                     state.sword_repick_armed = true;
                 }
                 7136 => {
-                    let Some(pool) = pool else {
-                        return Err(GlobalError::Unmodeled(
-                            "xianmo 7136 draw needs an attached card pool".into(),
-                        ));
-                    };
                     let Some(table) = cards else {
                         return Err(GlobalError::Unmodeled(
                             "xianmo 7136 draw needs an attached card table".into(),
                         ));
                     };
-                    *exp -= 1;
-                    if let Some(c) = pool.draw_filtered(None, None, level, |cid| {
-                        table.get(cid).map(|i| i.name.contains("狂剑")).unwrap_or(false)
-                    }) {
-                        hand.push(c);
+                    // A gift can include 盘龙 and 双龙 outside the personal stock.
+                    // Use the ordinary and secret sword sets with equal simulation weights.
+                    let choices = table.star1_ids_where(|c| {
+                        c.sect == Some(1) && c.owner.is_none() && c.realm <= level
+                            && c.name.contains("狂剑")
+                            && c.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+                            && (!c.hidden || c.subcategory == crate::cards::SUBCAT_MISHU)
+                    });
+                    if choices.is_empty() {
+                        return Err(GlobalError::IllegalAction(
+                            "xianmo 7136 needs an eligible crazy sword".into(),
+                        ));
                     }
+                    *exp -= 1;
+                    let granted = choices[rng.below(choices.len())];
+                    state.note_card(granted);
+                    hand.push(granted);
                 }
                 _ => unreachable!(),
             }
@@ -1360,6 +1411,7 @@ pub fn apply_use(
                     *card = a_base + (star - 1) * 10_000;
                 }
             }
+            state.counters.insert(strategy_id, round as i64);
             Ok(())
         }
         _ => Err(GlobalError::Unmodeled(format!(

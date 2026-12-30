@@ -171,6 +171,15 @@ impl<'a> BattleFixtureView<'a> {
     }
 }
 
+/// Recording format for 4000063 and 4000091. Several formats share one game version.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum RankedHexagramProtocol {
+    Current,
+    Legacy,
+    Flagged,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FixtureSource {
@@ -179,6 +188,8 @@ pub struct FixtureSource {
     /// Opt in to observed ranked settlement differences. Client replay stays the default.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub ranked_server_rules: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ranked_hexagram_protocol: Option<RankedHexagramProtocol>,
     pub game_version: Option<String>,
     pub steam_build: Option<String>,
     pub recent_battle_file: Option<String>,

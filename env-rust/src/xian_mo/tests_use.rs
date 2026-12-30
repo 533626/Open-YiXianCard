@@ -394,12 +394,9 @@ fn use_18001_chance_and_24010_threshold() {
         let mut hand: Vec<i64> = Vec::new();
         let mut exp = 0;
         let mut grid: Vec<i64> = vec![];
-        assert!(matches!(
-            use_with(&t, &mut state, 5, 24010, &mut chance, &mut life, &mut extra, &mut hand, &mut exp, &mut grid, None, None, None, 1, &mut rng),
-            Err(crate::global_env::GlobalError::IllegalAction(_))
-        ));
+        use_with(&t, &mut state, 5, 24010, &mut chance, &mut life, &mut extra, &mut hand, &mut exp, &mut grid, None, None, None, 1, &mut rng).unwrap();
         assert_eq!((life, chance, extra), (51, 3, 0));
-        assert_eq!(state.counters.get(&24010), Some(&0));
+        assert_eq!(state.counters.get(&24010), Some(&1));
     }
 }
 
@@ -487,16 +484,15 @@ fn use_18004_random_upgrade() {
     let mut chance = 3;
     let mut life = 100;
     let mut extra = 0;
-    let mut hand = vec![430, 999_999];
+    let mut hand = vec![430, 999_999, 1_010_001];
     let mut grid: Vec<i64> = vec![0, 431, 0];
     let mut exp = 0;
     let mut rng = crate::offers::OfferRng::new(7);
     use_with(&t, &mut state, 5, 18004, &mut chance, &mut life, &mut extra, &mut hand, &mut exp, &mut grid, None, Some(&cards), None, 1, &mut rng).unwrap();
     assert_eq!(life, 95);
-    let ups = hand.iter().filter(|&&c| c == 10430).count()
-        + grid.iter().filter(|&&c| c == 10431).count();
-    assert_eq!(ups, 1);
-    assert!(hand.contains(&999_999));
+    assert_eq!(hand, [430, 999_999, 1_020_001]);
+    assert_eq!(grid, [0, 431, 0]);
+    assert_eq!(state.temp_datas[&18004], 1);
     assert_eq!(state.counters.get(&18004), Some(&1));
     let mut state = held_state(18004);
     let mut chance = 3;
@@ -795,6 +791,7 @@ fn npc40_holds_the_pick_until_an_explicit_activation() {
         let pick = held.pending_card_pick.as_ref().expect("npc40 opens card pick");
         assert_eq!(pick.strategy_id, id);
         assert_eq!(pick.candidates.len(), 4, "npc40 {id} offers 2 special + 2 normal");
+        assert_eq!(pick.choices().nth(4), Some(481));
         assert_eq!(held.counters.get(&id), Some(&1));
         held.temp_arr_datas.insert(id, vec![pick.candidates[0]]);
         assert!(fixture_strategies(&held).is_ok());

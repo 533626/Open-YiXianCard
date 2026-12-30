@@ -270,12 +270,12 @@ fn pool_pickers_sample_and_remove_from_pool() {
         assert_eq!(exp, 4, "{id} pays -1 exp");
         let pick = state.pending_card_pick.clone().unwrap();
         assert_eq!(pick.candidates.len(), 3, "{id} 3 random");
-        assert!(pick.remove_from_pool, "{id} removes from pool");
+        assert_eq!(pick.remove_from_pool, id != 2007);
         assert_eq!(pool.remaining_total(), total0, "{id} sampling is copy-free");
         let chosen = pick.candidates[0];
         apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
         assert_eq!(hand, vec![chosen]);
-        assert_eq!(pool.remaining_total(), total0 - 1, "{id} resolve removes 1");
+        assert_eq!(pool.remaining_total(), total0 - i64::from(id != 2007), "{id} remaining stock");
     }
 }
 
@@ -574,7 +574,8 @@ fn effect_round_7045_opens_wuxing_pick() {
     assert_eq!(exp, 4, "7045 pays -1 exp at effectRound");
     let pick = state.pending_card_pick.clone().unwrap();
     assert_eq!(pick.candidates, vec![373, 374, 375, 376, 377]);
-    assert_eq!(state.counters.get(&7045), Some(&1));
+    assert_eq!(state.counters.get(&7045), Some(&0));
+    assert_eq!(state.temp_datas.get(&7045), Some(&1));
 }
 
 

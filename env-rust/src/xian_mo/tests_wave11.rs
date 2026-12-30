@@ -530,7 +530,12 @@ fn final_wave_uses_arm_flags_and_draws() {
         use_with(&t, &mut state, 5, 3013, &mut life, &mut hand, &mut exp, &mut grid, None, Some(&cards), None, 2, &mut rng).unwrap();
         assert!(state.armed_3013);
         assert_eq!(state.counters.get(&3013), Some(&1));
-        assert!(use_with(&t, &mut state, 5, 3013, &mut life, &mut hand, &mut exp, &mut grid, None, Some(&cards), None, 2, &mut rng).is_err());
+    for used in [2, 3] {
+        use_with(&t, &mut state, 5, 3013, &mut life, &mut hand, &mut exp, &mut grid, None, Some(&cards), None, 2, &mut rng).unwrap();
+        assert_eq!(state.charges_3013, used);
+        assert_eq!(state.counters[&3013], used);
+    }
+    assert!(use_with(&t, &mut state, 5, 3013, &mut life, &mut hand, &mut exp, &mut grid, None, Some(&cards), None, 2, &mut rng).is_err());
     }
     {
         let mut state = held_state(7081);

@@ -47,6 +47,7 @@ pub struct CardInfo {
     pub anima: f64,
     pub attack_count: f64,
     pub physique: f64,
+    pub hp_cost: i64,
     pub career: Option<i64>,
     /// Exclusive owner character (`owner` in CardConfig).
     pub owner: Option<i64>,
@@ -98,6 +99,8 @@ struct CardRow {
     attack_count: Option<f64>,
     #[serde(default)]
     physique: Option<f64>,
+    #[serde(default, rename = "hpCost")]
+    hp_cost: i64,
     #[serde(default)]
     career: Option<EnumValue>,
     #[serde(default)]
@@ -148,6 +151,7 @@ impl CardTable {
                         anima: r.anima.unwrap_or(0.0),
                         attack_count: r.attack_count.unwrap_or(1.0),
                         physique: r.physique.unwrap_or(0.0),
+                        hp_cost: r.hp_cost,
                         career: r.career.as_ref().map(|c| c.value),
                         owner: r.owner,
                         season_mechanics: r.season_mechanics,
@@ -215,6 +219,27 @@ pub fn upgrade_material(card_id: i64) -> bool {
     card_id == 1 || matches!(base_id(card_id), 59 | 299)
 }
 
+/// CardItem.GetMiJuePillCardId keeps the material rarity, including three stars.
+pub(crate) fn pill_fusion(table: &CardTable, held: &[i64], a: i64, b: i64) -> Option<i64> {
+    if a == 0 || b == 0 || base_id(a) == base_id(b) {
+        return None;
+    }
+    let (left, right) = (table.get(a)?, table.get(b)?);
+    if left.realm != right.realm || left.rarity != right.rarity
+        || [left, right].iter().any(|c| c.hidden || c.subcategory == SUBCAT_GROWTH)
+    {
+        return None;
+    }
+    let base = match left.realm {
+        2 if held.contains(&36001) => 2_000_006,
+        5 if held.contains(&36002) => 2_000_015,
+        5 if held.contains(&36003) => 2_000_014,
+        _ => return None,
+    };
+    let output = base + left.rarity * 10_000;
+    table.contains(output).then_some(output)
+}
+
 pub fn hand_fuse_valid(table: &CardTable, card_id: i64) -> bool {
     table.contains(card_id)
         && !BASIC_ATTACK_IDS.contains(&card_id)
@@ -238,6 +263,35 @@ pub fn material_pair(table: &CardTable, source: i64, target: i64) -> bool {
         299 => dst.rarity == src.rarity && matches!(dst.subcategory, 8 | 9),
         _ => false,
     }
+}
+
+/// Steam 27685464 CardCombineConfig: all 15 Kunlun outputs are fixed-tier.
+/// The panel filters displayed recipes by sect/career. The actual combination
+/// checks the relic and the two owned base IDs in either order.
+pub fn kunlun_fusion(table: &CardTable, relic_type: Option<i64>, a: i64, b: i64) -> Option<i64> {
+    if relic_type != Some(4) || !table.contains(a) || !table.contains(b) {
+        return None;
+    }
+    let (a, b) = (base_id(a), base_id(b));
+    let output = match (a.min(b), a.max(b)) {
+        (1_000_037, 1_000_064) => 167,
+        (4_000_035, 4_000_066) => 168,
+        (7_000_056, 7_000_066) => 169,
+        (10_000_042, 10_000_052) => 170,
+        (182, 1_000_045) => 171,
+        (182, 4_000_026) => 172,
+        (182, 7_000_058) => 173,
+        (182, 10_000_068) => 174,
+        (182, 2_000_013) => 175,
+        (182, 3_000_014) => 176,
+        (182, 5_000_014) => 177,
+        (182, 6_000_013) => 178,
+        (182, 8_000_012) => 179,
+        (182, 9_000_015) => 180,
+        (182, 11_000_018) => 181,
+        _ => return None,
+    };
+    table.get(output).filter(|c| c.no_upgrade).map(|_| output)
 }
 
 pub fn fuse_game_valid(table: &CardTable, card_id: i64) -> bool {
@@ -272,13 +326,17 @@ pub fn cleans_pool(table: &CardTable, card_id: i64) -> bool {
 pub fn replace_pool_debit(table: &CardTable, card_id: i64, season: i64) -> i64 {
     // An explicit addition can put a hidden or Change card in an active pile.
     // The pool clips this request to actual unlocked stock.
-    if season < 9 && !cleans_pool(table, card_id)
-        || matches!(base_id(card_id), 6_000_002 | 6_000_009 | 6_000_010 | 6_000_015 | 421)
+    let family = base_id(card_id);
+    // DeckCardCountItem.IsReplaceDeleteInPool explicitly includes 五行璞玉
+    // even though it is a Change card. The six voucher families never thin.
+    if season < 9 && family != 7_000_109 && !cleans_pool(table, card_id)
+        || matches!(family, 6_000_002 | 6_000_009 | 6_000_010 | 6_000_015 | 421 | 99_000_000..=99_000_005)
     {
         return 0;
     }
-    let base = table.get(base_id(card_id)).or_else(|| table.get(card_id));
-    if season >= 9 && base.is_some_and(|card| card.sect.is_some() || card.career.unwrap_or(0) == 0) {
+    let base = table.get(family).or_else(|| table.get(card_id));
+    // A fusion card may have both tags. Only InvalidCareer pays the extra copy.
+    if season >= 9 && base.is_some_and(|card| card.career.unwrap_or(0) == 0) {
         3
     } else {
         2
@@ -293,7 +351,7 @@ pub fn card_star(card_id: i64) -> i64 {
     card_id / 10_000 % 100 + 1
 }
 
-/// LingZhi herb refine buff (buff key, otherParams[0]) written for next battle.
+/// LingZhi refine buff and its lower bound. The product step rolls ranged herbs.
 pub fn herb_buff(table: &CardTable, card_id: i64) -> Option<(String, i64)> {
     let key = match base_id(card_id) {
         9_000_001 => "10008",
@@ -548,6 +606,18 @@ pub fn load_mutation_links(
 }
 
 impl CardTable {
+    /// 百草神炼鼎 grants visible, max-grade refining cards, independent
+    /// of the owner's career, realm and remaining draw piles.
+    pub(crate) fn cauldron_refinables(&self, season: i64) -> Vec<i64> {
+        let mut ids: Vec<_> = self.by_id.iter()
+            .filter(|(_, c)| !c.hidden && c.rarity == 2 && c.card_type == CARD_TYPE_REFINE
+                && matches!(c.career, Some(1 | 6)) && c.available_in_season(season))
+            .map(|(&id, _)| id)
+            .collect();
+        ids.sort_unstable();
+        ids
+    }
+
     /// Hidden growth-family cards usable as seed mutants at this realm.
     pub fn growth_mutants(&self, realm_max: i64) -> Vec<i64> {
         let mut out: Vec<i64> = self
@@ -563,6 +633,17 @@ impl CardTable {
             .collect();
         out.sort_unstable();
         out
+    }
+
+    /// CanBianYi / GetBianYiCardId: forward link at the current tier.
+    /// Hidden herbs carry reverse links. Only the seed samples growth_mutants.
+    pub(crate) fn growth_mutation(&self, id: i64, links: &HashMap<i64, i64>) -> Option<i64> {
+        let card = self.get(id)?;
+        if card.career != Some(6) || card.subcategory != 5 || card.hidden || id % 1000 == 6 {
+            return None;
+        }
+        links.get(&id).copied().or(card.linkage_id)
+            .filter(|&out| out > 0 && self.contains(out) && card_star(out) == card_star(id))
     }
 }
 
@@ -595,6 +676,7 @@ pub const SUBCAT_JIYUAN: i64 = 1;
 pub const SUBCAT_ARTIFACT: i64 = 2;
 pub const SUBCAT_PET: i64 = 3;
 pub const SUBCAT_MISHU: i64 = 4;
+pub const SUBCAT_GROWTH: i64 = 5;
 
 impl CardTable {
     pub(crate) fn star1_ids_where(&self, pred: impl Fn(&CardInfo) -> bool) -> Vec<i64> {
@@ -683,6 +765,35 @@ mod tests {
                         (6_000_002, 0), (6_000_009, 0), (6_000_010, 0), (6_000_015, 0), (421, 0)] {
             assert_eq!(replace_pool_debit(&t, id, 10), n, "card {id}");
         }
+    }
+
+    #[test]
+    fn fusion_cards_with_a_sect_and_a_career_pay_the_career_rate() {
+        let t = table();
+        for family in 183..=210 {
+            let info = t.get(family).unwrap();
+            assert!(info.sect.unwrap_or(0) > 0 && info.career.unwrap_or(0) > 0);
+            for star in 0..3 {
+                let id = family + star * 10_000;
+                assert_eq!(replace_pool_debit(&t, id, 10), 2, "card {id}");
+            }
+        }
+    }
+
+    #[test]
+    fn exchange_debit_skips_all_voucher_realms_but_keeps_wuxing_jade() {
+        let t = table();
+        for (season, n) in [(0, 2), (8, 2), (9, 3), (10, 3)] {
+            assert_eq!(replace_pool_debit(&t, 7_000_109, season), n);
+            for tier in 0..6 {
+                for family in 99_000_000..=99_000_005 {
+                    let id = family + tier * 10_000;
+                    assert!(t.contains(id));
+                    assert_eq!(replace_pool_debit(&t, id, season), 0, "season {season}, {id}");
+                }
+            }
+        }
+        assert_eq!(replace_pool_debit(&t, 99_000_006, 10), 3);
     }
 
     #[test]

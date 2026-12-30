@@ -434,6 +434,37 @@ fn talent_188_fzjx_unlocks_secondary_and_duplicate_primary_career_pools() {
 }
 
 #[test]
+fn npc40_decline_481_spends_use_without_grant_or_pool_changes() {
+    let mut m = audit_s10(9310, Some(1_000_001));
+    audit_unlock(&mut m, 1, Some(1), 3);
+    hold_xianmo(&mut m, 0, 40003);
+    m.phase = GamePhase::Arrange;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 40003 }).unwrap();
+    let pick = m.seats[0].xian_mo.pending_card_pick.clone().unwrap();
+    assert_eq!(pick.choices().last(), Some(481));
+    let invalid = GlobalAction::PickXianMoCard { choice_index: pick.candidates.len() + 1 };
+    assert!(m.step(0, invalid).is_err());
+    assert_eq!(m.seats[0].xian_mo.pending_card_pick.as_ref(), Some(&pick));
+    let stock = audit_pool_copies(&m, pick.candidates[0]);
+    let seat = &m.seats[0];
+    let (hand, exp, life, chance) = (seat.hand.clone(), seat.exp, seat.life, seat.chance);
+    let mut plans = vec![SeatPlan::default(); SEAT_COUNT];
+    plans[0].xianmo_card_rank = vec![449, 481, pick.candidates[0]];
+    m.apply_replace_wave(&plans).unwrap();
+    let seat = &m.seats[0];
+    assert_eq!((seat.chance, seat.exp, seat.life), (chance + 5, exp, life));
+    assert_eq!(seat.hand, hand);
+    assert_eq!(audit_pool_copies(&m, pick.candidates[0]), stock);
+    assert!(seat.xian_mo.pending_card_pick.is_none());
+    assert!(seat.xian_mo.scroll_retry_strategy.is_none());
+    assert!(seat.xian_mo.scroll_pending_grants.is_empty());
+    assert!(!seat.xian_mo.temp_arr_datas.contains_key(&40003));
+    assert_eq!(seat.xian_mo.counters.get(&40003), Some(&1));
+    assert_eq!(m.pending_round_card_picks.last().unwrap().chosen, 0);
+    assert!(m.step(0, GlobalAction::UseXianMo { strategy_id: 40003 }).is_err());
+}
+
+#[test]
 fn npc40_active_pick_adds_special_copies_and_defers_grant_until_realm() {
     let mut m = audit_s10(9309, Some(1_000_001));
     audit_unlock(&mut m, 1, Some(1), 3);
@@ -708,4 +739,256 @@ fn talent_27_cap_20_and_talent_45_halve_even_damage_in_fallback_life_damage() {
     assert_eq!(m.seats[1].life, 93, "Talent 45 halves even damage 14 -> 7");
     m.apply_life_damage(1, 13).unwrap();
     assert_eq!(m.seats[1].life, 80, "Talent 45 leaves odd damage 13 unchanged");
+}
+
+#[test]
+fn eligibility_s10_refresh_balance_persists_but_only_a_pending_menu_can_spend_it() {
+    let mut template = audit_s10(9811, None);
+    template.phase = GamePhase::Arrange;
+    template.round = 7;
+    for s in &mut template.seats {
+        s.xian_mo = crate::xian_mo::XianMoState {
+            npc_display: vec![(5, 7), (3, 9)],
+            ..Default::default()
+        };
+    }
+    template.seats[1].xian_mo.suan_ni_used = true;
+    template.xianmo_round_start().unwrap();
+    for (seat, skip, left) in [(0, false, 1), (1, true, 1), (2, true, 0)] {
+        let mut m = template.clone();
+        let state = &mut m.seats[seat].xian_mo;
+        assert_eq!(state.remaining_refresh_count, 1);
+        let p = &mut state.strategies[0].pendings;
+        let choice_index = if skip { p.len() - 1 } else { p[0] = 5003; 0 };
+        m.step(seat, GlobalAction::SelectXianMo { choice_index }).unwrap();
+        assert_eq!(m.seats[seat].xian_mo.remaining_refresh_count, left);
+        assert!(!m.legal_actions(seat).unwrap().contains(&ActionKind::RefreshXianMoStrategy));
+        assert!(m.step(seat, GlobalAction::RefreshXianMoStrategy { choice_index: 0 }).is_err());
+        m.round = 8;
+        m.xianmo_round_start().unwrap();
+        assert_eq!(m.seats[seat].xian_mo.remaining_refresh_count, left);
+        m.round = 9;
+        m.xianmo_round_start().unwrap();
+        assert_eq!(m.seats[seat].xian_mo.remaining_refresh_count, 0);
+    }
+}
+
+#[test]
+fn eligibility_s10_live_menus_keep_draw_order_and_explicit_offers_keep_their_slots() {
+    use crate::xian_mo::{sample_offer, sample_offer_in_context, OfferContext, XianMoSelection};
+    let mut m = audit_s10(9812, None);
+    let xm = m.xianmo.as_ref().unwrap();
+    let ctx = OfferContext { round: 1, level: 1, ..Default::default() };
+    let mut first = std::collections::BTreeSet::new();
+    for seed in 1..=32 {
+        let mut rng = crate::offers::OfferRng::new(seed);
+        let offer = sample_offer_in_context(xm, 39, 1_000_001, false, &ctx, None, &mut rng).unwrap();
+        first.insert(offer[0]);
+        assert_eq!(offer[2], 24);
+        assert_eq!(sample_offer(xm, 39, 1_000_001, false, &mut rng).unwrap(), [39001, 39002, 24]);
+    }
+    assert_eq!(first, [39001, 39002].into_iter().collect());
+
+    // Eligibility is checked when sampled. A realm change after the
+    // offer cannot invalidate a recorded slot or reorder a custom menu.
+    m.phase = GamePhase::Arrange;
+    m.round = 9;
+    m.seats[0].level = 5;
+    m.seats[0].xian_mo.strategies = vec![XianMoSelection {
+        id: 9, pendings: vec![24006, 24001, 24002], selected: 0,
+    }];
+    m.step(0, GlobalAction::SelectXianMo { choice_index: 1 }).unwrap();
+    assert_eq!(m.seats[0].xian_mo.strategies[0].selected, 24001);
+}
+
+#[test]
+fn eligibility_s10_shared_menus_restore_the_original_visitor_and_stay_separate() {
+    use crate::xian_mo::{XianMoSelection, XianMoState};
+    let mut m = audit_s10(9813, None);
+    m.round = 1;
+    for (seat, s) in m.seats.iter_mut().enumerate() {
+        s.xian_mo = XianMoState {
+            npc_display: vec![(if seat < 4 { 29 } else { 36 }, 1)],
+            ..Default::default()
+        };
+    }
+    m.seats[4].xian_mo.strategies.push(XianMoSelection {
+        id: 1, pendings: vec![36003, 25], selected: 0,
+    });
+    m.xianmo_round_start().unwrap();
+    for (seat, s) in m.seats.iter().enumerate() {
+        let expected = if seat < 4 { 29001 } else { 36003 };
+        assert_eq!(s.xian_mo.pending_round(1).unwrap().pendings, [expected, 25]);
+    }
+    // The observer summoned SuanNi. Only its own echo, not private
+    // opponent choices, tells us which visitor made the original offer.
+    let own = &mut m.seats[0].xian_mo;
+    own.npc_display = vec![(25, 1), (7, 6), (3, 11)];
+    own.suan_ni_used = true;
+    own.suan_ni = Some(XianMoSelection { id: 1, pendings: vec![29001, 25], selected: 25 });
+    own.strategies = vec![XianMoSelection {
+        id: 1, pendings: vec![25009, 25002, 25006], selected: 25002,
+    }];
+    m.sanitize_clone_for_seat(0, 9814).unwrap();
+    for s in &m.seats[1..] {
+        assert_eq!(s.xian_mo.npc_display[0], (29, 1));
+        assert_eq!(s.xian_mo.pending_round(1).unwrap().pendings, [29001, 25]);
+        assert!(!s.xian_mo.suan_ni_used);
+    }
+}
+
+#[test]
+fn eligibility_s10_public_suanni_pick_proves_spent_summon_without_reading_private_data() {
+    let mut m = audit_s10(9815, None);
+    m.round = 3;
+    m.seats[0].xian_mo.npc_display = vec![(9, 1), (36, 3), (3, 11)];
+    m.seats[0].xian_mo.strategies = vec![crate::xian_mo::XianMoSelection {
+        id: 3, pendings: vec![36002, 25], selected: 0,
+    }];
+    hold_xianmo(&mut m, 1, 24002);
+    hold_xianmo(&mut m, 2, 9002);
+    m.seats[2].xian_mo.suan_ni_used = true; // private field must be scrubbed
+    m.sanitize_clone_for_seat(0, 9816).unwrap();
+    let used = &m.seats[1].xian_mo;
+    assert!(used.suan_ni_used && used.suan_ni.is_none());
+    assert_eq!(used.npc_display[0], (24, 1));
+    assert_eq!(used.pending_round(3).unwrap().pendings, [36002, 36]);
+    let unused = &m.seats[2].xian_mo;
+    assert!(!unused.suan_ni_used);
+    assert_eq!(unused.pending_round(3).unwrap().pendings, [36002, 25]);
+}
+
+#[test]
+fn eligibility_s10_plain_skip_round_trips_without_becoming_a_held_strategy() {
+    use yixian_engine::PlayerSide::P1;
+    let mut m = audit_s10(9817, None);
+    m.round = 3;
+    m.phase = GamePhase::Arrange;
+    m.seats[0].xian_mo.npc_display = vec![(9, 1), (30, 3), (3, 9)];
+    m.seats[0].xian_mo.strategies.clear();
+    hold_xianmo(&mut m, 1, 24002);
+    m.seats[1].xian_mo.npc_display = vec![(24, 1), (30, 3), (3, 9)];
+    m.seats[1].xian_mo.suan_ni_used = true;
+    m.xianmo_round_start().unwrap();
+    let chance = m.seats[1].chance;
+    m.step(1, GlobalAction::SelectXianMo { choice_index: 1 }).unwrap();
+    let state = &m.seats[1].xian_mo;
+    assert_eq!(m.seats[1].chance, chance + 3);
+    assert_eq!(state.held(), [24002]);
+    assert!(!state.temp_datas.contains_key(&30));
+    assert!(!state.counters.contains_key(&30));
+    let f = m.build_battle_fixture(0, 1, P1).unwrap();
+    assert_eq!(f.players.p2.xian_mo_strategies, [24002, 30]);
+    m.phase = GamePhase::Battle;
+    m.run_battle(&f).unwrap();
+    m.phase = GamePhase::Arrange;
+    let mut branch = m.clone();
+    branch.sanitize_clone_for_seat(0, 9818).unwrap();
+    let public = &branch.seats[1].xian_mo;
+    assert_eq!(public.strategies[1].pendings, [30]);
+    assert!(public.pending_round(3).is_none());
+    assert!(public.suan_ni_used);
+    m.round = 4;
+    m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[1].xian_mo.counters[&30], 0);
+    assert_eq!(m.seats[1].xian_mo.temp_datas[&30], 0);
+
+    m.puppet_overlay = vec![None; SEAT_COUNT];
+    m.puppet_overlay[2] = Some(serde_json::from_value(serde_json::json!({
+        "characterId": 2000004, "level": 3, "exp": 31, "extraMaxHp": 0,
+        "grid": [4000001], "talents": [],
+        "xianMoStrategies": [0, 24, 24002, 30, 25, 5]
+    })).unwrap());
+    m.apply_puppet_overlay();
+    let restored = m.build_battle_fixture(0, 2, P1).unwrap();
+    assert_eq!(m.seats[2].xian_mo.held(), [24002]);
+    assert_eq!(restored.players.p2.xian_mo_strategies, [24002, 30, 5]);
+}
+
+#[test]
+fn eligibility_s10_fork_missing_schedule_respects_room_windows_and_visible_history() {
+    let mut template = audit_s10(9819, None);
+    for s in &mut template.seats {
+        s.xian_mo = Default::default();
+    }
+    for seed in 1..=48 {
+        for round in [1, 2, 4, 7] {
+            let mut m = template.clone();
+            m.round = round;
+            if round > 1 {
+                hold_xianmo(&mut m, 1, 9002);
+            }
+            if round == 7 {
+                m.seats[1].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+                    id: 6, pendings: vec![7011], selected: 7011,
+                });
+            }
+            // Neither an opponent's private schedule nor a pending choice
+            // provides public evidence for a fourth-round visit.
+            m.seats[2].xian_mo.npc_display = vec![(9, 1), (5, 4), (3, 5)];
+            m.seats[2].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+                id: 4, pendings: vec![5002, 5003, 24], selected: 0,
+            });
+            let own = m.seats[0].clone();
+            m.sanitize_clone_for_seat(0, seed).unwrap();
+            assert_eq!(m.seats[0], own);
+            let schedule = &m.seats[1].xian_mo.npc_display;
+            assert!(m.seats[2..].iter().all(|s| &s.xian_mo.npc_display == schedule));
+            assert_eq!(schedule.len(), 3);
+            assert_eq!(schedule[0].1, 1);
+            assert!(matches!(schedule[1].1, 3 | 5 | 6 | 7 | 8 | 9));
+            assert!((schedule[1].1 + 2..=13).contains(&schedule[2].1));
+            if round > 1 {
+                assert_eq!(schedule[0].0, 9);
+            }
+            if round == 4 {
+                assert!(schedule[1].1 >= 5);
+            }
+            if round == 7 {
+                assert_eq!(schedule[1], (7, 6));
+            }
+            for (i, &(id, r)) in schedule.iter().enumerate() {
+                let npc = m.xianmo.as_ref().unwrap().npc(id).unwrap();
+                assert!(npc.weight > 0 && (npc.min_round..=npc.max_round).contains(&r));
+                assert!(!schedule[..i].iter().any(|&(other, _)| id == other));
+            }
+        }
+    }
+}
+
+#[test]
+fn eligibility_s10_fork_does_not_invent_past_visits_or_rewrite_custom_rounds() {
+    let mut template = audit_s10(9820, None);
+    for s in &mut template.seats {
+        s.xian_mo = Default::default();
+    }
+    let mut m = template.clone();
+    m.round = 5;
+    hold_xianmo(&mut m, 1, 9002);
+    m.pending_pre_round_seats = m.seats.clone();
+    m.sanitize_clone_for_seat(0, 9821).unwrap();
+    let schedule = &m.seats[1].xian_mo.npc_display;
+    assert_eq!(schedule.len(), 3);
+    assert!(schedule[1].1 >= 6);
+
+    let mut late = template.clone();
+    late.round = 12;
+    late.sanitize_clone_for_seat(0, 9822).unwrap();
+    let schedule = &late.seats[1].xian_mo.npc_display;
+    assert_eq!(schedule.len(), 1);
+    assert!((12..=13).contains(&schedule[0].1));
+
+    let mut custom = template.clone();
+    custom.round = 6;
+    hold_xianmo(&mut custom, 1, 9002);
+    custom.seats[1].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 4, pendings: vec![5002], selected: 5002,
+    });
+    custom.sanitize_clone_for_seat(0, 9823).unwrap();
+    assert_eq!(custom.seats[1].xian_mo.npc_display, [(9, 1), (5, 4)]);
+
+    template.round = 3;
+    template.seats[0].xian_mo.npc_display = vec![(9, 1), (5, 4), (3, 5)];
+    template.sanitize_clone_for_seat(0, 9824).unwrap();
+    assert_eq!(template.seats[1].xian_mo.npc_display, [(9, 1), (5, 4), (3, 5)]);
 }

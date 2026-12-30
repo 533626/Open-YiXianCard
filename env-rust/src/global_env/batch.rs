@@ -15,9 +15,20 @@ use super::{
 #[serde(rename_all = "camelCase", default)]
 pub struct SeatPlan {
     pub career_id: Option<i64>,
+    /// Optional talent 188 choices keyed by breakthrough level (2..=5).
+    /// A career can repeat, including the primary career.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub fzjx_careers: std::collections::BTreeMap<i64, i64>,
     pub daoyun_choice: Option<usize>,
+    /// Refresh the open DaoYun offer before applying daoyunChoice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daoyun_refreshes: Option<usize>,
     /// Index into the currently pending talent candidates.
     pub talent_choice: Option<usize>,
+    /// Refresh the currently open breakthrough offer before resolving this
+    /// plan's choice. With deferTalentSelect the new offer stays pending.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub talent_refreshes: Option<usize>,
     /// Index into the current round's pending XianMo offers.
     #[serde(default)]
     pub xianmo_choice: Option<usize>,
@@ -28,7 +39,7 @@ pub struct SeatPlan {
     /// in order before consulting the card rank.
     #[serde(default)]
     pub xianmo_card_picks: Vec<usize>,
-    /// Ordered raw card IDs for picker windows that open during this round.
+    /// Ordered picker IDs, including retry (449) and decline (481) where offered.
     #[serde(default)]
     pub xianmo_card_rank: Vec<i64>,
     /// `(strategy_id, grid_index)` FuMo placements during arrange.
@@ -99,7 +110,10 @@ fn memory_pair<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<[i64; 2]
 impl SeatPlan {
     fn ordinary_wave_action(&self) -> bool {
         self.talent_choice.is_some()
+            || !self.fzjx_careers.is_empty()
+            || self.talent_refreshes.unwrap_or(0) > 0
             || self.daoyun_choice.is_some()
+            || self.daoyun_refreshes.unwrap_or(0) > 0
             || self.xianmo_choice.is_some()
             || self.upgrade
             || !self.refine_products.is_empty()
@@ -168,7 +182,7 @@ pub struct XianMoCardPickRecord {
     pub seat: usize,
     pub strategy_id: i64,
     pub candidates: Vec<i64>,
-    /// Raw selected candidate, or zero for a scroll retry.
+    /// Raw selected card, or zero for a scroll retry or NPC #40 decline.
     pub chosen: i64,
 }
 

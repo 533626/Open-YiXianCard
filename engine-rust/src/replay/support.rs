@@ -361,7 +361,18 @@ pub(super) fn effective_anima_cost(
         } else {
             0
         };
+    let resonance_126_reduction = if actor.identity.talent_resonance_id == Some(126)
+        && card
+            .card_type
+            .as_ref()
+            .is_some_and(|kind| matches!(kind.value, 1 | 3))
+    {
+        1
+    } else {
+        0
+    };
     (base
+        - resonance_126_reduction
         - five_elements_spirit_strike_reduction
         - hungry_tiger_reduction
         - ling_long_travel_reduction
@@ -510,7 +521,7 @@ fn has_temporary_cloud_sword_identity(actor: &ReplayPlayer) -> bool {
     actor.sword.next_card_as_cloud_sword > 0
 }
 
-fn has_temporary_frenzy_sword_identity(actor: &ReplayPlayer) -> bool {
+pub(super) fn has_temporary_frenzy_sword_identity(actor: &ReplayPlayer) -> bool {
     actor.sword.next_cards_as_frenzy_sword > 0
         && actor.sword.next_cards_as_frenzy_sword_effective_count
             <= actor.sword.next_cards_as_frenzy_sword
@@ -852,7 +863,7 @@ pub(super) fn innate_mark_elements(talents: &[i64]) -> Vec<Element> {
 }
 
 pub(super) fn is_talent_52_replacement_slot(
-    fixture: &FixturePlayer,
+    fixture: &crate::fixture::FixturePlayerView<'_>,
     card: &CardDefinition,
     slot_index: usize,
 ) -> bool {
@@ -861,6 +872,11 @@ pub(super) fn is_talent_52_replacement_slot(
     }
     if normalized_base_id(card) != 0 {
         return false;
+    }
+    if fixture.talent_resonance_id == Some(28)
+        && fixture.cards.first().is_some_and(|card| normalized_base_id(card) == 0)
+    {
+        return slot_index == 0;
     }
     fixture.active_slot_count >= 8 && slot_index == 7
 }

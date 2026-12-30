@@ -6,6 +6,7 @@
 
 pub mod card_pool;
 pub mod cards;
+pub mod dream;
 pub mod global_env;
 pub mod headless_restore;
 pub mod levels;

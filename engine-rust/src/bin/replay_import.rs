@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use serde_json::{json, Map, Value};
+use yixian_engine::fixture::RankedHexagramProtocol;
 use yixian_engine::{
     original_card_definition_by_id, run_replay_fixture, BattleFixture, CardDefinition,
 };
@@ -38,6 +39,7 @@ fn main() {
 struct Cli {
     input: PathBuf,
     ranked_server: bool,
+    ranked_hexagram: Option<RankedHexagramProtocol>,
     round: Option<i64>,
     write_fixtures: Option<PathBuf>,
     help: bool,
@@ -76,7 +78,7 @@ fn run() -> Result<(), String> {
             }
             matched += 1;
 
-            let fixture_value = match build_fixture(record, battle, cli.ranked_server) {
+            let mut fixture_value = match build_fixture(record, battle, cli.ranked_server) {
                 Ok(value) => value,
                 Err(error) => {
                     failed = true;
@@ -88,6 +90,10 @@ fn run() -> Result<(), String> {
                     continue;
                 }
             };
+
+            if let Some(protocol) = cli.ranked_hexagram {
+                fixture_value["source"]["rankedHexagramProtocol"] = json!(protocol);
+            }
 
             let fixture_path = if let Some(directory) = &cli.write_fixtures {
                 fs::create_dir_all(directory)
@@ -213,6 +219,7 @@ where
 {
     let mut input = None;
     let mut ranked_server = false;
+    let mut ranked_hexagram = None;
     let mut round = None;
     let mut write_fixtures = None;
     let mut help = false;
@@ -222,6 +229,14 @@ where
         match arg.as_str() {
             "-h" | "--help" => help = true,
             "--ranked-server" => ranked_server = true,
+            "--ranked-hexagram" => {
+                ranked_hexagram = Some(match args.next().as_deref() {
+                    Some("current") => RankedHexagramProtocol::Current,
+                    Some("legacy") => RankedHexagramProtocol::Legacy,
+                    Some("flagged") => RankedHexagramProtocol::Flagged,
+                    _ => return Err("--ranked-hexagram expects current, legacy or flagged".into()),
+                });
+            }
             "--round" => {
                 let value = args.next().ok_or("--round needs a value")?;
                 round = Some(
@@ -252,6 +267,7 @@ where
     Ok(Cli {
         input: input.unwrap_or_default(),
         ranked_server,
+        ranked_hexagram,
         round,
         write_fixtures,
         help,
@@ -263,7 +279,7 @@ fn print_usage() {
         "Convert a local original-game record to an engine fixture and run it.\n\
 \n\
 Usage:\n\
-  replay_import <input> [--round N] [--ranked-server] [--write-fixtures DIR]\n\
+  replay_import <input> [--round N] [--ranked-server] [--ranked-hexagram current|legacy|flagged] [--write-fixtures DIR]\n\
 \n\
 Input:\n\
   .bin                      original client RecentBattleInfo record\n\
@@ -272,6 +288,8 @@ Input:\n\
 Options:\n\
   --round N                 import only round N (default: every round)\n\
   --ranked-server           use observed standard ranked settlement rules\n\
+  --ranked-hexagram FORMAT  4000063/4000091: current (default), legacy (pre-roll),\n\
+                            or flagged (value + 0/1); requires --ranked-server\n\
   --write-fixtures DIR      also write each fixture JSON under DIR\n\
   -h, --help                show this help"
     );
@@ -1096,6 +1114,23 @@ mod tests {
         assert_eq!(card(&battle, true), 15);
         battle["p1"]["public"]["lastRound"]["usedCards"] = json!([]);
         assert_eq!(card(&battle, true), 10_015);
+    }
+
+    #[test]
+    fn imported_hexagram_protocol_accepts_known_formats_with_or_without_ranked() {
+        let args = |value: &str| {
+            parse_cli(["input.bin", "--ranked-server", "--ranked-hexagram", value].map(String::from))
+        };
+        assert_eq!(args("flagged").unwrap().ranked_hexagram, Some(RankedHexagramProtocol::Flagged));
+        assert_eq!(args("legacy").unwrap().ranked_hexagram, Some(RankedHexagramProtocol::Legacy));
+        assert_eq!(args("current").unwrap().ranked_hexagram, Some(RankedHexagramProtocol::Current));
+        assert!(args("unknown").is_err());
+        assert_eq!(
+            parse_cli(["input.bin", "--ranked-hexagram", "flagged"].map(String::from))
+                .unwrap()
+                .ranked_hexagram,
+            Some(RankedHexagramProtocol::Flagged)
+        );
     }
 
     #[test]

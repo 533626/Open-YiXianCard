@@ -505,8 +505,9 @@ fn business_modules_cannot_write_core_resources_or_negative_status_outside_seman
         ("battle_start.rs", "actor.core.hp += max_hp;"),
         // Original revive bodies and Card_* SetHp calls intentionally replace
         // state instead of entering the additive mutation pipelines.
-        ("combat_core_outcome.rs", "actor.core.max_hp = 15;"),
-        ("combat_core_outcome.rs", "actor.core.hp = 15;"),
+        // Talent 139 sets both values to 15, or 25 with active resonance 48.
+        ("combat_core_outcome.rs", "actor.core.max_hp = revived;"),
+        ("combat_core_outcome.rs", "actor.core.hp = revived;"),
         ("combat_core_outcome.rs", "actor.core.max_hp = 5;"),
         ("combat_core_outcome.rs", "actor.core.hp = 5;"),
         (

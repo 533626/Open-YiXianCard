@@ -34,6 +34,7 @@ mod identity;
 mod mechanism_state;
 pub(crate) use active_mechanisms::ActiveMechanisms;
 mod battle_start;
+mod resonance_start;
 mod body;
 mod card_effect_catalog;
 mod card_routing;
@@ -78,6 +79,9 @@ pub use original_config::original_card_has_hp_gain;
 mod xian_mo;
 mod xian_mo_310xx;
 mod xian_mo_play;
+#[cfg(test)]
+#[path = "replay/testkit/tests_refine_products.rs"]
+mod tests_refine_products;
 pub use observation::{
     ReplayAttackSegment, ReplayDetailEntry, ReplayDetailedEvent, ReplayDetailedRun,
     ReplayDetailedSideState, ReplayDetailedStep, ReplayHookCategory, ReplayMutationKind,
@@ -186,6 +190,9 @@ mod tests_life_settle;
 #[path = "replay/testkit/tests_ranked_server.rs"]
 mod tests_ranked_server;
 #[cfg(test)]
+#[path = "replay/testkit/tests_resonance_start.rs"]
+mod tests_resonance_start;
+#[cfg(test)]
 #[path = "replay/testkit/tests_original_grants.rs"]
 mod tests_original_grants;
 #[cfg(test)]
@@ -260,7 +267,7 @@ pub mod wire;
 
 pub use api_types::{
     BattleEndIntents, ReplayEvaluationRun, ReplayRun, ReplaySummary, ReplayTerminationCause,
-    ReplayFrameRun, SideEndIntents,
+    CardRewards, ReplayFrameRun, SideEndIntents,
 };
 pub use decisions::{
     ReplayDecisionDomain, ReplayDecisionEvent, ReplayDecisionIntegerRange, ReplayDecisionKind,
@@ -662,6 +669,7 @@ struct ReplayFateTalentState {
     graft_flowers_to_tree: i64,
     paint_finishing_touch: i64,
     generating_interaction_upgrade: i64,
+    next_wood_upgrades: i64,
     tide: i64,
     spirit_gathering_mindset: i64,
     swift_sword_shadow: i64,
@@ -673,6 +681,7 @@ struct ReplayFateTalentState {
     dismantle_move: i64,
     dismantle_move_reflect: i64,
     all_things_inauspicious: i64,
+    attached_anima_base_id: i64,
     last_stand_intent: i64,
     last_stand_unyielding: i64,
     flame_soul_return: i64,
@@ -774,8 +783,10 @@ struct ReplayChanceState {
     you_ming_xu_hun_quan: i64,
     san_wei_huan: i64,
     san_wei_huan_replace: i64,
+    card_rewards: CardRewards,
     huan_yu_ying_copy_guard: i64,
     repeated_settle_plays: Vec<(i64, i64)>,
+    exhausted_slots: Vec<(usize, i64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -938,6 +949,7 @@ struct ReplayTurnState {
     ignore_defense_attacks: i64,
     ignore_guard_attacks: i64,
     ignore_weakness_attacks: i64,
+    ignore_attack_reduction: bool,
     next_attack_shatter_defense: i64,
     attack_segments_performed: i64,
     battle_attack_segments_total: i64,

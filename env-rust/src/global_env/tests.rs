@@ -55,6 +55,7 @@ fn puppet_overlay_replaces_board_and_keeps_life() {
         hand: vec![4_000_006],
         perms: Default::default(),
         talent_resonance_id: None,
+        resonance_talent_flags: Default::default(),
         talent_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
@@ -117,6 +118,7 @@ fn puppet_overlay_applies_season_ten_perms_and_xianmo_strategies() {
         hand: vec![],
         perms,
         talent_resonance_id: Some(59),
+        resonance_talent_flags: [("59".into(), 1)].into(),
         talent_temp_datas: Some([("183".into(), 3)].into()),
         xian_mo_strategies: vec![2009, 25, 24003],
         xian_mo_temp_datas: xm_temps,
@@ -126,6 +128,7 @@ fn puppet_overlay_applies_season_ten_perms_and_xianmo_strategies() {
     assert_eq!(m.seats[2].profile.character_id, 4_000_004);
     assert_eq!(m.seats[2].profile.career_id, 1);
     assert_eq!(m.seats[2].talent_resonance_id, Some(59));
+    assert_eq!(m.seats[2].resonance_flags["59"], 1);
     assert_eq!(m.seats[2].physique_cap_wins, 3);
     assert_eq!(m.seats[2].perms.get("10023"), Some(&60));
     let fixture = m.build_battle_fixture(2, 0, yixian_engine::PlayerSide::P1).unwrap();
@@ -204,6 +207,7 @@ fn physical_grid_preserves_empty_slots_own_puppet_and_all_empty() {
         hand: Vec::new(),
         perms: Default::default(),
         talent_resonance_id: None,
+        resonance_talent_flags: Default::default(),
         talent_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
@@ -239,6 +243,7 @@ fn physical_grid_preserves_empty_slots_own_puppet_and_all_empty() {
         hand: Vec::new(),
         perms: Default::default(),
         talent_resonance_id: None,
+        resonance_talent_flags: Default::default(),
         talent_temp_datas: Default::default(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
@@ -1729,6 +1734,7 @@ mod extra {
     include!("tests_curiosity.rs");
     include!("tests_baijia_draws.rs");
     include!("tests_role_choices.rs");
+    include!("tests_role_resonances.rs");
     include!("tests_no_season.rs");
 }
 
@@ -1736,6 +1742,11 @@ mod xianmo {
     use super::*;
     include!("tests_xianmo.rs");
     include!("tests_xianmo_audit.rs");
+    include!("tests_active.rs");
+    include!("tests_fate.rs");
+    include!("tests_daoyun.rs");
+    include!("tests_misc_strategies.rs");
+    include!("tests_strategy_rules.rs");
 }
 
 mod wave11 {
@@ -1746,4 +1757,5 @@ mod wave11 {
 mod wave9 {
     use super::*;
     include!("tests_wave9.rs");
+    include!("tests_refine_products.rs");
 }

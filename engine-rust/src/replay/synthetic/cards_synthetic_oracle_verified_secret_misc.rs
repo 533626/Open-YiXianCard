@@ -36,6 +36,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     1
                 };
                 self.modify_actor_max_hp(actor_side, param0(card) * multiplier);
+                self.actor_mut(actor_side).chance.card_rewards.permanent_hp += param0(card) * multiplier;
                 self.modify_actor_hp(actor_side, param1(card) * multiplier, false, false);
                 Some(false)
             }

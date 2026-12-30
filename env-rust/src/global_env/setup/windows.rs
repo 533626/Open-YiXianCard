@@ -206,7 +206,7 @@ impl MatchState {
                     .or_else(|| menu.iter().position(free));
                 if let Some(i) = slot {
                     menu[i] = card;
-                } else {
+                } else if menu.len() < 5 {
                     menu.push(card);
                 }
             }
@@ -233,14 +233,16 @@ impl MatchState {
             if self.seats[seat].eliminated {
                 continue;
             }
-            if self.round == 15
+            let regular_picks = self.seats[seat].selected_daoyun.len()
+                .saturating_sub(self.seats[seat].extra_daoyun_picks);
+            if ((self.round == 4 && regular_picks == 0)
+                || (self.round == 15 && regular_picks < 2))
                 && self.seats[seat].dao_yun != 0
-                && self.seats[seat].selected_daoyun.len() < 2
             {
                 self.seats[seat].dao_yun = 0;
             }
-            if ((self.round == 4 && self.seats[seat].selected_daoyun.is_empty())
-                || (self.round == 15 && self.seats[seat].selected_daoyun.len() < 2))
+            if ((self.round == 4 && regular_picks == 0)
+                || (self.round == 15 && regular_picks < 2))
                 && self.seats[seat].dao_yun == 0
                 && self.seats[seat].daoyun_candidates.is_empty()
             {
@@ -273,10 +275,18 @@ impl MatchState {
     }
 
     pub(in crate::global_env) fn apply_mandatory_talents(&mut self, seat: usize) {
+        let s = &mut self.seats[seat];
+        if s.talent_candidates.is_empty() {
+            return;
+        }
+        let resonance = s.resonance_talent();
+        let native = self.offers.as_ref()
+            .and_then(|pools| pools.character_talents.get(&s.profile.character_id))
+            .and_then(|talents| talents.get(s.level as usize))
+            .copied();
         if let Some(tables) = &self.xianmo {
-            let s = &mut self.seats[seat];
             let level_to = s.level + 1;
-            crate::xian_mo::ensure_talent_candidates(
+            crate::xian_mo::ensure_talent_candidates_with_resonance(
                 &mut s.talent_candidates,
                 &s.xian_mo.held(),
                 &s.talents,
@@ -284,7 +294,65 @@ impl MatchState {
                 &s.xian_mo.counters,
                 level_to,
                 self.offers.as_deref(),
+                resonance,
+                native,
             );
+        } else if let Some(target) = resonance {
+            if !s.talent_candidates.contains(&target) {
+                if let Some(slot) = s.talent_candidates.iter_mut().rev().find(|t| {
+                    Some(**t) != native && !crate::offers::sword_effects(**t % 10_000).contains(*t)
+                }) {
+                    *slot = target;
+                }
+            }
+        }
+    }
+
+    /// Spend the requested charges once per plan, not on every subsequent
+    /// breakthrough that the automatic loop may unlock in the same round.
+    pub(super) fn refresh_planned_talents(&mut self, seat: usize, plan: &SeatPlan, invalid: &mut usize) {
+        let count = plan.talent_refreshes.unwrap_or(0);
+        if count == 0 || self.seats[seat].eliminated || self.phase == GamePhase::MatchEnd {
+            return;
+        }
+        let remaining = self.seats[seat].xian_mo.refresh_talent_remaining.max(0) as usize;
+        if count > remaining {
+            self.note_invalid(invalid, seat, "talentRefreshes", None, "insufficient talent refreshes");
+            return;
+        }
+        if self.seats[seat].talent_candidates.is_empty() {
+            self.ensure_windows_for(std::iter::once(seat));
+        }
+        let previous = self.phase;
+        self.phase = GamePhase::TalentSelect;
+        for _ in 0..count {
+            if let Err(error) = self.step(seat, GlobalAction::RefreshTalentOffer) {
+                self.note_invalid(invalid, seat, "talentRefreshes", None, error.to_string());
+                break;
+            }
+        }
+        self.phase = previous;
+    }
+
+    pub(super) fn apply_planned_fzjx(&mut self, seat: usize, plan: &SeatPlan, invalid: &mut usize) {
+        if plan.fzjx_careers.is_empty() || self.invalid_events.iter().any(|e| {
+            e.seat == seat && e.wave == self.invalid_wave && e.field == "fzjxCareers"
+        }) {
+            return;
+        }
+        while let Some(level) = self.seats[seat].pending_fzjx_levels.first() {
+            let Some(&career_id) = plan.fzjx_careers.get(level) else { break };
+            if self.seats[seat].career_id.is_none() {
+                break;
+            }
+            let previous = self.phase;
+            self.phase = GamePhase::Arrange;
+            let result = self.step(seat, GlobalAction::SelectCareer { career_id });
+            self.phase = previous;
+            if let Err(error) = result {
+                self.note_invalid(invalid, seat, "fzjxCareers", Some(career_id), error.to_string());
+                break;
+            }
         }
     }
 
@@ -360,6 +428,7 @@ impl MatchState {
                         chosen: candidates[choice],
                         candidates,
                     });
+                    self.apply_planned_fzjx(seat, plan, invalid);
                     if self.seats[seat].xian_mo.pending_card_pick.is_some() {
                         self.phase = GamePhase::Arrange;
                         self.drain_card_picks(seat, plan, invalid);
@@ -427,7 +496,7 @@ impl MatchState {
                     &plan.xianmo_card_rank
                 };
                 rank.iter()
-                    .find_map(|id| pending.candidates.iter().position(|candidate| candidate == id))
+                    .find_map(|id| pending.choices().position(|candidate| candidate == *id))
                     .unwrap_or(0)
             });
             let record = XianMoCardPickRecord {

@@ -132,8 +132,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attack_count = card.attack_count.unwrap_or(1).max(0);
                 let mut attacked = false;
                 for _ in 0..attack_count {
-                    let had_hexagram = self.actor(actor_side).astrology.hexagram > 0;
-                    let (attack, consumed_hexagram) = self.consume_random_range_with_hexagram(
+                    let (attack, refund_anima) = self.roll_with_hexagram_refund(
                         actor_side,
                         card.attack.unwrap_or(0),
                         card.random_attack.unwrap_or(card.attack.unwrap_or(0)),
@@ -142,15 +141,6 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     // even when num2 == 0, and CalculateAttack increments 323/493/326.
                     self.apply_attack(actor_side, attack, slot);
                     attacked = true;
-                    // Client Build 27685464 calls ConsumeGuaXiangForRandom() and
-                    // refunds anima whenever a hexagram was consumed (including
-                    // 31014 converting anima into hexagram). Ranked server still
-                    // checks pre-roll HasBuff(GuaXiang) (Build 27644787).
-                    let refund_anima = if self.ranked_server_rules {
-                        had_hexagram
-                    } else {
-                        consumed_hexagram
-                    };
                     if refund_anima {
                         self.gain_anima(actor_side, 1);
                     }

@@ -12,6 +12,24 @@ enum CombatResource {
 }
 
 impl<const OBSERVE: bool> ReplayState<OBSERVE> {
+    // A round gate refers to the lobby round, not the current combat turn.
+    pub(super) fn resonance_active(&self, side: PlayerSide, id: i64, from_round: i64) -> bool {
+        self.actor(side).identity.talent_resonance_id == Some(id)
+            && self.battle_round.unwrap_or(0) >= from_round
+    }
+
+    pub(super) fn take_resonance_once(&mut self, side: PlayerSide, id: i64, from_round: i64) -> bool {
+        if !self.resonance_active(side, id, from_round) {
+            return false;
+        }
+        let flags = &mut self.actor_mut(side).identity.talent_resonance_temp_flags;
+        if flags.contains(&id) {
+            return false;
+        }
+        flags.push(id);
+        true
+    }
+
     pub(super) fn modify_counter(
         &mut self,
         actor_side: PlayerSide,
@@ -236,6 +254,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     pub(super) fn gain_attack_bonus(&mut self, actor_side: PlayerSide, amount: i64) -> i64 {
+        let amount = if amount > 0 && self.take_resonance_once(actor_side, 73, 13) {
+            amount + 1
+        } else {
+            amount
+        };
         self.actor_mut(actor_side).gain_attack_bonus_local(amount)
     }
 
@@ -496,6 +519,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         let mut amount = amount;
         if amount <= 0 {
             return;
+        }
+        if self.take_resonance_once(actor_side, 77, 13) {
+            amount += 2;
         }
         let bonus = self.actor(actor_side).fate.next_anima_gain_bonus;
         if bonus > 0 {
@@ -811,6 +837,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
             }
         }
+        if self.resonance_active(actor_side, 20, 15) {
+            delta += 1;
+        }
+        if self.take_resonance_once(actor_side, 75, 11) {
+            delta += 10;
+        }
         if metal_ring > 0 {
             delta += metal_ring;
         }
@@ -979,6 +1011,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if amount <= 0 {
             return;
         }
+        let amount = amount + i64::from(self.resonance_active(actor_side, 56, 5));
         if self.is_xian_mo_effective(actor_side, 31038, 8) {
             self.modify_actor_hp(actor_side, 2, false, false);
             self.modify_agility(actor_side, 2);
@@ -1065,7 +1098,12 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             if extra_damage > 0 {
                 self.apply_reflect_damage(actor_side, extra_damage);
             }
-            self.modify_actor_hp(actor_side, overflow, false, false);
+            let heal = if self.resonance_active(actor_side, 82, 13) {
+                overflow * 2
+            } else {
+                overflow
+            };
+            self.modify_actor_hp(actor_side, heal, false, false);
         }
     }
 
@@ -1149,6 +1187,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         requested_delta: i64,
     ) -> MomentumMutationReceipt {
         let mut delta = requested_delta;
+        if delta > 0 && self.take_resonance_once(actor_side, 52, 0) {
+            delta += if self.resonance_active(actor_side, 52, 11) { 2 } else { 1 };
+        }
         if delta > 0 {
             let pending = self.actor(actor_side).beng.pending_momentum_bonus.max(0);
             if pending > 0 {
@@ -1206,6 +1247,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.gain_defense(actor_side, hook_delta.abs() * ke_yin_109_multiplier);
             }
         }
+        // Grow the limit before converting any remaining overflow to defense.
+        let limit = if delta > 0
+            && self.actor(actor_side).beng.momentum > limit
+            && self.resonance_active(actor_side, 81, 8)
+        {
+            self.actor_mut(actor_side).beng.momentum_limit = limit + 1;
+            limit + 1
+        } else {
+            limit
+        };
         let overflow = (self.actor(actor_side).beng.momentum - limit).max(0);
         if overflow > 0 {
             self.commit_combat_resource_value(actor_side, CombatResource::Momentum, limit);

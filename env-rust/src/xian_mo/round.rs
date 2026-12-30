@@ -70,6 +70,53 @@ pub fn grant_realm_gated_cards(
     Ok(())
 }
 
+pub(crate) fn deliver_scrolls(
+    state: &mut XianMoState, level: i64, mut pool: Option<&mut crate::card_pool::CardPool>,
+    cards: Option<&crate::cards::CardTable>, hand: &mut Vec<i64>, exp: &mut i64,
+) -> GlobalResult<()> {
+    if !state.scroll_pending_grants.is_empty() {
+        let Some(table) = cards else {
+            return Err(GlobalError::Unmodeled(
+                "xianmo scroll deferred grant needs an attached card table".into(),
+            ));
+        };
+        let pending = state.scroll_pending_grants.clone();
+        let mut due: Vec<(i64, i64)> = Vec::new();
+        let mut keep: Vec<(i64, i64)> = Vec::new();
+        for (card, sid) in pending {
+            if table.get(card).is_none() {
+                return Err(GlobalError::Unmodeled(format!(
+                    "xianmo scroll grant card {card} unknown"
+                )));
+            }
+            if level >= table.realm(card) {
+                due.push((card, sid));
+            } else {
+                keep.push((card, sid));
+            }
+        }
+        if due.iter().any(|(_, sid)| *sid == 10001) && pool.is_none() {
+            return Err(GlobalError::Unmodeled(
+                "xianmo 10001 pool add needs an attached card pool".into(),
+            ));
+        }
+        state.scroll_pending_grants = keep;
+        for (card, sid) in due {
+            if sid == 10001 {
+                let pool = pool.as_deref_mut().expect("10001 pool validated");
+                pool.add_copies(card, 5, cards)?;
+            }
+            if (40001..=40020).contains(&sid) || sid == 10003 {
+                state.temp_datas.insert(sid, 0);
+            }
+            *exp -= 1;
+            hand.push(card);
+            state.note_card(card);
+        }
+    }
+    Ok(())
+}
+
 /// Round-start fire for one seat without full table context (legacy/unit-test entry).
 #[allow(clippy::too_many_arguments)]
 pub fn fire_round_start(
@@ -122,46 +169,7 @@ pub fn fire_round_start_in_context(
     if let Some(id) = state.scroll_retry_strategy.take() {
         state.counters.remove(&id);
     }
-    if !state.scroll_pending_grants.is_empty() {
-        let Some(table) = cards else {
-            return Err(GlobalError::Unmodeled(
-                "xianmo scroll deferred grant needs an attached card table".into(),
-            ));
-        };
-        let pending = state.scroll_pending_grants.clone();
-        let mut due: Vec<(i64, i64)> = Vec::new();
-        let mut keep: Vec<(i64, i64)> = Vec::new();
-        for (card, sid) in pending {
-            if table.get(card).is_none() {
-                return Err(GlobalError::Unmodeled(format!(
-                    "xianmo scroll grant card {card} unknown"
-                )));
-            }
-            if level >= table.realm(card) {
-                due.push((card, sid));
-            } else {
-                keep.push((card, sid));
-            }
-        }
-        if due.iter().any(|(_, sid)| *sid == 10001) && pool.is_none() {
-            return Err(GlobalError::Unmodeled(
-                "xianmo 10001 pool add needs an attached card pool".into(),
-            ));
-        }
-        state.scroll_pending_grants = keep;
-        for (card, sid) in due {
-            if sid == 10001 {
-                let pool = pool.as_deref_mut().expect("10001 pool validated");
-                pool.add_copies(card, 5, cards)?;
-            }
-            if (40001..=40020).contains(&sid) {
-                state.temp_datas.insert(sid, 0);
-            }
-            *exp -= 1;
-            hand.push(card);
-            state.note_card(card);
-        }
-    }
+    deliver_scrolls(state, level, pool.as_deref_mut(), cards, hand, exp)?;
     if state.refine_heal_remaining > 0 && state.refine_heal_round < round {
         state.refine_heal_remaining = 0;
     }
@@ -182,8 +190,15 @@ pub fn fire_round_start_in_context(
         *chance += 1;
         state.fate4004_bonus_round = round;
     }
-    if state.held().contains(&23049) && state.penalty23049_round != round {
+    if state.selection_round(23049).is_some_and(|selected| selected < round)
+        && state.penalty23049_round != round
+    {
         *exp -= 1;
+        if let Some(pool) = pool.as_deref_mut() {
+            let card = pool.ordinary(character_id / 1_000_000, career, level);
+            hand.push(card);
+            state.note_card(card);
+        }
         state.penalty23049_round = round;
     }
     if state.prefer_career_remaining > 0 && state.prefer_career_round < round {
@@ -213,23 +228,22 @@ pub fn fire_round_start_in_context(
         }
         state.bonus23076_round = round;
     }
-    if state.held().contains(&30020) && state.temp_datas.get(&30020) != Some(&(round as i64)) {
+    if state.held().contains(&30020) && state.bonus30020_round != round {
         *extra_max_hp += 1;
-        state.temp_datas.insert(30020, round as i64);
+        state.bonus30020_round = round;
     }
-    if state.held().contains(&30021) && state.temp_datas.get(&30021) != Some(&(round as i64)) {
-        if round % 2 == 1 {
-            *chance += super::op_param(tables, 30021, 0, 2);
-        } else {
-            *chance -= super::op_param(tables, 30021, 1, 1);
-        }
-        state.temp_datas.insert(30021, round as i64);
+    if round % 2 == 1 && state.chance30021_round != round
+        && state.selection_round(30021).is_some_and(|selected| selected < round)
+    {
+        *chance += super::op_param(tables, 30021, 0, 2);
+        state.chance30021_round = round;
     }
-    if state.held().contains(&30011) {
+    if state.held().contains(&30011) && state.prefer_realm_round != round {
         state.prefer_realm_remaining = 1;
         state.prefer_realm_round = round;
     }
-    if state.temp_datas.remove(&33015) == Some(1) {
+    if state.temp_datas.get(&33015).copied().unwrap_or(0) > 0 {
+        state.temp_datas.insert(33015, 0);
         state.counters.insert(33015, 0);
     }
     if state.held().contains(&23037)
@@ -254,7 +268,10 @@ pub fn fire_round_start_in_context(
             hand.push(card);
         }
     }
-    super::transforms::apply_8006_round_start(state, hand, grid, rng);
+    if state.pet8006_round != round && state.held().contains(&8006) {
+        super::transforms::apply_8006_round_start(state, hand, grid, rng);
+        state.pet8006_round = round;
+    }
     if let Some(suan) = state.suan_ni.clone().filter(|suan| round as i64 > suan.id) {
         let pending = state
             .strategies
@@ -330,6 +347,9 @@ pub fn fire_round_start_in_context(
                     }
                 }
             }
+            if picked == 5001 {
+                super::picker::open_lianqi_pick(state, cards, exp)?;
+            }
             let entry = state
                 .strategies
                 .iter_mut()
@@ -337,6 +357,9 @@ pub fn fire_round_start_in_context(
                 .expect("pending suanNi reborrow");
             entry.selected = picked;
             state.temp_datas.insert(picked, 0);
+            if picked == 30005 {
+                state.temp_arr_datas.insert(picked, vec![0]);
+            }
             if let Some((add, floor)) = tables.landing_life_floor(picked) {
                 *life = (*life + add).max(floor);
             } else if let Some(amount) = tables.landing_life_grant(picked) {
@@ -395,6 +418,7 @@ pub fn fire_round_start_in_context(
                 let base = 430 + rng.below(5) as i64;
                 hand.push(base);
                 state.pet8006_base = base;
+                state.pet8006_round = round;
             }
             if picked == 23076 && round % 2 == 1 {
                 *chance += 4;
@@ -422,6 +446,7 @@ pub fn fire_round_start_in_context(
                     cards,
                     rng,
                 )?;
+                state.grant_learned_cards(picked, level, cards, exp, hand);
             }
             if picked == 30027 {
                 super::open_30027_pick(
@@ -448,11 +473,10 @@ pub fn fire_round_start_in_context(
                 if row.category == "ActiveCountable" || row.category == "GetRongHuiCardOnRound" {
                     state.counters.insert(picked, 0);
                 }
-                if row.category == "GetCardOnRound" {
-                    let at_or_past = row.effect_round.map(|e| round >= e).unwrap_or(false);
-                    state.counters.insert(picked, i64::from(at_or_past));
+                if matches!(row.category.as_str(), "GetCardOnRound" | "AddCardPool") {
+                    settle_selected_cards(state, row, round, pool.as_deref_mut(), hand, grid, exp);
                 }
-                if row.category == "JiCard" {
+                if row.category == "JiCard" || picked == 7044 {
                     if let Some(unlock) = row.effect_round {
                         state.counters.insert(picked, unlock as i64);
                     }
@@ -480,9 +504,6 @@ pub fn fire_round_start_in_context(
         .filter(|(_, r)| *r == round)
         .map(|(n, _)| *n)
         .collect();
-    if visits.is_empty() && state.pending_round(round).is_none() {
-        state.remaining_refresh_count = 0;
-    }
     for npc in visits {
         if state.strategies.iter().any(|s| s.id == round as i64) {
             continue;
@@ -499,6 +520,13 @@ pub fn fire_round_start_in_context(
     }
     let sect = character_id / 1_000_000;
     let held = state.held();
+    if held.contains(&23052) && !state.used_23052 {
+        let need = super::op_param(tables, 23052, 0, 4);
+        if state.wins_23052 >= need && state.temp_datas.get(&23052).copied().unwrap_or(0) < 99 {
+            state.temp_datas.insert(23052, 99);
+            state.counters.insert(23052, -1);
+        }
+    }
     // XianMoStrategyDesc_37001: countParam already covers R1. Free uses
     // and all last-round sect refinements stack, including after use.
     if held.contains(&37001) && state.dream_charge_round < round {
@@ -508,10 +536,13 @@ pub fn fire_round_start_in_context(
     }
     // XianMoStrategyDesc_31030 fixes the grant at round 6. The config's
     // effectRound gates QuanYong in XianMoStrategyFunctions.cs:644.
-    if round == 6 && !state.spring_granted && held.contains(&31030) {
+    if round == 6 && !state.spring_granted && held.contains(&31030)
+        && state.temp_datas.get(&31030) != Some(&1)
+    {
         *exp -= 1;
         hand.push(7_000_059);
         state.spring_granted = true;
+        state.temp_datas.insert(31030, 1);
     }
     for id in &held {
         let Some(row) = tables.strategy(*id) else {
@@ -523,20 +554,36 @@ pub fn fire_round_start_in_context(
         ) {
             continue;
         }
-        // 30023 doubles its attack modifier in battle (BattleCharacter.cs:12358,12513).
-        if *id == 30023 || row.effect_round != Some(round) || state.counters.get(id) == Some(&1) {
+        // Grid slots and switch choices live in tempDatas, even before the
+        // battle effect unlocks. The due round adds only a zero counter.
+        if matches!(row.category.as_str(), "FuMo" | "SwitchEffect") {
+            if row.effect_round.is_some_and(|due| round >= due) {
+                state.counters.entry(*id).or_insert(0);
+            }
             continue;
         }
-        if *id == 30005 {
-            // The selector can remain open across battles. The server sends
-            // counter zero from R10, even once tempArrDatas contains a choice.
-            state.counters.insert(*id, 0);
+        if *id == 7045 && row.effect_round.is_some_and(|due| round >= due) {
+            if state.selection_round(*id).is_some_and(|picked| picked < round) {
+                state.counters.entry(*id).or_insert(0);
+            }
+            if state.pending_card_pick.is_none() {
+                super::picker::open_7045_pick(state, exp)?;
+            }
             continue;
         }
-        if *id == 7045 {
-            *exp -= 1;
+        if row.effect_round != Some(round) {
+            continue;
+        }
+        if matches!(row.category.as_str(), "GetCardOnRound" | "AddCardPool") {
+            settle_selected_cards(state, row, round, pool.as_deref_mut(), hand, grid, exp);
+            continue;
+        }
+        if state.counters.get(id) == Some(&1) {
+            continue;
+        }
+        if *id == 8006 {
+            super::transforms::apply_8006_effect_round(state, hand, grid);
             state.counters.insert(*id, 1);
-            crate::xian_mo::picker::open_static_pick(state, *id, vec![373, 374, 375, 376, 377]);
             continue;
         }
         if *id == 28002 {
@@ -588,25 +635,31 @@ pub fn fire_round_start_in_context(
         if row.category != "JiCard" {
             continue;
         }
+        // 17036 uses 99 as a sentinel and only has the active transformation.
         let fire_round = row.other_params.get(2).copied().unwrap_or(-1);
-        if fire_round == round as i64 && state.temp_datas.get(id).copied().unwrap_or(0) == 0 {
+        if fire_round != 99
+            && fire_round == round as i64
+            && state.temp_datas.get(id).copied().unwrap_or(0) == 0
+        {
             let card = row.other_params.first().copied().unwrap_or(0);
+            if let Some(pool) = pool.as_deref_mut() {
+                pool.take_strategy_guarantee(card);
+            }
             *exp -= 1;
             hand.push(card);
             state.temp_datas.insert(*id, 1);
         }
     }
-    if round == 14 && held.contains(&31006) {
-        for card in hand.iter_mut() {
+    if held.contains(&31006) && state.temp_datas.get(&31006) != Some(&1)
+        && tables.strategy(31006).and_then(|row| row.free_params.get(1)).copied().unwrap_or(14)
+            == i64::from(round)
+    {
+        for card in hand.iter_mut().chain(grid.iter_mut()) {
             if *card == 15 {
                 *card += 10_000;
             }
         }
-        for card in grid.iter_mut() {
-            if *card == 15 {
-                *card += 10_000;
-            }
-        }
+        state.temp_datas.insert(31006, 1);
     }
     if round == 16 && held.contains(&6018) {
         for card in hand.iter_mut() {
@@ -665,7 +718,8 @@ pub fn fire_round_start_in_context(
 /// costs are explicit in every covered description: conditional
 /// `减1修为` for `AddCardPool` only when the card is actually granted,
 /// `修为减{countParam}` for `GetRongHuiCardOnRound`, and `减1修为` /
-/// `修为减{countParam}` for scheduled `GetCardOnRound` grants, including duplicates. `GetCardOnRound` tails: the 8
+/// `修为减{countParam}` for scheduled `GetCardOnRound` grants, except 9001
+/// which costs 5 for one card. `GetCardOnRound` tails: the 8
 /// `获得1张2级` rows grant the already-starred `other_params[0]` id
 /// (present in `CardTable`; hand stores starred ids, modelled as-is),
 /// the 11 `返虚期融汇牌` refine bonuses (9001-9011) are hooked in
@@ -677,23 +731,80 @@ pub fn fire_round_start_in_context(
 /// confirms over the arity alternative), else 1, except 23043 → 0
 /// (passive victory-hook per desc, no effR event; 2 obs R4c-A + R6-A2)
 /// and 7137 → 0 (codeless, no payload, no grants; 2 obs R9-W2 + R10-V2).
-/// Note: 23043/7137 now fail closed in `fire_effect_round` (real match
-/// effects, not counters-only), so their counter values here are
-/// currently unreachable via the fire path and are kept only as wire
-/// history until they are genuinely implemented.
+/// 23043 and 7137 settle in the seat-level battle and bottle hooks.
 pub fn normal_effr_counter_value(row: &XianMoStrategy) -> i64 {
-    if row.is_battle_effect || row.id == 23043 || row.id == 7137 {
+    if row.is_battle_effect || matches!(row.id, 23043 | 7137 | 7045 | 30018) {
         0
     } else {
         1
     }
 }
 
-pub(super) fn grant_missing_pool_card(card: i64, hand: &mut Vec<i64>, grid: &[i64], exp: &mut i64) {
-    if !hand.contains(&card) && !grid.contains(&card) {
-        hand.push(card);
-        *exp -= 1;
+/// A grant is due on the later of selection and effectRound. A positive
+/// counter means it has already resolved, including two-card grants and
+/// AddCardPool checks where the card was already in hand or deployed.
+pub(super) fn settle_selected_cards(
+    state: &mut XianMoState, row: &XianMoStrategy, round: u32,
+    pool: Option<&mut crate::card_pool::CardPool>, hand: &mut Vec<i64>, grid: &[i64], exp: &mut i64,
+) {
+    if state.counters.get(&row.id).copied().unwrap_or(0) > 0 {
+        return;
     }
+    if row.effect_round.is_some_and(|due| round >= due) {
+        let count = grant_round_cards(row, pool, hand, grid, exp);
+        state.counters.insert(row.id, count);
+        if let Some(&card) = row.other_params.first() {
+            state.note_card(card);
+        }
+    } else if row.category == "GetCardOnRound" {
+        state.counters.insert(row.id, 0);
+    }
+}
+
+fn grant_round_cards(
+    row: &XianMoStrategy, pool: Option<&mut crate::card_pool::CardPool>,
+    hand: &mut Vec<i64>, grid: &[i64], exp: &mut i64,
+) -> i64 {
+    let card = row.other_params.first().copied().unwrap_or(0);
+    if row.category == "AddCardPool" {
+        let family = crate::cards::base_id(card);
+        if !hand.iter().chain(grid).any(|&id| crate::cards::base_id(id) == family) {
+            // Keep the previous direct grant for isolated callers and depleted
+            // stock. The latter case is a simulation fallback, not a new draw.
+            if let Some(pool) = pool {
+                pool.take_strategy_guarantee(card);
+            }
+            hand.push(card);
+            *exp -= 1;
+        }
+        return 1;
+    }
+    let count = row.count_param.unwrap_or(1).max(0);
+    for _ in 0..count {
+        hand.push(card);
+    }
+    // XianMoStrategyDesc_9001: the printed cost of 首山定岳剑 is 5
+    // even though its grant and counter both remain 1.
+    *exp -= if row.id == 9001 { 5 } else { count };
+    count
+}
+
+pub(super) fn grant_ronghui_cards(
+    row: &XianMoStrategy, pool: Option<&mut crate::card_pool::CardPool>,
+    cards: Option<&crate::cards::CardTable>, hand: &mut Vec<i64>, exp: &mut i64,
+) -> GlobalResult<()> {
+    let pool_count = row.other_params.get(1).copied().unwrap_or(0);
+    let Some(pool) = pool else {
+        return Err(GlobalError::Unmodeled("xianmo pool add needs an attached card pool".into()));
+    };
+    pool.add_copies(RONGHUI_POOL_CARD_ID, pool_count, cards)?;
+    let card = row.other_params.first().copied().unwrap_or(0);
+    let count = row.count_param.unwrap_or(0).max(0);
+    for _ in 0..count {
+        hand.push(card);
+    }
+    *exp -= count;
+    Ok(())
 }
 
 pub(crate) fn fire_effect_round(
@@ -710,26 +821,11 @@ pub(crate) fn fire_effect_round(
     sect: i64,
 ) -> GlobalResult<()> {
     match row.category.as_str() {
-        "AddCardPool" => {
-            let card = row.other_params.first().copied().unwrap_or(0);
-            grant_missing_pool_card(card, hand, grid, exp);
+        "AddCardPool" | "GetCardOnRound" => {
+            grant_round_cards(row, pool, hand, grid, exp);
             Ok(())
         }
-        "GetRongHuiCardOnRound" => {
-            let pool_count = row.other_params.get(1).copied().unwrap_or(0);
-            let Some(pool) = pool else {
-                return Err(GlobalError::Unmodeled(
-                    "xianmo pool add needs an attached card pool".into(),
-                ));
-            };
-            pool.add_copies(RONGHUI_POOL_CARD_ID, pool_count, cards)?;
-            let card = row.other_params.first().copied().unwrap_or(0);
-            for _ in 0..row.count_param.unwrap_or(0).max(0) {
-                hand.push(card);
-            }
-            *exp -= row.count_param.unwrap_or(0).max(0);
-            Ok(())
-        }
+        "GetRongHuiCardOnRound" => grant_ronghui_cards(row, pool, cards, hand, exp),
         "GetCardInstant" => {
             let card = row.other_params.first().copied().unwrap_or(0);
             for c in hand.iter_mut() {
@@ -747,15 +843,6 @@ pub(crate) fn fire_effect_round(
         "DaoYun" => {
             *exp -= 2;
             hand.push(DAOYUN_GRANT_CARD_ID);
-            Ok(())
-        }
-        "GetCardOnRound" => {
-            let card = row.other_params.first().copied().unwrap_or(0);
-            let count = row.count_param.unwrap_or(1).max(0);
-            for _ in 0..count {
-                hand.push(card);
-            }
-            *exp -= count;
             Ok(())
         }
         "Normal" => {

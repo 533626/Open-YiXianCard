@@ -340,6 +340,7 @@ fn use_2002_chance_and_sect_draw() {
     assert_eq!(hand.len(), 1);
     let e = pool.entries.iter().find(|e| e.card_id == hand[0]).unwrap();
     assert_eq!(e.sect, Some(2));
+    assert_eq!(e.min_realm, 2);
     assert_eq!(state.counters.get(&2002), Some(&1));
     let mut state = held_state(2002);
     let mut chance = 3;

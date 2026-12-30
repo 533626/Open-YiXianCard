@@ -637,9 +637,14 @@ fn xianmo_template_batch_multiadd_and_jicard_use() {
             Err(GlobalError::IllegalAction(_))
         ));
         assert_eq!(m.seats[0].hand, vec![4000040, 4010040, 4000099, 999]);
+    assert_eq!(m.seats[0].xian_mo.counters[&17037], 12);
         m.round = 12;
         m.step(0, GlobalAction::UseXianMo { strategy_id: 17037 }).unwrap();
         assert_eq!(m.seats[0].hand, vec![4000099, 4010099, 4000040, 999]);
+    m.round = 14;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 17037 }).unwrap();
+    assert_eq!(m.seats[0].xian_mo.counters[&17037], 14);
+    assert_eq!(m.seats[0].hand, vec![4000040, 4010040, 4000099, 999]);
     }
     {
         let mut c = config(1134);

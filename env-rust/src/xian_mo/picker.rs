@@ -60,6 +60,25 @@ pub struct PendingXianMoCardPick {
     pub grant_star_override: Option<i64>,
 }
 
+impl PendingXianMoCardPick {
+    // Keep the non-card option out of the sampled cards and all stock operations.
+    fn menu_action(&self) -> Option<i64> {
+        if self.candidates.is_empty() {
+            return None;
+        }
+        match self.strategy_id {
+            10001 | 10003 => Some(449), // 再试一次
+            40001..=40020 => Some(481), // 放弃卡牌
+            _ => None,
+        }
+    }
+
+    /// Valid PickXianMoCard choices in index order, including the final menu action.
+    pub fn choices(&self) -> impl Iterator<Item = i64> + '_ {
+        self.candidates.iter().copied().chain(self.menu_action())
+    }
+}
+
 /// 33015 fixed candidate list (desc-named 3级 cards).
 pub const PICKER_33015_IDS: &[i64] = &[
     2020011, 3020012, 5020010, 6020014, 8020009, 8020016, 9020013, 11020014,
@@ -307,12 +326,14 @@ pub fn apply_card_pick(
     let pending = state.pending_card_pick.clone().ok_or_else(|| {
         GlobalError::IllegalAction("no pending xianmo card pick".into())
     })?;
-    if choice_index == pending.candidates.len()
-        && matches!(pending.strategy_id, 10001 | 10003)
-    {
-        state.scroll_retry_strategy = Some(pending.strategy_id);
-        state.pending_card_pick = None;
-        return Ok(0);
+    if choice_index == pending.candidates.len() {
+        if let Some(action) = pending.menu_action() {
+            if action == 449 {
+                state.scroll_retry_strategy = Some(pending.strategy_id);
+            }
+            state.pending_card_pick = None;
+            return Ok(0);
+        }
     }
     let chosen = *pending.candidates.get(choice_index).ok_or_else(|| {
         GlobalError::IllegalAction(format!(
@@ -339,8 +360,46 @@ pub fn apply_card_pick(
     Ok(granted)
 }
 
-/// Open a pending pick for a select-time/effectRound picker without
-/// paying a use cost (`19001..=19004` at select, `7045` at R13).
+/// 5001 grants one public LianQi normal card when the strategy is selected.
+pub(super) fn open_lianqi_pick(
+    state: &mut XianMoState,
+    cards: Option<&crate::cards::CardTable>,
+    exp: &mut i64,
+) -> GlobalResult<()> {
+    if state.pending_card_pick.is_some() {
+        return Err(GlobalError::IllegalAction("5001 cannot replace a pending card pick".into()));
+    }
+    let table = cards_required(cards, 5001)?;
+    let candidates = table.star1_ids_where(|c| {
+        c.realm == 1 && (c.sect.is_some() || c.career.is_some()) && is_public_s10_card(c)
+    });
+    if candidates.is_empty() {
+        return Err(GlobalError::Unmodeled("5001 needs LianQi normal cards".into()));
+    }
+    *exp -= 1;
+    open_static_pick(state, 5001, candidates);
+    Ok(())
+}
+
+/// 7045 uses temp=1 for the completed grant. Older saved seats used counter=1.
+pub(super) fn open_7045_pick(state: &mut XianMoState, exp: &mut i64) -> GlobalResult<()> {
+    if state.counters.get(&7045) == Some(&1) {
+        state.counters.insert(7045, 0);
+        state.temp_datas.insert(7045, 1);
+    }
+    if state.temp_datas.get(&7045) == Some(&1) {
+        return Ok(());
+    }
+    if state.pending_card_pick.is_some() {
+        return Err(GlobalError::IllegalAction("7045 cannot overwrite a pending card pick".into()));
+    }
+    *exp -= 1;
+    state.temp_datas.insert(7045, 1);
+    open_static_pick(state, 7045, vec![373, 374, 375, 376, 377]);
+    Ok(())
+}
+
+/// Open a pending selection from a fixed list with no further use cost.
 pub fn open_static_pick(state: &mut XianMoState, strategy_id: i64, candidates: Vec<i64>) {
     state.pending_card_pick = Some(PendingXianMoCardPick {
         strategy_id,
@@ -452,7 +511,6 @@ pub fn apply_picker_use(
         2007 => {
             let pool = pool_required(pool, strategy_id)?;
             candidates = sample_pool_ids(pool, |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)), 3, rng);
-            remove_from_pool = true;
         }
         15023 => {
             let pool = pool_required(pool, strategy_id)?;
@@ -521,9 +579,9 @@ pub fn apply_picker_use(
             let all: Vec<i64> = table_ids_sorted(table)
                 .into_iter()
                 .filter(|&c| {
-                    crate::cards::card_star(c) == 1
+                    table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
                         && table.get(c).is_some_and(|i| {
-                            is_public_s10_card(i)
+                            i.owner.is_none()
                                 && (table.card_type(c) == crate::cards::CARD_TYPE_REFINE
                                     || i.desc.contains("[炼化]"))
                         })
@@ -576,6 +634,7 @@ pub fn apply_picker_use(
             hand.remove(pos);
             let pay = life_pay.unwrap();
             *life = (*life - pay).max(1);
+            state.temp_datas.insert(strategy_id, used + 1);
         }
         24006 => {
             let table = cards_required(cards, strategy_id)?;

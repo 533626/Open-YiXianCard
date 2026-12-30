@@ -324,6 +324,26 @@ impl CardPool {
             .or_else(|| self.top(1 - side, max, None))
     }
 
+    /// Restricted mixed draws take the last matching copy in the chosen
+    /// pile. Try the other pile without unlocking cards or lowering the realm.
+    pub(crate) fn mixed_at_realm(&mut self, realm: i64) -> Option<i64> {
+        let [sect, job] = self.order.added;
+        if sect + job == 0 || self.exclude_realm == Some(realm) {
+            return None;
+        }
+        let first = usize::from(self.below(sect + job) >= sect);
+        for side in [first, 1 - first] {
+            if let Some(pos) = self.order.piles[side].iter().rposition(|&i| {
+                self.entries[i].min_realm == realm && self.available(i) > 0
+            }) {
+                let i = self.order.piles[side].remove(pos)?;
+                self.debit(i, 1);
+                return Some(self.entries[i].card_id);
+            }
+        }
+        None
+    }
+
     /// Ordinary card-exchange draw with live-evidenced single-step low-realm
     /// redraw (1,420 live server receipts, LR = 2.54e6 on first exchange):
     /// - First exchange of the round: ZhuJi R1 or JinDan+ R1/R2 redraws 100%
@@ -382,6 +402,23 @@ impl CardPool {
         }
         self.debit(i, 1);
         Some(self.entries[i].card_id)
+    }
+
+    /// AddCardPool and JiCard draws can arrive before this realm is unlocked.
+    /// Debit a reserved copy without unlocking the pile or touching other jobs.
+    pub(crate) fn take_strategy_guarantee(&mut self, card: i64) {
+        let base = crate::cards::base_id(card);
+        if self.order.level > 0 {
+            if let Some(i) = self.entries.iter().position(|e| {
+                e.card_id == base && e.min_realm > self.order.level && e.remaining > 0
+            }) {
+                if self.native(i) || self.foreign_copies.get(&i).copied().unwrap_or(0) > 0 {
+                    self.debit(i, 1);
+                }
+                return;
+            }
+        }
+        let _ = self.draw_by_card_id(card, i64::MAX);
     }
 
     /// A known family has one catalog entry. Take a random matching copy

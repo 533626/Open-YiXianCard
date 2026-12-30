@@ -141,13 +141,30 @@ pub enum GlobalAction {
     RefineProduct {
         hand_index: usize,
     },
+    /// Recorded result or player selection for a single refine operation.
+    RefineProductWithResult {
+        hand_index: usize,
+        result: RefineResult,
+    },
     Replace {
         hand_index: usize,
+    },
+    /// One recorded newCard.id for 神秘宝图. No ordinary draw is made.
+    ReplaceTreasureMap {
+        hand_index: usize,
+        reward: i64,
+    },
+    /// A recorded gift, with explicit stock provenance for 五行璞玉.
+    ReplaceWithResult {
+        hand_index: usize,
+        reward: i64,
+        source: ReplaceSource,
     },
     Feed {
         hand_index: usize,
         grid_index: usize,
     },
+    /// Fuse two hand indices, including an explicitly enabled relic recipe.
     FuseLinked {
         source: usize,
         target: usize,
@@ -200,8 +217,8 @@ pub enum GlobalAction {
         strategy_id: i64,
     },
     /// XianMo interactive card-picker resolution (Arrange only, season 10):
-    /// choose `candidates[choice_index]` of the pending
-    /// `PendingXianMoCardPick` (`xian_mo/picker.rs`).
+    /// index into `PendingXianMoCardPick::choices()`, which may append a
+    /// retry (449) or decline (481) after the sampled cards.
     PickXianMoCard {
         choice_index: usize,
     },
@@ -258,12 +275,15 @@ impl GlobalAction {
             Self::SelectDaoyun { .. } => ActionKind::SelectDaoyun,
             Self::SelectTalent { .. } => ActionKind::SelectTalent,
             Self::Refine { .. } => ActionKind::Refine,
-            Self::RefineProduct { .. } => ActionKind::RefineProduct,
+            Self::RefineProduct { .. } | Self::RefineProductWithResult { .. } => {
+                ActionKind::RefineProduct
+            }
             Self::FuseMemory { .. } => ActionKind::FuseMemory,
             Self::PutInBottle { .. } => ActionKind::PutInBottle,
             Self::TakeOutBottle { .. } => ActionKind::TakeOutBottle,
             Self::SelectSwordEffect { .. } => ActionKind::SelectSwordEffect,
-            Self::Replace { .. } => ActionKind::Replace,
+            Self::Replace { .. } | Self::ReplaceTreasureMap { .. }
+            | Self::ReplaceWithResult { .. } => ActionKind::Replace,
             Self::Feed { .. } | Self::FuseLinked { .. } => ActionKind::Feed,
             Self::Upgrade { .. } => ActionKind::Upgrade,
             Self::MoveToGrid { .. } => ActionKind::MoveToGrid,
@@ -328,9 +348,13 @@ pub fn splitmix64(mut x: u64) -> u64 {
 pub struct SettlePlan {
     pub exp_pay: i64,
     pub draws: i64,
+    realm_draws: i64,
     pub grants: i64,
     pub field_grants_before_repeats: i64,
     pub copies: i64,
+    element_draws: i64,
+    seal_grants: i64,
+    herb_grants: i64,
     /// Each trigger draws from its own pre-settlement grid candidates.
     copy_pools: Vec<(i64, Vec<i64>)>,
 }
@@ -348,6 +372,12 @@ pub const GROWTH_GRANT_POOL: [i64; 13] = [
 pub struct SeatState {
     pub profile: ProfileId,
     pub career_id: Option<i64>,
+    /// Known private relic selection. No relic is inferred from the hand or season.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub relic_type: Option<i64>,
+    /// Private 织梦珊瑚 count. A refinement can take it above the usual three.
+    #[serde(default, skip_serializing_if = "special_refine::no_coral")]
+    pub dream_coral: u32,
     pub round: u32,
     pub level: i64,
     pub exp: i64,
@@ -368,6 +398,15 @@ pub struct SeatState {
     pub physique_noheal: i64,
     #[serde(default)]
     pub talent_resonance_id: Option<i64>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub resonance_flags: std::collections::BTreeMap<String, i64>,
+    /// Optional known results for 16 (new lessons) or 115 (generated high-realm cards).
+    /// Leave empty to use the seeded ordinary-card sampler.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resonance_cards: Vec<i64>,
+    /// Optional realm-one cards to remove for 115, one entry per copy.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub resonance_removals: Vec<i64>,
     #[serde(default)]
     pub physique_cap_wins: i64,
     /// 凡躯(204) 炼化跳过的修为累计，选得炁(208) 时一次性返还。
@@ -415,8 +454,17 @@ pub struct SeatState {
     /// 道韵气息 (46): 下一次道韵选择是否无视境界立刻获得所选卡牌
     #[serde(default)]
     pub daoyun_immediate: bool,
+    /// A refinement opens an extra window, independent of the R4/R15 choices.
+    #[serde(default)]
+    pub daoyun_from_refine: bool,
+    /// Completed extra choices in the common selected_daoyun history.
+    #[serde(default)]
+    pub extra_daoyun_picks: usize,
     /// 血脉威能 (114): 命元伤害累积计数
     pub blood_damage_counter: i64,
+    /// Full 114 triggers, independent of the remainder and of 23047.
+    #[serde(default)]
+    pub blood_damage_draws: i64,
     /// 血脉潜能 (19): 命元损失累积计数
     pub blood_loss_counter: i64,
     /// 磨砺不止 (151). Never share remainders between different thresholds.
@@ -462,6 +510,7 @@ const OPENING_CAP: i64 = 6;
 const CAP_PER_ROUND: i64 = 5;
 const LESS_EXP: &str = "10041";
 const LESS_PHYSIQUE: &str = "10042";
+const STABLE_BREAKTHROUGH: &str = "10043";
 const HAND_CAP_BONUS: &str = "10044";
 const LIN_ZHEN_DUN_WU: &str = "10052";
 
@@ -481,11 +530,21 @@ impl SeatState {
 
     /// PlayerSelfInfoItem checks the two positive reductions independently,
     /// with LinZhenDunWu on both paths. This does not grant actual resources.
-    fn breakthrough_inputs(&self) -> (i64, i64) {
+    fn breakthrough_inputs(&self, tables: Option<&crate::xian_mo::XianMoTables>) -> (i64, i64) {
         let physique = self.effective_physique();
         let reduction = |key: &str| self.perms.get(key).copied().unwrap_or(0).max(0);
         let shared = reduction(LIN_ZHEN_DUN_WU);
-        (self.exp + shared + reduction(LESS_EXP), physique + shared + reduction(LESS_PHYSIQUE))
+        // The strategy threshold also supports legacy states without 10041/10042.
+        // Only the excess of a recorded permanent over that discount is additive.
+        let discount = crate::xian_mo::strategy_breakthrough_discount(tables, &self.xian_mo);
+        // Resonance 130 blocks only the physique path, including its discounts.
+        let body = if self.talent_resonance_id == Some(130) {
+            0
+        } else {
+            physique + shared + (reduction(LESS_PHYSIQUE) - discount).max(0)
+        };
+        let insight = i64::from(self.talent_resonance_id == Some(88));
+        (self.exp + shared + (reduction(LESS_EXP) - discount).max(0) + insight, body)
     }
 
     fn spend_physique(&mut self, cost: i64) -> bool {
@@ -549,6 +608,8 @@ impl SeatState {
         Self {
             profile,
             career_id: None,
+            relic_type: None,
+            dream_coral: 0,
             round: 1,
             level: 1,
             exp: 0,
@@ -568,6 +629,9 @@ impl SeatState {
             extra_max_hp: 0,
             physique_noheal: 0,
             talent_resonance_id: None,
+            resonance_flags: Default::default(),
+            resonance_cards: Vec::new(),
+            resonance_removals: Vec::new(),
             physique_cap_wins: 0,
             fanqu_skipped_exp: 0,
             battle_field_grants: 0,
@@ -587,7 +651,10 @@ impl SeatState {
             fire_body_extra_hp: 0,
             talent_84_ready: false,
             daoyun_immediate: false,
+            daoyun_from_refine: false,
+            extra_daoyun_picks: 0,
             blood_damage_counter: 0,
+            blood_damage_draws: 0,
             blood_loss_counter: 0,
             loss_chance_counter: 0,
             nourish_accumulated_life: 0,
@@ -724,6 +791,8 @@ pub struct PuppetSnap {
     #[serde(default)]
     pub talent_resonance_id: Option<i64>,
     #[serde(default)]
+    pub resonance_talent_flags: std::collections::BTreeMap<String, i64>,
+    #[serde(default)]
     pub talent_temp_datas: Option<std::collections::BTreeMap<String, i64>>,
     pub grid: Vec<i64>,
     #[serde(default)]
@@ -749,7 +818,12 @@ impl Eq for MatchState {}
 impl MatchState {
     /// No target means the menu is closed, including at max level.
     pub fn breakthrough_shortfall(&self, s: &SeatState, round: u32) -> Option<i64> {
-        let (exp, physique) = s.breakthrough_inputs();
+        if s.perms.get(STABLE_BREAKTHROUGH).copied().unwrap_or(0) > 0
+            && crate::xian_mo::stable_breakthrough_open(s.level, round)
+        {
+            return Some(0);
+        }
+        let (exp, physique) = s.breakthrough_inputs(self.xianmo.as_deref());
         crate::xian_mo::breakthrough_shortfall(
             self.xianmo.as_deref(), &s.xian_mo, s.level, exp, &self.levels, round, physique,
         )
@@ -817,14 +891,19 @@ impl MatchState {
             }
             GamePhase::DaoyunSelect => {
                 let mut kinds = vec![ActionKind::SelectDaoyun, ActionKind::Pass];
-                if s.xian_mo.refresh_daoyun_remaining > 0 {
+                if self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM
+                    && !s.daoyun_candidates.is_empty() && s.daoyun_refreshes() > 0
+                {
                     kinds.insert(1, ActionKind::RefreshDaoyunOffer);
                 }
                 kinds
             }
             GamePhase::TalentSelect => {
                 let mut kinds = vec![ActionKind::SelectTalent, ActionKind::Pass];
-                if s.xian_mo.refresh_talent_remaining > 0 {
+                if self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM
+                    && !s.talent_candidates.is_empty()
+                    && s.xian_mo.refresh_talent_remaining > 0
+                {
                     kinds.insert(1, ActionKind::RefreshTalentOffer);
                 }
                 kinds
@@ -991,6 +1070,23 @@ impl MatchState {
         crate::xian_mo::upgrades_dream_cards(tables, &s.xian_mo)
     }
 
+    /// 30021 credits odd rounds on deal. Even rounds only pay after preparation.
+    fn record_30021_battle_entry(&mut self) {
+        if self.round % 2 != 0 {
+            return;
+        }
+        let cost = self.xianmo.as_ref().and_then(|t| t.strategy(30021))
+            .and_then(|row| row.other_params.get(1)).copied().unwrap_or(1);
+        for s in &mut self.seats {
+            if !s.eliminated && s.xian_mo.chance30021_round != self.round
+                && s.xian_mo.strategies.iter().any(|p| p.selected == 30021)
+            {
+                s.chance = (s.chance - cost).max(0);
+                s.xian_mo.chance30021_round = self.round;
+            }
+        }
+    }
+
     /// 23086 record at battle start: seats holding 23086 whose grid
     /// contains at least one LianQi (realm 1) card gain +1 chance.
     /// Guarded per round (`bonus23086_round`) so the advance-phase and
@@ -1053,6 +1149,14 @@ impl MatchState {
         let character = self.seat(seat)?.profile.character_id;
         let level = self.seat(seat)?.level;
         let career = self.seat(seat)?.career_id;
+        if let Some(&picked_candidate) = self
+            .seats[seat]
+            .xian_mo
+            .pending_round(round)
+            .and_then(|e| e.pendings.get(choice_index))
+        {
+            self.validate_strategy_selection(seat, picked_candidate, &tables)?;
+        }
         let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
         let cards = self.cards.as_deref();
         let s = &mut self.seats[seat];
@@ -1084,34 +1188,23 @@ impl MatchState {
             crate::xian_mo::XianMoSelectOutcome::Strategy { id } => *id,
             _ => 0,
         };
+        if matches!(picked_id, 4043 | 4045) {
+            self.seats[seat].sync_daoyun_charges();
+        }
         if picked_id == 2015 {
             // CardPanel.Get_MAX_CONSUMED_CONTINUOUS_CARD_COUNT reads this
             // permanent bonus. Publish the same allowance as native arrange.
             let extra = self.limited_deck_cap(seat) - 2;
             self.seats[seat].perms.insert("10049".to_string(), extra as i64);
         }
-        if picked_id == 4015 {
-            let gain = tables
-                .strategy(4015)
-                .and_then(|r| r.other_params.get(1).copied())
-                .unwrap_or(1);
-            self.seats[seat].apply_physique_gain(0, gain);
+        if tables.strategy(picked_id).is_some_and(|row| {
+            matches!(row.category.as_str(), "MingTuGongMing" | "FateStrategyMing")
+        }) {
+            // A breakthrough window may already be visible before strategy
+            // selection. Expose the guarantee before the caller picks an index.
+            self.apply_mandatory_talents(seat);
         }
-        if picked_id == 7049 {
-            // XianMoStrategyDesc_7049: switch career to QinShi (3) and add countParam copies
-            // of otherParams[0..2] (1000035, 5000014) to the seat card pool.
-            let sect = character / 1_000_000;
-            self.seats[seat].career_id = Some(3);
-            if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                pool.unlock(sect, Some(3), level);
-                if let Some(row) = tables.strategy(7049) {
-                    let count = row.count_param.unwrap_or(4);
-                    for &cid in &row.other_params {
-                        let _ = pool.add_copies(cid, count, self.cards.as_deref());
-                    }
-                }
-            }
-        }
+        self.apply_strategy_selection(seat, picked_id, &tables)?;
         if picked_id == 7102 {
             if let Some(&gain) = tables.strategy(7102).and_then(|r| r.other_params.first()) {
                 self.seats[seat].apply_physique_gain(gain, gain);
@@ -1137,15 +1230,17 @@ impl MatchState {
                 crate::offers::OfferRng::new(stream_seed(self.config.seed, seat, round, "xianmoSelect27200831"));
             let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
             let cards = self.cards.as_deref();
+            let s = &mut self.seats[seat];
             crate::xian_mo::apply_select_sampling_27200831(
                 &tables,
-                &mut self.seats[seat].xian_mo,
+                &mut s.xian_mo,
                 picked_id,
                 character,
                 pool,
                 cards,
                 &mut rng,
             )?;
+            s.xian_mo.grant_learned_cards(picked_id, s.level, cards, &mut s.exp, &mut s.hand);
         }
         if picked_id == 30027 {
             let level = self.seats[seat].level;
@@ -1208,12 +1303,11 @@ impl MatchState {
             {
                 return Err(GlobalError::IllegalAction("invalid 30005 effect selection".into()));
             }
-        }
-        crate::xian_mo::apply_fumo_grid(&tables, &mut s.xian_mo, strategy_id, grid, cap)?;
-        if let Some(choice) = effect {
+            // The effect command's grid=0 is a placeholder, not a move.
             s.xian_mo.temp_arr_datas.insert(strategy_id, vec![choice]);
+            return Ok(());
         }
-        Ok(())
+        crate::xian_mo::apply_fumo_grid(&tables, &mut s.xian_mo, strategy_id, grid, cap)
     }
 
     fn step_use_xian_mo(&mut self, seat: usize, strategy_id: i64) -> GlobalResult<()> {
@@ -1258,33 +1352,18 @@ impl MatchState {
                     "xianmo 16014 mutation needs an attached card table".into(),
                 ));
             };
-            let can_mutate = |c: i64| {
-                c != 0
-                    && table
-                        .get(c)
-                        .map(|i| {
-                            i.career == Some(6)
-                                && i.subcategory == 5
-                                && !i.hidden
-                                && c % 1000 != 6
-                        })
-                        .unwrap_or(false)
-            };
-            let slots: Vec<usize> = self.seats[seat]
+            let slots: Vec<_> = self.seats[seat]
                 .hand
                 .iter()
                 .enumerate()
-                .filter(|(_, &c)| can_mutate(c))
-                .map(|(i, _)| i)
+                .filter_map(|(i, &c)| table.growth_mutation(c, &self.mutation_links).map(|out| (i, out)))
                 .collect();
             if slots.is_empty() {
                 return Err(GlobalError::IllegalAction(
                     "xianmo 16014 needs a mutable LingZhi card in hand".into(),
                 ));
             }
-            let pick = slots[rng.below(slots.len())];
-            let card = self.seats[seat].hand[pick];
-            let mutated = self.mutation_links.get(&card).copied().unwrap_or(card);
+            let (pick, mutated) = slots[rng.below(slots.len())];
             self.seats[seat].hand[pick] = mutated;
             let used = self.seats[seat].xian_mo.counters.get(&16014).copied().unwrap_or(0);
             self.seats[seat]
@@ -1306,6 +1385,41 @@ impl MatchState {
             return Err(GlobalError::IllegalAction(
                 "xianmo card pick is still pending; resolve it before using another strategy".into(),
             ));
+        }
+        if strategy_id == 36004 {
+            let row = tables.strategy(strategy_id).ok_or_else(|| {
+                GlobalError::Unmodeled("xianmo 36004 needs strategy data".into())
+            })?;
+            let s = &mut self.seats[seat];
+            if !s.xian_mo.held().contains(&strategy_id)
+                || s.xian_mo.counters.get(&strategy_id).copied().unwrap_or(0) != 0
+                || level <= 1 || round < row.effect_round.unwrap_or(14)
+            {
+                return Err(GlobalError::IllegalAction(
+                    "xianmo 36004 needs an unused charge, ZhuJi or above and the unlock round".into(),
+                ));
+            }
+            // The opening talent precedes the one selection per realm.
+            s.talents.truncate(s.talents.len().saturating_sub((level - 1) as usize));
+            if let Some(t) = self.talents.as_deref() {
+                if !t.held_has_talent_id(&s.talents, 28) {
+                    s.extra_draw_per_round = 0;
+                }
+                if !t.held_has_talent_id(&s.talents, 84) {
+                    s.talent_84_ready = false;
+                }
+                if !t.held_has_talent_id(&s.talents, 188) {
+                    s.pending_fzjx_levels.clear();
+                }
+            }
+            s.talent_candidates.clear();
+            s.sword_embryo_choices.clear();
+            s.xian_mo.sword_repick_armed = false;
+            s.xian_mo.retrain_through_36004 = level;
+            s.xian_mo.counters.insert(strategy_id, 1);
+            s.level = 1;
+            self.ensure_windows_for(std::iter::once(seat));
+            return Ok(());
         }
         if crate::xian_mo::is_picker_id(strategy_id) {
             let pool = self.pools.get_mut(seat).and_then(|p| p.as_mut());
@@ -1380,6 +1494,10 @@ impl MatchState {
 }
 
 mod step;
+mod special_refine;
+mod exchange_result;
+pub use exchange_result::ReplaceSource;
+pub use special_refine::RefineResult;
 mod battle;
 pub use battle::set_no_season_initiative;
 mod deploy;
@@ -1387,6 +1505,9 @@ mod batch;
 mod fork;
 mod setup;
 mod phases;
+mod resonances;
+mod role_resonances;
+mod strategy_rewards;
 mod xianmo_hooks;
 mod curiosity;
 

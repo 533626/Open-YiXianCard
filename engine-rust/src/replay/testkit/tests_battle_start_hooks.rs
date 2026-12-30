@@ -14,6 +14,29 @@ struct Talent199Case {
 }
 
 #[test]
+fn resonance_116_uses_battle_flags_and_prefers_the_higher_attack_tier() {
+    let mut fixture = minimal_fixture(
+        filler_cards(basic_attack_test_card()),
+        filler_cards(basic_attack_test_card()),
+        FixtureExpected {
+            winner_side: PlayerSide::P1,
+            actor_turn_count: 1,
+            hp_delta_p1_minus_p2: 0,
+            final_hp: None,
+            final_life: None,
+            life_damage: None,
+        },
+    );
+    fixture.players.p1.talent_resonance_id = Some(116);
+    for (flags, bonus) in [(0, 0), (1, 1), (2, 2), (3, 2)] {
+        fixture.players.p1.resonance_talent_flags.insert("116".into(), flags);
+        let state = ReplayState::test_from_fixture(&fixture);
+        assert_eq!(state.p1.core.attack_bonus, bonus);
+        assert_eq!(state.p2.core.attack_bonus, 0);
+    }
+}
+
+#[test]
 fn fate_strategy_battle_start_hooks_apply_through_fixture_startup() {
     let mut fixture = minimal_fixture(
         filler_cards(basic_attack_test_card()),
@@ -252,7 +275,7 @@ fn xian_mo_7103_samples_hp_before_11004_physique() {
 fn xian_mo_16024_battle_start_param_branches() {
     // XianMoStrategyFunctions.cs:598-617：16024 开局 switch(GetNextParam())，
     // 0 → 当前血 10% 加血加血上限，1 → 10% 加防，3 → 1 层虚弱(101)，
-    // 其余（含空队列 -1）无效果；otherParams=[10,10,1,1]。
+    // 2 → 战后换牌机会 +1，其余（含空队列 -1）无效果。
     // 最小契约(30 HP)：0 → 33/33，1 → 防+3，3 → 虚弱 1。
     for (tape, hp, max_hp, def, weakness) in [
         (vec![0], 33, 33, 0, 0),
@@ -282,6 +305,7 @@ fn xian_mo_16024_battle_start_param_branches() {
         assert_eq!(state.p1.core.max_hp, max_hp, "tape {tape:?}");
         assert_eq!(state.p1.core.defense, def, "tape {tape:?}");
         assert_eq!(state.p1.status.weakness, weakness, "tape {tape:?}");
+        assert_eq!(state.p1.chance.card_rewards.exchanges, i64::from(tape == [2]));
         let expected_remaining = tape.len().saturating_sub(1);
         assert_eq!(
             state.decision_tape.len(),
@@ -289,6 +313,46 @@ fn xian_mo_16024_battle_start_param_branches() {
             "tape {tape:?}"
         );
     }
+}
+
+#[test]
+fn xian_mo_16024_generated_games_use_a_seed_only_when_the_tape_is_empty() {
+    let mut fixture = minimal_fixture(
+        filler_cards(basic_attack_test_card()),
+        filler_cards(basic_attack_test_card()),
+        FixtureExpected {
+            winner_side: PlayerSide::P1,
+            actor_turn_count: 1,
+            hp_delta_p1_minus_p2: 0,
+            final_hp: None,
+            final_life: None,
+            life_damage: None,
+        },
+    );
+    fixture.players.p1.xian_mo_strategies = vec![16024];
+    let outcome = |f: &BattleFixture| {
+        let state = ReplayState::test_from_fixture(f);
+        let p = state.p1;
+        (
+            p.core.hp,
+            p.core.defense,
+            p.chance.card_rewards.exchanges,
+            p.status.weakness,
+        )
+    };
+    let options = [(33, 0, 0, 0), (30, 3, 0, 0), (30, 0, 1, 0), (30, 0, 0, 1)];
+    let mut seen = [false; 4];
+    for seed in 0..64 {
+        fixture.source.get_or_insert_with(Default::default)
+            .synthetic_decision_fallback_seed = Some(seed);
+        fixture.decision_tape.clear();
+        let choice = outcome(&fixture);
+        assert_eq!(choice, outcome(&fixture));
+        seen[options.iter().position(|&option| option == choice).unwrap()] = true;
+        fixture.decision_tape.push(2);
+        assert_eq!(outcome(&fixture), options[2]);
+    }
+    assert_eq!(seen, [true; 4]);
 }
 
 #[test]

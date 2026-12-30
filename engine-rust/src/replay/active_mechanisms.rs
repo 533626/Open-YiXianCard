@@ -185,7 +185,7 @@ pub(super) fn identity_active_mechanisms(
         }
     }
 
-    if matches!(identity.talent_resonance_id, Some(10) | Some(109)) {
+    if matches!(identity.talent_resonance_id, Some(2) | Some(10) | Some(64) | Some(109)) {
         mask.insert(ActiveMechanisms::SWORD_SECT);
     }
 
@@ -312,6 +312,7 @@ mod cache_tests {
         let mut player = crate::replay::ReplayPlayer::default();
         for card in definitions {
             player.deck.slots.push(ReplayCardSlot {
+                permanent_id: card.id,
                 card: check(card),
                 skipped: false,
                 used: false,

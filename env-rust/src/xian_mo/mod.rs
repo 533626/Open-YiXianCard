@@ -43,11 +43,9 @@ pub const UNMODELED_BATTLE_STRATEGIES: &[i64] = &[];
 /// recorded combat board. 39002 (`addReplaceChance = 5`) is modeled on select.
 pub const UNMODELED_MATCH_EFFECT_STRATEGIES: &[i64] = &[34001, 39001];
 
-/// Implemented battle strategies WITHOUT the `isBattleEffect` flag (P2
-/// reconciliation; the other 137 implemented strategies carry the flag).
-/// Their match-level halves are use-gated (no use action is offered) or
-/// hooked (`28001` via the `effectRound` fire below).
-pub const BATTLE_IMPLEMENTED_UNFLAGGED: &[i64] = &[16024, 17071, 23045, 23062, 27021, 27023, 28001];
+/// Strategies implemented in combat despite having no `isBattleEffect` flag.
+/// Both Shadow Owl choices bypass prevention even before the R13 reward.
+pub const BATTLE_IMPLEMENTED_UNFLAGGED: &[i64] = &[16024, 17071, 23045, 23062, 27021, 27023, 28001, 28002];
 
 /// Card granted at DaoYun `effectRound`: every one of the 21 `DaoYun`
 /// rows (`4019..=4039`) shares the literal template
@@ -83,6 +81,16 @@ pub const FATE_UNMODELED_IDS: &[i64] = &[];
 /// per-NPC rows, `XianMoModule.cs:76-87`).
 pub fn is_skip_strategy(id: i64) -> bool {
     id < 1000
+}
+
+/// An ordinary skip is recorded under the visitor's short ID. The two
+/// SuanNi summons are replaced by a second menu, never by 24/25 themselves.
+pub(crate) fn is_plain_skip(id: i64) -> bool {
+    matches!(id, 1..=23 | 26..=40)
+}
+
+pub(crate) fn is_public_pick(id: i64) -> bool {
+    id >= 1000 || is_plain_skip(id)
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -645,8 +653,8 @@ pub struct XianMoState {
     /// Explicit selection takes effect on the menu round, unlike the fallback.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub suan_ni_explicit: bool,
-    /// Remaining single-slot free refreshes on the current round's visit offer
-    /// (`XianMoNpcConfig.refreshCount`, build 27467814+: NPC #5/#9/#13/#17/#23/#32).
+    /// The last visit's remaining free refreshes persist until a new offer
+    /// (including SuanNi). Spending one still requires a pending choice.
     #[serde(default)]
     pub remaining_refresh_count: i64,
     /// 22001 per-round refine heal: remaining refines this round and the
@@ -707,6 +715,15 @@ pub struct XianMoState {
     /// (idempotence guard, mirroring `replace_bonus_round`).
     #[serde(default)]
     pub penalty23049_round: u32,
+    /// Odd rounds credit at deal time, even rounds debit on battle entry.
+    #[serde(default)]
+    pub chance30021_round: u32,
+    #[serde(default)]
+    pub bonus30020_round: u32,
+    #[serde(default)]
+    pub growth30018_round: u32,
+    #[serde(default)]
+    pub bottle31036_round: u32,
     /// 23052 `选择后累计胜利{otherParams[0]}场战斗可使用`: cumulative
     /// battle wins since 23052 was selected (incremented in
     /// `global_env/battle.rs` per real win).
@@ -715,10 +732,18 @@ pub struct XianMoState {
     /// 23052 `整局限1次`: set at the single successful use.
     #[serde(default)]
     pub used_23052: bool,
+    /// Previous realm retained for 36004. Repeated breakthroughs only
+    /// reselect talents, without granting another set of realm bonuses.
+    #[serde(default)]
+    pub retrain_through_36004: i64,
     /// 4045 `下{otherParams[0]}次通过道韵预感获得牌时`: remaining
-    /// DaoYun charges (set at select, decremented per `SelectDaoyun`).
+    /// DaoYun charges consumed on receipt, not on a deferred selection.
     #[serde(default)]
     pub daoyun_4045_remaining: i64,
+    /// Actual DaoYun choices in the shared owed queue. Lessons and talent
+    /// rewards can have the same card ID but never consume 4045.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub daoyun_pending: Vec<i64>,
     /// 7106 cross-seat pending grants: `(card_id, due_round)` queued
     /// on OTHER seats at use time, granted at the due round start in
     /// `fire_round_start` (self grants land immediately at use).
@@ -737,6 +762,9 @@ pub struct XianMoState {
     /// upgrade are followed by base id in hand/grid.
     #[serde(default)]
     pub pet8006_base: i64,
+    /// Internal guard only. The wire counter is reserved for the R9 upgrade.
+    #[serde(default)]
+    pub pet8006_round: u32,
     /// Last round the seat used 【TALENT_18】 free replace (0 = never),
     /// set by `GlobalAction::Replace` (23037 round-start check).
     #[serde(default)]
@@ -817,6 +845,10 @@ pub struct XianMoState {
     /// picks): the 23044 refine hook and the `7073` pick read this.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wujian_learned: Vec<i64>,
+    /// Extra lessons (190) still waiting in daoyun_owed. Other grants can
+    /// owe the same sword but must not receive the lesson's star bonus.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wujian_pending: Vec<i64>,
     /// 23040 bonus trigger charges for TALENT_129 (`+op[0]` at
     /// select, `+1` after every battle loss), added to the talent's
     /// own trigger cap in `step_replace`.
@@ -837,6 +869,9 @@ pub struct XianMoState {
     /// and cleared after the round's battles.
     #[serde(default)]
     pub armed_3013: bool,
+    /// Number of charges armed for this battle. Legacy saves only have the flag.
+    #[serde(default)]
+    pub charges_3013: i64,
     /// 7081 armed WuXing-generating-replace flag: next WuXing
     /// `Replace` draws the generating element at the same realm/star.
     #[serde(default)]
@@ -949,6 +984,19 @@ impl XianMoState {
             .find(|s| s.id == round as i64 && s.selected <= 0)
     }
 
+    /// Return the original visitor and first card of their menu. SuanNi
+    /// overwrites the live entry but keeps the original menu in its echo.
+    pub(crate) fn original_offer(
+        &self, tables: &XianMoTables, round: u32,
+    ) -> Option<(i64, i64)> {
+        let visit = i64::from(round);
+        let menu = self.suan_ni.as_ref().filter(|s| s.id == visit)
+            .or_else(|| self.strategies.iter().find(|s| s.id == visit))?;
+        let id = menu.pendings.iter().copied().find(|&id| !is_skip_strategy(id))?;
+        let row = tables.strategy(id).filter(|row| row.is_available)?;
+        Some((row.npc, id))
+    }
+
     fn pending_round_mut(&mut self, round: u32) -> Option<&mut XianMoSelection> {
         self.strategies
             .iter_mut()
@@ -980,7 +1028,7 @@ impl XianMoState {
 /// have `weight == 0` and only appear in `npcDisplayDatas` when a seat
 /// invokes SuanNi), and visit selection is proportional to `XianMoNpcConfig.weight`
 /// within each NPC's `[minRound, maxRound]` window.
-const SECOND_VISIT_ROUNDS: &[u32] = &[3, 5, 6, 7, 8, 9];
+pub(crate) const SECOND_VISIT_ROUNDS: &[u32] = &[3, 5, 6, 7, 8, 9];
 
 fn pick_weighted(items: &[(i64, i64)], rng: &mut crate::offers::OfferRng) -> Option<usize> {
     if items.is_empty() {
@@ -1077,7 +1125,11 @@ pub(crate) fn sample_offer_inner(
             .map(|s| (s.id, s.weight))
             .collect();
         let mut p = weighted_sample_without_replacement(eligible, 3, rng);
-        p.sort_unstable();
+        // Live menus keep slot order for selection and refresh. Preserve
+        // the historical sorted output of the context-free pool sampler.
+        if ctx.is_none() {
+            p.sort_unstable();
+        }
         p
     };
     pendings.push(skip);
@@ -1151,6 +1203,22 @@ pub fn refresh_pending_slot(
     Ok(replacement)
 }
 
+pub(crate) fn sample_visit_npc(
+    tables: &XianMoTables,
+    round: u32,
+    used: &[i64],
+    special_skip: Option<i64>,
+    rng: &mut crate::offers::OfferRng,
+) -> Option<i64> {
+    let eligible: Vec<_> = tables.npcs.iter()
+        .filter(|n| n.weight > 0 && n.id != SUAN_NI_NPC_ID
+            && special_skip.is_none_or(|skip| n.special_skip == skip)
+            && n.min_round <= round && round <= n.max_round && !used.contains(&n.id))
+        .map(|n| (n.id, n.weight))
+        .collect();
+    pick_weighted(&eligible, rng).map(|idx| eligible[idx].0)
+}
+
 pub fn sample_schedule(
     tables: &XianMoTables,
     rng: &mut crate::offers::OfferRng,
@@ -1163,23 +1231,11 @@ pub fn sample_schedule(
         let mut npcs = Vec::with_capacity(VISITS_PER_MATCH);
         let mut ok = true;
         for &round in &rounds {
-            let eligible: Vec<(i64, i64)> = tables
-                .npcs
-                .iter()
-                .filter(|n| {
-                    n.weight > 0
-                        && n.id != SUAN_NI_NPC_ID
-                        && n.min_round <= round
-                        && round <= n.max_round
-                        && !npcs.contains(&n.id)
-                })
-                .map(|n| (n.id, n.weight))
-                .collect();
-            let Some(idx) = pick_weighted(&eligible, rng) else {
+            let Some(npc) = sample_visit_npc(tables, round, &npcs, None, rng) else {
                 ok = false;
                 break;
             };
-            npcs.push(eligible[idx].0);
+            npcs.push(npc);
         }
         if ok {
             return Ok(npcs.into_iter().zip(rounds).collect());
@@ -1295,7 +1351,7 @@ pub fn upgrade_dream_cards_on_breakthrough(
     Ok(())
 }
 
-/// Battle-fixture pass-through: held strategies in selection order plus the
+/// Battle-fixture pass-through: selections (including plain skips) plus the
 /// full `tempDatas` map. Battle-claimed but codeless strategies (see
 /// `UNMODELED_BATTLE_STRATEGIES`) and strategies with unmodeled match
 /// effects (see `UNMODELED_MATCH_EFFECT_STRATEGIES`) fail closed here; the
@@ -1308,8 +1364,9 @@ pub(crate) fn combat_strategies(
     state: &XianMoState,
     recorded_board: bool,
 ) -> GlobalResult<(Vec<i64>, BTreeMap<String, i64>)> {
-    let held = state.held();
-    for &id in &held {
+    let selected: Vec<_> = state.strategies.iter().map(|s| s.selected)
+        .filter(|&id| is_public_pick(id)).collect();
+    for &id in &selected {
         // Recorded boards already account for the landing. Synthetic
         // inventories need to have executed it themselves.
         let landing_paid = (recorded_board && matches!(id, 34001 | 39001))
@@ -1331,19 +1388,23 @@ pub(crate) fn combat_strategies(
         .iter()
         .map(|(k, v)| (k.to_string(), *v))
         .collect();
-    Ok((held, temp))
+    Ok((selected, temp))
 }
 
 mod actions;
 mod fate;
 pub mod picker;
 mod round;
+pub(crate) use round::deliver_scrolls;
 mod trait_draws;
 mod transforms;
 mod use_effects;
-pub(crate) use use_effects::{breakthrough_shortfall, breakthrough_threshold, is_normal_keyword_card};
+pub(crate) use use_effects::{
+    breakthrough_shortfall, breakthrough_threshold, stable_breakthrough_open,
+    strategy_breakthrough_discount,
+};
 
-pub(crate) use actions::foreseen_daoyun;
+pub(crate) use actions::{ensure_talent_candidates_with_resonance, foreseen_daoyun};
 pub use actions::{
     XianMoSelectOutcome, apply_fumo_grid, apply_select, apply_use, ensure_daoyun_candidates,
     ensure_talent_candidates, replace_with_suan_ni_offer,
@@ -1360,7 +1421,7 @@ pub use round::{
     normal_effr_counter_value,
 };
 pub use trait_draws::wuxing_element_index;
-pub(crate) use transforms::transform_34001;
+pub(crate) use transforms::{apply_post_battle_7011_with_frenzy, transform_34001};
 pub use transforms::{
     apply_post_battle_7011, apply_post_battle_7038, apply_transform_active,
     apply_transform_cooldown, apply_8006_round_start, apply_8006_effect_round, is_transform_active_id,
