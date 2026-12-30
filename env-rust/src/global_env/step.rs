@@ -663,9 +663,8 @@ impl MatchState {
                         let level = self.seats[seat].level;
                         match draw_fx {
                             crate::talents::DrawEffectOnSelect::Any(count) => {
-                                if picked == 28 && self.seats[seat].xian_mo.held().contains(&7107) {
-                                    // Replaced by the round-start effect, including its cultivation cost.
-                                } else if picked == 28 && self.seats[seat].talent_resonance_id == Some(118) && self.round >= 12 {
+                                // 7107 changes subsequent round starts, not the selection draw.
+                                if picked == 28 && self.seats[seat].talent_resonance_id == Some(118) && self.round >= 12 {
                                     self.seats[seat].hand.push(46);
                                 } else if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     let guaranteed = picked % 10_000 == 56
@@ -946,9 +945,7 @@ impl MatchState {
                     let (de, dc, dh, dp, dcap) =
                         crate::talents::immediate_gains_with_physique_cap(table, picked);
                     let s = &mut self.seats[seat];
-                    if picked != 28 || !s.xian_mo.held().contains(&7107) {
-                        s.exp += de;
-                    }
+                    s.exp += de;
                     s.chance += dc;
                     s.extra_max_hp += dh;
                     s.apply_physique_gain(dcap, dp);
