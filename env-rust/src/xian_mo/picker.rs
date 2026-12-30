@@ -46,6 +46,7 @@
 //! (`24006`/`15019`): candidates are stored as the owned cards'
 //! base ids and the resolve grants `base + (star - 1) * 10000`,
 //! i.e. the `1级` copy, without needing the table at resolve time.
+//! For 7015 with 23077 it is `Some(2)`; inventory and lessons still use the base id.
 
 use crate::global_env::{GlobalError, GlobalResult};
 
@@ -402,6 +403,9 @@ pub fn apply_card_pick(
             pending.candidates.len()
         ))
     })?;
+    if pending.strategy_id == 7015 && state.wujian_learned.contains(&crate::cards::base_id(chosen)) {
+        return Err(GlobalError::IllegalAction("7015 sword already learned".into()));
+    }
     let mut granted = match pending.grant_star_override {
         Some(star) => crate::cards::base_id(chosen) + (star - 1) * 10_000,
         None => chosen,
@@ -768,15 +772,20 @@ pub fn apply_picker_use(
             let n = row.other_params.first().copied().unwrap_or(4).max(1) as usize;
             candidates = sample_pool_ids(
                 pool,
-                |e| in_pool(e)
+                |e| in_pool(e) && e.sect == Some(sect)
                     && (e.min_realm == level || e.min_realm == prev_realm)
                     && crate::cards::card_star(e.card_id) == 1
+                    && !state.wujian_learned.contains(&e.card_id)
                     && table.get(e.card_id).is_some_and(|i| {
-                        !i.hidden && i.owner.is_none() && i.name.contains('剑')
+                        !i.hidden && i.sect == Some(sect) && i.subcategory == 0
+                            && i.owner.is_none() && i.name.contains('剑')
                     }),
                 n,
                 rng,
             );
+            if state.held().contains(&23077) {
+                grant_star_override = Some(2);
+            }
             remove_from_pool = true;
         }
         7073 => {

@@ -211,6 +211,43 @@ fn wujian_picker_7015_swords_and_learned_add() {
 }
 
 #[test]
+fn wujian_7015_excludes_old_lessons_and_career_swords_and_upgrades_only_the_grant() {
+    let t = tables();
+    let cards = card_table();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../shared/data/original-card-configs.json");
+    let mut pool = crate::card_pool::CardPool::from_card_configs_for_season(
+        &path, 1_000_006, 7, 10,
+    ).unwrap();
+    let sword = 1_000_008;
+    let learned = 1_000_011;
+    let career = 8_000_008;
+    for e in &mut pool.entries {
+        e.remaining = if [sword, learned, career].contains(&e.card_id) { 2 } else { 0 };
+    }
+    let mut state = held_state(7015);
+    state.strategies.extend(held_state(23077).strategies);
+    state.wujian_learned.push(learned);
+    let mut hand = vec![];
+    let mut exp = 1;
+    apply_use(
+        &t, &mut state, 6, 7015, &mut 3, &mut 100, &mut 0, &mut hand, &mut exp, &mut [],
+        Some(&mut pool), Some(&cards), Some(5), 3, 1, &mut crate::offers::OfferRng::new(11),
+    ).unwrap();
+    assert_eq!(state.pending_card_pick.as_ref().unwrap().candidates, [sword]);
+    let mut stale = state.clone();
+    stale.wujian_learned.push(sword);
+    assert!(apply_card_pick(&mut stale, 0, &mut hand, Some(&mut pool)).is_err());
+    apply_card_pick(&mut state, 0, &mut hand, Some(&mut pool)).unwrap();
+    assert_eq!(exp, 0);
+    assert_eq!(hand, [sword + 10_000]);
+    assert_eq!(state.wujian_learned, [learned, sword]);
+    for (id, n) in [(sword, 1), (learned, 2), (career, 2)] {
+        assert_eq!(pool.entries.iter().find(|e| e.card_id == id).unwrap().remaining, n);
+    }
+}
+
+#[test]
 fn wujian_pick_7073_learned_only_and_fail_closed() {
     let t = tables();
     let cards = card_table();
