@@ -399,7 +399,11 @@ fn use_16020_and_16023_rightmost_career_transforms() {
     }
     {
         let mut s = held_state(16023);
-        let mut pool = pool_with(vec![entry(1000001, Some(1), None, 1, 4)]);
+        let mut pool = pool_with(vec![
+            entry(1000001, Some(1), None, 1, 4),
+            entry(2000003, None, Some(1), 1, 4),
+            entry(1010001, Some(1), None, 1, 4),
+        ]);
         assert!(cards.contains(1010001), "2-star tier must exist");
         let mut hand = vec![2000003];
         let (mut chance, mut life, mut extra, mut exp) = (0, 100, 0, 0);
@@ -410,7 +414,7 @@ fn use_16020_and_16023_rightmost_career_transforms() {
         )
         .unwrap();
         assert_eq!(hand[0], 1010001, "2-star tier (+10000)");
-        assert_eq!(pool.remaining_total(), 4);
+        assert_eq!(pool.remaining_total(), 12);
     }
 }
 
@@ -482,9 +486,18 @@ fn use_23074_and_26003_transforms() {
         let mut pool2 = pool_with(vec![entry(1000001, Some(1), None, 1, 4)]);
         let (mut chance, mut life, mut extra, mut exp) = (0, 100, 0, 0);
         let mut grid: Vec<i64> = vec![0; 3];
+        use_with(
+            &t, &mut s2, 5, 26003, &mut chance, &mut life, &mut extra, &mut hand2, &mut exp,
+            &mut grid, Some(&mut pool2), Some(&cards), None, 1, 1,
+            &mut crate::offers::OfferRng::new(1),
+        ).unwrap();
+        assert_eq!(hand2, [2000003]);
+        assert_eq!(pool2.remaining_total(), 4);
+        assert_eq!(s2.counters[&26003], 5);
+        hand2.clear();
         assert!(matches!(
             use_with(
-                &t, &mut s2, 5, 26003, &mut chance, &mut life, &mut extra, &mut hand2, &mut exp,
+                &t, &mut s2, 7, 26003, &mut chance, &mut life, &mut extra, &mut hand2, &mut exp,
                 &mut grid, Some(&mut pool2), Some(&cards), None, 1, 1,
                 &mut crate::offers::OfferRng::new(1),
             ),

@@ -518,21 +518,24 @@ fn s10_picker_npc40_injection_uses_live_rotation_not_hidden_flag() {
 }
 
 #[test]
-fn active_16023_generates_from_locked_realms_without_consuming_stock() {
-    let mut m = audit_s10(9456, Some(1_000_001));
-    m.phase = GamePhase::Arrange;
-    m.round = 1;
-    m.seats[0].level = 1;
-    m.seats[0].hand = vec![2_000_001, 2_000_003];
-    hold_xianmo(&mut m, 0, 16023);
-    let before = m.pools[0].as_ref().unwrap().remaining_total();
-    m.step(0, GlobalAction::UseXianMo { strategy_id: 16023 })
-        .unwrap();
-    assert_eq!(m.seats[0].hand[0], 2_000_001);
-    let granted = m.seats[0].hand[1];
-    assert_eq!(crate::cards::card_star(granted), 2);
-    assert!(m.cards.as_ref().unwrap().realm(granted) >= 3);
-    assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), before);
+fn active_16023_prefers_unlocked_high_realms_without_consuming_stock() {
+    for level in 1..=5 {
+        let mut m = audit_s10(9456, Some(1_000_001));
+        m.phase = GamePhase::Arrange;
+        m.round = 1;
+        m.seats[0].level = level;
+        m.seats[0].hand = vec![2_000_001, 2_000_003];
+        hold_xianmo(&mut m, 0, 16023);
+        let before = m.pools[0].as_ref().unwrap().remaining_total();
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 16023 })
+            .unwrap();
+        assert_eq!(m.seats[0].hand[0], 2_000_001);
+        let granted = m.seats[0].hand[1];
+        assert_eq!(crate::cards::card_star(granted), 2);
+        let realm = m.cards.as_ref().unwrap().realm(granted);
+        assert!(realm <= level && (level < 3 || realm >= 3));
+        assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), before);
+    }
 }
 
 #[test]
