@@ -250,14 +250,20 @@ pub fn apply_transform_cooldown(
             let source_base = crate::cards::base_id(source);
             let star_off = (crate::cards::card_star(source) - 1) * 10_000;
             let source_realm = table.realm(source);
-            if let Some(card) = pool.draw_matching(Some(rng), |e| {
-                e.sect == Some(sect)
-                    && e.min_realm == source_realm
-                    && e.card_id != source_base
-                    && table.get(e.card_id).is_some_and(|i| i.realm == source_realm)
-                    && table.contains(e.card_id + star_off)
-            }) {
-                hand[slot] = card + star_off;
+            // 26003 prefers live stock without drawing from it. Keep the
+            // physical-copy weights, even when a scroll stocked a higher star.
+            let eligible: Vec<_> = pool.live_entries()
+                .filter(|e| e.sect == Some(sect) && e.min_realm == source_realm)
+                .filter_map(|e| {
+                    let base = crate::cards::base_id(e.card_id);
+                    let target = base + star_off;
+                    (base != source_base && table.realm(e.card_id) == source_realm
+                        && table.get(target).is_some_and(|i| i.realm == source_realm))
+                        .then_some((target, e.remaining))
+                })
+                .collect();
+            if let Some(i) = super::pick_weighted(&eligible, rng) {
+                hand[slot] = eligible[i].0;
             } else {
                 let mut fallback: Vec<i64> = table
                     .names_by_id().into_keys()

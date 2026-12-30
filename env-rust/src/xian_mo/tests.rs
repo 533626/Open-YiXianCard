@@ -1403,7 +1403,7 @@ fn picker_31012_from_opponent_grid() {
     let cards = card_table();
     let mut rng = crate::offers::OfferRng::new(3);
     let mut st = XianMoState { strategies: vec![XianMoSelection { id: 1, pendings: vec![31012], selected: 31012 }], ..Default::default() };
-    let opp = vec![1000001, 215, 0];
+    let opp = vec![1000001, 215, 0, 1_020_040, 1_020_026, 1_010_026];
     let (mut hand, mut exp, mut life) = (vec![], 5i64, 100i64);
     let mut grid = vec![0i64; 4];
     crate::xian_mo::picker::apply_picker_use_guarded(
@@ -1412,7 +1412,8 @@ fn picker_31012_from_opponent_grid() {
     )
     .unwrap();
     let pick = st.pending_card_pick.clone().unwrap();
-    assert_eq!(pick.candidates, vec![1000001]);
+    assert_eq!(pick.candidates, vec![1000001, 1_010_040, 1_010_026]);
+    assert_eq!(exp, 4);
     assert_eq!(st.counters.get(&31012), Some(&2));
     let mut st1 = XianMoState { strategies: vec![XianMoSelection { id: 1, pendings: vec![31012], selected: 31012 }], ..Default::default() };
     assert!(crate::xian_mo::picker::apply_picker_use_guarded(

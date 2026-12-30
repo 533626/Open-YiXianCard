@@ -767,4 +767,54 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn prop_remove_family_seals_both_transfer_faces_and_preserves_unrelated_stock() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../shared/data/original-card-configs.json");
+        let table = crate::cards::CardTable::load(&path).unwrap();
+        let pairs = [
+            (11_000_003, 11_000_004),
+            (11_000_007, 11_000_008),
+            (11_000_011, 11_000_012),
+            (11_000_019, 11_000_020),
+            (11_000_025, 11_000_026),
+        ];
+        let mut seed = 0x5EA1_1100_0009u64;
+        let mut next = || {
+            seed = splitmix64(seed);
+            seed
+        };
+
+        for trial in 0..40 {
+            let mut p =
+                CardPool::from_card_configs_for_season(&path, 2_000_004, next(), 10).unwrap();
+            p.unlock(2, Some(7), 5);
+            let (front, reverse) = pairs[trial % pairs.len()];
+            // Optionally inject extra copies of the reverse face and higher-star scroll face.
+            if (trial & 1) != 0 {
+                p.add_copies(reverse, (next() % 3) as i64 + 1, Some(&table)).unwrap();
+            }
+            if (trial & 2) != 0 {
+                p.add_scroll_copies(reverse + 20_000, 2, Some(&table)).unwrap();
+            }
+            let before = p.remaining_for_seat(2, Some(7));
+            let query_base = if (trial & 4) != 0 { reverse } else { front };
+            let query_star = ((next() % 3) as i64) * 10_000;
+            p.remove_family(query_base + query_star, Some(&table));
+            let after = p.remaining_for_seat(2, Some(7));
+
+            assert_eq!(after.get(&front).copied().unwrap_or(0), 0);
+            assert_eq!(after.get(&reverse).copied().unwrap_or(0), 0);
+            for (&k, &v) in &before {
+                if k != front && k != reverse {
+                    assert_eq!(
+                        after.get(&k).copied().unwrap_or(0),
+                        v,
+                        "trial {trial}: unrelated family {k} changed on remove_family"
+                    );
+                }
+            }
+        }
+    }
 }

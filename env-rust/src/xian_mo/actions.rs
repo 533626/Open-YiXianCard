@@ -1233,7 +1233,7 @@ pub fn apply_use(
                             "xianmo 24009 pool removal needs an attached card pool".into(),
                         ));
                     };
-                    pool.delete_by_card_id(rightmost, i64::MAX);
+                    pool.remove_family(rightmost, cards);
                     state.counters.insert(strategy_id, used + 1);
                 }
                 3013 => {

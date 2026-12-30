@@ -494,6 +494,135 @@ fn use_23074_and_26003_transforms() {
 }
 
 #[test]
+fn use_26003_preserves_source_star_with_ranked_scroll_stock() {
+    let cards = card_table();
+    let scroll = 4_020_119; // 奇招之卷 adds the three-star face to the pile.
+    for source in [4_000_045, 4_010_045, 4_020_045, 4_000_119] {
+        let mut pool = pool_with(vec![entry(4_000_027, Some(2), None, 2, 3)]);
+        pool.add_scroll_copies(scroll, 2, Some(&cards)).unwrap();
+        pool.unlock(2, None, 5);
+        let before = serde_json::to_value(&pool).unwrap();
+        let mut state = held_state(26003);
+        let mut hand = [source];
+        apply_transform_cooldown(
+            &mut state, 15, 26003, &mut hand, Some(&mut pool), Some(&cards), 5, 2,
+            &mut crate::offers::OfferRng::new(1),
+        ).unwrap();
+
+        assert_eq!(cards.realm(hand[0]), cards.realm(source));
+        assert_eq!(crate::cards::card_star(hand[0]), crate::cards::card_star(source));
+        assert_eq!(serde_json::to_value(&pool).unwrap(), before, "stock, pile order and RNG");
+        if source == 4_000_119 {
+            // The only same-realm stock is the source family. Generate a different card.
+            assert_ne!(crate::cards::base_id(hand[0]), source);
+        } else {
+            assert_eq!(crate::cards::base_id(hand[0]), 4_000_119);
+        }
+    }
+}
+
+#[test]
+fn use_26003_samples_live_copies_without_depleting_them() {
+    let cards = card_table();
+    let mut pool = pool_with(vec![
+        entry(4_000_044, Some(2), None, 5, 1),
+        entry(4_000_041, Some(2), None, 5, 0),
+    ]);
+    pool.add_scroll_copies(4_020_119, 3, Some(&cards)).unwrap();
+    pool.unlock(2, None, 5);
+    let before = serde_json::to_value(&pool).unwrap();
+    for seed in 0..16 {
+        let expected = if crate::offers::OfferRng::new(seed).below(4) == 0 { 4_010_044 } else { 4_010_119 };
+        let mut hand = [4_000_041, 4_010_045, 2_000_003];
+        apply_transform_cooldown(
+            &mut held_state(26003), 15, 26003, &mut hand, Some(&mut pool), Some(&cards), 5, 2,
+            &mut crate::offers::OfferRng::new(seed),
+        ).unwrap();
+        assert_eq!(hand, [4_000_041, expected, 2_000_003]);
+    }
+    assert_eq!(serde_json::to_value(&pool).unwrap(), before);
+}
+
+#[test]
+fn prop_31012_clamps_and_dedups_and_26003_preserves_pool_and_invariants() {
+    let t = tables();
+    let cards = card_table();
+    let sample_cards = [
+        0,
+        215, // hidden / non-normal
+        1_000_001,
+        1_010_001,
+        1_020_001,
+        1_000_040,
+        1_010_040,
+        1_020_040,
+        1_010_026,
+        1_020_026,
+        4_020_045,
+        4_000_119, // hidden special
+    ];
+    let mut rng = crate::offers::OfferRng::new(0x3101_2600);
+    for trial in 0..64 {
+        let mut opp = Vec::new();
+        for _ in 0..8 {
+            opp.push(sample_cards[rng.below(sample_cards.len())]);
+        }
+        let mut expected = Vec::new();
+        for &c in &opp {
+            if super::use_effects::is_normal_keyword_card(&cards, c) {
+                let star = crate::cards::card_star(c).min(2);
+                let clamped = crate::cards::base_id(c) + (star - 1) * 10_000;
+                if cards.contains(clamped) && !expected.contains(&clamped) {
+                    expected.push(clamped);
+                }
+            }
+        }
+        let mut st = held_state(31012);
+        let (mut hand, mut exp, mut life) = (vec![], 10i64, 100i64);
+        let mut grid = vec![0i64; 8];
+        let res = super::picker::apply_picker_use_guarded(
+            &t, &mut st, 4, 31012, &mut life, &mut hand, &mut exp, &mut grid,
+            None, Some(&cards), None, 4, 1, &mut crate::offers::OfferRng::new(trial), &opp,
+        );
+        if expected.is_empty() {
+            assert!(res.is_err());
+            assert_eq!(exp, 10);
+        } else {
+            res.unwrap();
+            let cands = st.pending_card_pick.unwrap().candidates;
+            assert_eq!(cands, expected, "trial {trial}: 31012 clamped candidate mismatch");
+            assert!(cands.iter().all(|&c| crate::cards::card_star(c) <= 2));
+            assert_eq!(exp, 9);
+        }
+    }
+
+    // 26003 invariants: pool JSON bit-identical, realm & star preserved, family changed, other slots untouched.
+    let sources = [4_000_045, 4_010_045, 4_020_045, 4_000_044, 4_010_044, 4_000_119];
+    for trial in 0..48 {
+        let mut pool = pool_with(vec![
+            entry(4_000_044, Some(2), None, 5, (trial % 3) as i64),
+            entry(4_000_041, Some(2), None, 5, ((trial / 3) % 3) as i64),
+        ]);
+        if (trial & 1) != 0 {
+            pool.add_scroll_copies(4_020_119, 2, Some(&cards)).unwrap();
+        }
+        pool.unlock(2, None, 5);
+        let before = serde_json::to_value(&pool).unwrap();
+        let src = sources[trial % sources.len()];
+        let mut hand = [2_000_003, src, 2_000_006];
+        apply_transform_cooldown(
+            &mut held_state(26003), 15, 26003, &mut hand, Some(&mut pool), Some(&cards), 5, 2,
+            &mut crate::offers::OfferRng::new(trial as u64 + 1),
+        ).unwrap();
+        assert_eq!(serde_json::to_value(&pool).unwrap(), before, "trial {trial}: 26003 mutated pool");
+        assert_eq!((hand[0], hand[2]), (2_000_003, 2_000_006));
+        assert_eq!(cards.realm(hand[1]), cards.realm(src));
+        assert_eq!(crate::cards::card_star(hand[1]), crate::cards::card_star(src));
+        assert_ne!(crate::cards::base_id(hand[1]), crate::cards::base_id(src));
+    }
+}
+
+#[test]
 fn use_23052_win_gated_grid_upgrade() {
     let t = tables();
     let cards = card_table();

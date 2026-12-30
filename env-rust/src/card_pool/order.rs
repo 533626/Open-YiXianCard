@@ -193,6 +193,21 @@ impl CardPool {
         }
     }
 
+    /// Seal the current personal stock, including both faces of a transfer
+    /// card. A strategy can have added physical copies of the reverse face.
+    pub(crate) fn remove_family(&mut self, card: i64, table: Option<&crate::cards::CardTable>) {
+        let key = |id| match table {
+            Some(t) => crate::cards::pool_key(t, id, crate::global_env::XIAN_MO_SEASON_MECHANISM),
+            None => crate::cards::base_id(id),
+        };
+        let target = key(card);
+        for i in 0..self.entries.len() {
+            if key(self.entries[i].card_id) == target {
+                self.remove_first(i, i64::MAX);
+            }
+        }
+    }
+
     pub(crate) fn add_stock(&mut self, i: usize, count: i64) {
         self.entries[i].remaining += count;
         if !self.native(i) {

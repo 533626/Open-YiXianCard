@@ -279,6 +279,109 @@ fn misc_s10_7086_checks_capacity_at_round_start_and_7137_deletes_the_family() {
 }
 
 #[test]
+fn active_stock_seals_share_all_five_transfer_families_and_preserve_the_jar_face() {
+    let mut template = audit_s10(9530, Some(2_000_004));
+    template.phase = GamePhase::Arrange;
+    template.round = 11;
+    template.seats[0].career_id = Some(7);
+    audit_unlock(&mut template, 2, Some(7), 5);
+    let unrelated = 11_000_001;
+    let other_stock = audit_pool_copies(&template, unrelated);
+    assert!(other_stock > 0);
+    for reverse in [11_000_004, 11_000_008, 11_000_012, 11_000_020, 11_000_026] {
+        let face = reverse + 10_000;
+        let cards = template.cards.as_deref().unwrap();
+        let front = crate::cards::pool_key(cards, face, 10);
+        assert_eq!(front, reverse - 1);
+        assert!(audit_pool_copies(&template, front) > 0);
+        assert_eq!(audit_pool_copies(&template, reverse), 0);
+        for id in [24009, 25009, 26005] {
+            let mut m = template.clone();
+            hold_xianmo(&mut m, 0, id);
+            m.seats[0].hand = vec![unrelated, face];
+            if id == 25009 {
+                // A prior copy effect can put the second face into the same pile.
+                m.pools[0].as_mut().unwrap().add_copies(reverse, 2, Some(cards)).unwrap();
+                assert_eq!(audit_pool_copies(&m, reverse), 2);
+            }
+            m.step(0, GlobalAction::UseXianMo { strategy_id: id }).unwrap();
+            assert_eq!(audit_pool_copies(&m, front), 0, "{id}: {face}");
+            assert_eq!(audit_pool_copies(&m, reverse), 0);
+            assert_eq!(audit_pool_copies(&m, unrelated), other_stock);
+            if id != 26005 {
+                assert_eq!(m.seats[0].hand, [unrelated, face]);
+                continue;
+            }
+            assert_eq!(m.seats[0].hand, [unrelated]);
+            assert_eq!(m.seats[0].xian_mo.temp_datas[&id], face);
+            m.round += 1;
+            m.xianmo_round_start().unwrap();
+            assert_eq!(m.seats[0].hand, [unrelated]);
+            m.round += 1;
+            m.xianmo_round_start().unwrap();
+            assert_eq!(m.seats[0].hand, [unrelated, face + 10_000]);
+            assert_eq!(m.seats[0].xian_mo.temp_datas[&id], 0);
+        }
+    }
+}
+
+#[test]
+fn active_stock_bottle_7137_clears_only_slot_three_family_starting_round_ten() {
+    let mut m = audit_s10(9531, Some(3_000_006));
+    m.seats[0].career_id = Some(7);
+    audit_unlock(&mut m, 3, Some(7), 3);
+    hold_xianmo(&mut m, 0, 7137);
+    m.seats[0].talents = vec![199];
+    m.seats[0].bottle_cards = [11_000_001, 11_000_004, 11_010_008];
+    let saved = audit_pool_copies(&m, 11_000_003);
+    m.round = 9;
+    m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[0].bottle_cards[2], 11_010_008);
+    assert!(audit_pool_copies(&m, 11_000_007) > 0);
+    m.round = 10;
+    m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[0].bottle_cards, [11_000_001, 11_000_004, 0]);
+    assert_eq!(audit_pool_copies(&m, 11_000_007), 0);
+    assert_eq!(audit_pool_copies(&m, 11_000_003), saved);
+}
+
+#[test]
+fn active_stock_24012_distinguishes_capped_jindan_from_no_jindan() {
+    let mut m = audit_s10(9532, Some(2_000_004));
+    m.phase = GamePhase::Arrange;
+    m.round = 7;
+    m.seats[0].career_id = Some(1);
+    audit_unlock(&mut m, 2, Some(1), 3);
+    hold_xianmo(&mut m, 0, 24012);
+    m.seats[0].exp = 30;
+    m.seats[0].grid.fill(0);
+    let capped = 4_020_032;
+    let table = m.cards.clone().unwrap();
+    assert_eq!(table.realm(capped), 3);
+    assert!(table.get(capped).unwrap().no_upgrade);
+    for from_hand in [false, true] {
+        let mut s = m.clone();
+        s.seats[0].hand = vec![if from_hand { capped } else { 4_000_001 }];
+        if !from_hand {
+            s.seats[0].grid[0] = capped;
+        }
+        let before = s.seats[0].clone();
+        let pool = s.pools[0].as_ref().unwrap().remaining_for_seat(2, Some(1));
+        let action = GlobalAction::UseXianMo { strategy_id: 24012 };
+        assert!(matches!(s.step(0, action), Err(GlobalError::IllegalAction(_))));
+        assert_eq!(s.seats[0].exp, before.exp);
+        assert_eq!(s.seats[0].hand, before.hand);
+        assert_eq!(s.seats[0].grid, before.grid);
+        assert_eq!(s.seats[0].xian_mo.counters, before.xian_mo.counters);
+        assert_eq!(s.pools[0].as_ref().unwrap().remaining_for_seat(2, Some(1)), pool);
+    }
+    m.seats[0].hand = vec![capped, 4_010_032];
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 24012 }).unwrap();
+    assert_eq!(m.seats[0].hand, [capped, capped]);
+    assert_eq!(m.seats[0].exp, 30);
+}
+
+#[test]
 fn misc_s10_23075_uses_an_inclusive_life_boundary_once_per_deal() {
     let mut m = audit_s10(9501, Some(1_000_001));
     hold_xianmo(&mut m, 0, 23075);
