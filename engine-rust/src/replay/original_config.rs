@@ -16,6 +16,8 @@ struct OriginalCardConfigRaw {
     hidden: Option<bool>,
     #[serde(default)]
     subcategory: Option<OriginalEnumValue>,
+    #[serde(rename = "seasonMechanics", default)]
+    season_mechanics: Vec<i64>,
     #[serde(default)]
     sect: Option<OriginalEnumValue>,
     #[serde(default)]
@@ -58,6 +60,7 @@ struct OriginalCardConfigRaw {
 
 #[derive(Debug, Clone)]
 struct OriginalCardMeta {
+    seasonal: bool,
     hidden: bool,
     subcategory_name: Option<String>,
     sect_name: Option<String>,
@@ -115,6 +118,45 @@ pub(super) fn original_card_definition(card_id: i64) -> Option<CardDefinition> {
 
 pub(super) fn original_config_rarity(card_id: i64) -> i64 {
     catalog().meta.get(&card_id).map_or(0, |meta| meta.rarity)
+}
+
+pub(super) fn regular_anima_card(id: i64, max_rarity: i64) -> Option<i64> {
+    let meta = original_card_meta(id)?;
+    let card = &catalog_card(id)?.definition;
+    if meta.subcategory_name.is_some() || card.anima.unwrap_or(0) <= 0 {
+        return None;
+    }
+    Some(id - (meta.rarity - max_rarity).max(0) * 10_000)
+}
+
+// Match printed element names, not an element temporarily granted by a battle hook.
+pub(super) fn matching_element_cards(
+    neighbor: &CardDefinition,
+    suffix: Option<&str>,
+    rarity: i64,
+) -> Vec<i64> {
+    let Some(element) = ["金灵", "木灵", "水灵", "火灵", "土灵"]
+        .into_iter()
+        .find(|&name| neighbor.name.contains(name))
+    else {
+        return Vec::new();
+    };
+    let target = suffix.map(|end| format!("{element}{end}"));
+    let mut ids = Vec::new();
+    for (&id, meta) in &catalog().meta {
+        if meta.hidden || meta.seasonal || meta.subcategory_name.is_some() || meta.rarity != rarity {
+            continue;
+        }
+        let name = &catalog().cards[&id].definition.name;
+        if match &target {
+            Some(exact) => name.as_str() == exact,
+            None => meta.realm_level == Some(5) && name.contains(element),
+        } {
+            ids.push(id);
+        }
+    }
+    ids.sort_unstable();
+    ids
 }
 
 #[cfg(test)]
@@ -508,6 +550,7 @@ fn load_original_card_catalog() -> OriginalCardCatalog {
         meta.insert(
             config.id,
             OriginalCardMeta {
+                seasonal: !config.season_mechanics.is_empty(),
                 hidden: config.hidden.unwrap_or(false),
                 subcategory_name: config
                     .subcategory

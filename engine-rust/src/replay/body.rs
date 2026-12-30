@@ -148,7 +148,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.add_actor_negative_status(actor_side, 367, meditation_gain);
                 }
                 for _ in 0..other_param(card, 1).max(0) {
-                    if let Some(status) = self.consume_optional_negative_status_decision() {
+                    if let Some(status) = self.optional_status_or_synthetic(
+                        actor_side, 73, Some(&[100, 101, 102, 103, 104, 105, 367]),
+                    ) {
                         self.add_actor_negative_status(actor_side, status, 1);
                     }
                 }
@@ -440,7 +442,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             10_000_009 => {
                 attacked |= self.attack_by_config(actor_side, card, 0, slot);
-                if let Some(status) = self.consume_optional_negative_status_decision() {
+                if let Some(status) = self.optional_status_or_synthetic(actor_side, 10_000_009, None) {
                     self.modify_actor_negative_status(
                         actor_side,
                         status,
