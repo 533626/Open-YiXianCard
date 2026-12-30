@@ -228,7 +228,10 @@ impl MatchState {
         // Real headless traces (59 receipts: 48 same-realm / 11 +1 realm, 0 >=+2)
         // + 56k ladder fixtures (lv5->lv6 返虚 across Artifact/Pet/MiShu,
         // 6814/6814 own-sect MiShu) prove output realm is anchored to `card_realm`
-        // in `{card_realm, (card_realm+1).min(6)}` with ~80%/20% split.
+        // in `{card_realm, (card_realm+1).min(6)}`. Keep the earlier 20%
+        // estimate outside S10. S10 reconstructed exchanges show 29/339
+        // higher-realm gifts (27/298 counting one per recording).
+        let higher_realm_pct = if self.config.season_mechanism == 10 { 10 } else { 20 };
         let chance_gift_exact: Option<Vec<i64>> = if desc.contains("获得一张机缘牌") {
             Some(table.chance_voucher_ids_for_realm(card_realm))
         } else if desc.contains("获得一张更高境界的副职牌") {
@@ -283,7 +286,7 @@ impl MatchState {
                     self.round,
                     &format!("gift-tier:{card}:{}", self.seats[seat].hand.len()),
                 );
-                let bucket: &[i64] = if !hi_r.is_empty() && (same_r.is_empty() || tier_roll % 100 < 20)
+                let bucket: &[i64] = if !hi_r.is_empty() && (same_r.is_empty() || tier_roll % 100 < higher_realm_pct)
                 {
                     &hi_r
                 } else if !same_r.is_empty() {
