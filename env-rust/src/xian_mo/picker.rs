@@ -29,7 +29,7 @@
 //!   offers can include other sects and jobs in the season catalog.
 //!   Trait-pair picks (`23056` and siblings) filter the representative card
 //!   by the name/description predicate and by
-//!   `realm >= prev_realm` (the `不低于自身上个境界` clause).
+//!   the previous and current realms, as for sect gifts (11001..=11004).
 //!   Career "all cards at or below the current realm" picks
 //!   enumerate the `CardTable` (1-star, that career,
 //!   `realm <= seat.level`) because the pool's name-group entries
@@ -281,7 +281,7 @@ fn trait_picker_candidates(
     strategy_id: i64,
     pool: &crate::card_pool::CardPool,
     table: &crate::cards::CardTable,
-    prev_realm: i64,
+    level: i64,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
     let token = |info: &crate::cards::CardInfo| match strategy_id {
@@ -293,23 +293,26 @@ fn trait_picker_candidates(
         23084 => info.desc.contains("灵气") || info.desc.contains("生命"),
         _ => false,
     };
-    gift_candidates(pool, table, &token, prev_realm, 3, rng)
+    gift_candidates(pool, table, &token, level, 3, rng)
 }
 
 fn gift_candidates(
     pool: &crate::card_pool::CardPool,
     table: &crate::cards::CardTable,
     pred: &dyn Fn(&crate::cards::CardInfo) -> bool,
-    min_realm: i64,
+    level: i64,
     n: usize,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
+    // The catalog includes future unlocks. S10 observations support the same
+    // upper bound as sect gifts, including when falling back to the table.
+    let realms = (level - 1).max(1)..=level;
     let from_pool: Vec<i64> = pool
         .entries
         .iter()
         .filter(|e| {
             e.remaining > 0
-                && e.min_realm >= min_realm
+                && realms.contains(&e.min_realm)
                 && table.get(e.card_id).map(pred).unwrap_or(false)
         })
         .map(|e| e.card_id)
@@ -321,8 +324,8 @@ fn gift_candidates(
         .into_iter()
         .filter(|&c| {
             crate::cards::card_star(c) == 1
-                && table.realm(c) >= min_realm
-                && table.get(c).map(pred).unwrap_or(false)
+                && realms.contains(&table.realm(c))
+                && table.get(c).is_some_and(|info| is_public_s10_card(info) && pred(info))
         })
         .collect();
     rng.sample_without_replacement(&all, n)
@@ -545,7 +548,7 @@ pub fn apply_picker_use(
         23056 | 23073 | 23081 | 23082 | 23083 | 23084 => {
             let table = cards_required(cards, strategy_id)?;
             let pool = pool_required(pool, strategy_id)?;
-            candidates = trait_picker_candidates(strategy_id, pool, table, prev_realm, rng);
+            candidates = trait_picker_candidates(strategy_id, pool, table, level, rng);
         }
         21001 | 21002 | 21003 | 21005 | 21006 | 21007 => {
             let table = cards_required(cards, strategy_id)?;
@@ -602,7 +605,7 @@ pub fn apply_picker_use(
                 &|i: &crate::cards::CardInfo| {
                     i.career.is_some() && _career.map(|c| i.career != Some(c)).unwrap_or(true)
                 },
-                prev_realm,
+                level,
                 n,
                 rng,
             );

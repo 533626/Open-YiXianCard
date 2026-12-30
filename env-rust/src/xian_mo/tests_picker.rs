@@ -345,7 +345,42 @@ fn trait_pair_pickers_sample_predicate_cards() {
         for c in &pick.candidates {
             let info = cards.get(*c).unwrap();
             assert!(pred(info), "{id} candidate {c} matches predicate ({})", info.name);
-            assert!(cards.realm(*c) >= 2, "{id} candidate {c} realm >= prev_realm 2");
+            assert!((2..=3).contains(&cards.realm(*c)), "{id} candidate {c} outside realms 2..=3");
+        }
+    }
+}
+
+#[test]
+fn gift_menus_respect_current_realm_with_stock_and_catalog_fallback() {
+    let t = tables();
+    let cards = card_table();
+    let stock = pool_season10();
+    let empty = crate::card_pool::CardPool::from_entries(vec![], 7);
+    for mut pool in [stock, empty] {
+        let total = pool.remaining_total();
+        for id in [16003, 23056, 23073, 23081, 23082, 23083, 23084] {
+            for level in 1_i64..=5 {
+                let mut state = held_state(id);
+                let mut rng = crate::offers::OfferRng::new((id * 10 + level) as u64);
+                use_with(&t, &mut state, 6, id, &mut 100, &mut vec![], &mut 10, &mut [],
+                    Some(&mut pool), Some(&cards), Some(1), level, &mut rng).unwrap();
+                let pick = state.pending_card_pick.unwrap();
+                assert!(!pick.remove_from_pool);
+                assert_eq!(pick.candidates.len(), if id == 16003 { 4 } else { 3 }, "{id} realm {level}");
+                for c in pick.candidates {
+                    let info = cards.get(c).unwrap();
+                    assert!(((level - 1).max(1)..=level).contains(&info.realm),
+                        "{id} offered {c} at realm {level}");
+                    if total == 0 {
+                        assert!(!info.hidden && info.owner.is_none() && info.available_in_season(10));
+                        assert_eq!(crate::cards::card_star(c), 1);
+                    }
+                    if id == 16003 {
+                        assert!(info.career.is_some() && info.career != Some(1));
+                    }
+                }
+                assert_eq!(pool.remaining_total(), total);
+            }
         }
     }
 }
@@ -519,7 +554,7 @@ fn other_career_and_refine_pickers() {
             } else {
                 assert_eq!(info.sect, Some(1));
             }
-            assert!(cards.realm(*c) >= 2, "{id} realm >= prev");
+            assert!((2..=3).contains(&cards.realm(*c)), "{id} realm outside 2..=3");
         }
     }
     {
