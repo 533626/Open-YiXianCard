@@ -214,6 +214,8 @@ impl MatchState {
                 }
             }
 
+            // Reconstruct the recurring grant without copying private counters.
+            let extra_draw_per_round = talent_table.as_ref().map_or(0, |t| t.lamp_draws(&src.talents));
             let mut clean = SeatState {
                 profile: src.profile,
                 career_id: src.career_id,
@@ -272,7 +274,7 @@ impl MatchState {
                 first_replace_free: round > 1,
                 jiangsha_used: false,
                 survival_used: Vec::new(),
-                extra_draw_per_round: 0,
+                extra_draw_per_round,
                 wujian_cards: [0; 3],
                 fzjx_careers: src.fzjx_careers,
                 pending_fzjx_levels: Vec::new(),

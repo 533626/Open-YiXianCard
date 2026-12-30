@@ -1182,7 +1182,16 @@ impl MatchState {
         self.seats[seat].exp -= exp_cost;
         self.pay_life_cost(seat, life_cost);
         let s = &mut self.seats[seat];
-        s.talents.pop();
+        if let (Some(removed), Some(t)) = (s.talents.pop(), self.talents.as_deref()) {
+            match t.get(removed).map(|info| info.talent_id) {
+                Some(28) => s.extra_draw_per_round = t.lamp_draws(&s.talents),
+                Some(84) if !t.held_has_talent_id(&s.talents, 84) => s.talent_84_ready = false,
+                // Only the unclaimed prompt belongs to this realm. Already chosen
+                // careers and their remaining cards survive loss of 188.
+                Some(188) => s.pending_fzjx_levels.retain(|&realm| realm != level),
+                _ => {}
+            }
+        }
         s.level -= 1;
         s.talent_candidates = candidates;
         s.xian_mo.counters.insert(strategy_id, used + 1);

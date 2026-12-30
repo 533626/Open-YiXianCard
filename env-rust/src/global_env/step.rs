@@ -642,10 +642,7 @@ impl MatchState {
                     }
 
                     if table.held_has_talent_id(&[picked], 28) {
-                        if let Some(info) = table.find_by_talent_id(&[picked], 28) {
-                            self.seats[seat].extra_draw_per_round +=
-                                info.other_params.get(1).copied().unwrap_or(1);
-                        }
+                        self.seats[seat].extra_draw_per_round = table.lamp_draws(&[picked]);
                     }
                     if table.held_has_talent_id(&[picked], 189) {
                         if let Some(cards) = &self.cards {

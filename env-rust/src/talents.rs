@@ -99,6 +99,12 @@ impl TalentTable {
         self.find_by_talent_id(held, talent_id).is_some()
     }
 
+    /// The recurring grant of 灯灵觉醒 is determined by the public talent list.
+    pub fn lamp_draws(&self, held: &[i64]) -> i64 {
+        self.find_by_talent_id(held, 28)
+            .map_or(0, |info| info.other_params.get(1).copied().unwrap_or(1))
+    }
+
     pub fn len(&self) -> usize {
         self.by_id.len()
     }

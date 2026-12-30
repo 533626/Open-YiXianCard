@@ -629,6 +629,70 @@ fn victory_raises_physique_cap_before_carry_four_times() {
 }
 
 #[test]
+fn talent_draw_state_after_scroll_does_not_stack_lamp() {
+    let mut m = attached(12031);
+    hold(&mut m, 0, 10002);
+    let s = &mut m.seats[0];
+    s.level = 5;
+    s.exp = 60;
+    s.talents = vec![37, 105, 39, 40, 28];
+    s.extra_draw_per_round = 1;
+    m.step(0, GlobalAction::UseXianMo { strategy_id: 10002 }).unwrap();
+    assert_eq!(m.seats[0].extra_draw_per_round, 0);
+    m.phase = GamePhase::TalentSelect;
+    m.seats[0].talent_candidates = vec![28];
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    assert_eq!(m.seats[0].extra_draw_per_round, 1);
+}
+
+#[test]
+fn talent_draw_state_after_scroll_keeps_earned_career_and_other_realms() {
+    for (lost, pending) in [(84, false), (30188, true), (30188, false)] {
+        let mut m = attached(12034);
+        hold(&mut m, 0, 10002);
+        let s = &mut m.seats[0];
+        s.level = 5;
+        s.exp = 60;
+        s.talents = vec![37, 188, 10188, 40, lost];
+        s.talent_84_ready = lost == 84;
+        s.fzjx_careers.insert(2, 1);
+        s.pending_fzjx_levels = vec![3];
+        if pending {
+            s.pending_fzjx_levels.push(5);
+        } else if lost == 30188 {
+            s.fzjx_careers.insert(5, 2);
+        }
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 10002 }).unwrap();
+        let s = &m.seats[0];
+        assert!(!s.talent_84_ready);
+        assert_eq!(s.fzjx_careers.get(&2), Some(&1));
+        assert_eq!(s.fzjx_careers.get(&5).copied(), (lost == 30188 && !pending).then_some(2));
+        assert_eq!(s.pending_fzjx_levels, [3]);
+    }
+}
+
+#[test]
+fn talent_draw_state_after_fork_uses_public_lamp_only() {
+    let mut m = attached(12032);
+    m.round = 11;
+    for seat in [1, 2] {
+        let s = &mut m.seats[seat];
+        s.career_id = Some(1);
+        s.level = 5;
+        s.hand.clear();
+        s.talents = vec![37, 105, 39, 40, if seat == 1 { 28 } else { 30008 }];
+        s.extra_draw_per_round = 9;
+    }
+    m.sanitize_clone_for_seat(0, 12033).unwrap();
+    assert_eq!(m.seats[1].extra_draw_per_round, 1);
+    assert_eq!(m.seats[2].extra_draw_per_round, 0);
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[1].hand.len(), 5);
+    assert_eq!(m.seats[2].hand.len(), 4);
+}
+
+#[test]
 fn wave11_10002_talent_repick_and_16001_career_reselect() {
     let mut m = attached(11014);
     hold(&mut m, 0, 10002);
