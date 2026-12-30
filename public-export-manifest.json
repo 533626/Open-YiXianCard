@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "type": "open-yixiancard-public-export",
-  "sourceCommit": "6ea5da7048f2bc500556b98ab8c00c493849774b",
-  "sourceTree": "a54b0894bddce3f01fe3f2c10f006e40ea507a24",
+  "sourceCommit": "c5b42167408cf85f275a70e7f37fba81b5c0cff0",
+  "sourceTree": "d2468bdf97ce703cab66d4b879196a171c84322b",
   "files": [
     {
       "path": ".gitattributes",
@@ -1425,8 +1425,8 @@
     {
       "path": "env-rust/src/global_env/phases.rs",
       "mode": "100644",
-      "bytes": 15868,
-      "sha256": "4c5486718f92f051e1324c01b74a50f80a5666bfeec78694e64e7eacb9cd866b"
+      "bytes": 16898,
+      "sha256": "cdd3beaf05c72cc6080546b6f4171d5bc2893161592787420d32267df364c5e4"
     },
     {
       "path": "env-rust/src/global_env/protocol.rs",
@@ -1467,8 +1467,8 @@
     {
       "path": "env-rust/src/global_env/step.rs",
       "mode": "100644",
-      "bytes": 85289,
-      "sha256": "c338baae7d80ca554ba6fe53b686fa484fabe425b0a855980edbcdb1bcd97a20"
+      "bytes": 85070,
+      "sha256": "a132dfa7d40fd443fc7d03512d81669163c84862a2481db5c79ec7aa0b935c94"
     },
     {
       "path": "env-rust/src/global_env/strategy_rewards.rs",
@@ -1491,8 +1491,8 @@
     {
       "path": "env-rust/src/global_env/tests_baijia_draws.rs",
       "mode": "100644",
-      "bytes": 8181,
-      "sha256": "0499a18403797d28b16ae9dd9d3117542957f2c2f2b9bc97de23eed5e07db3cf"
+      "bytes": 9906,
+      "sha256": "e25b0fd05d00af13d3d3cd5ece8f4376026c393c0e8f97b886a3f7b9f286a81b"
     },
     {
       "path": "env-rust/src/global_env/tests_curiosity.rs",
@@ -1563,8 +1563,8 @@
     {
       "path": "env-rust/src/global_env/tests_wave11.rs",
       "mode": "100644",
-      "bytes": 47471,
-      "sha256": "1e7ab736eb3e624305fbbafc47554d12050a9ac45c1148dd1486baa67babfd09"
+      "bytes": 47573,
+      "sha256": "b62f2d3e54b224815fc1d73b0b54d92b4a2f4b555e84063b8393340fece96c48"
     },
     {
       "path": "env-rust/src/global_env/tests_wave9.rs",
@@ -1837,5 +1837,5 @@
       "sha256": "b3ce27557545984d71fe0e2b0b1781133c89a363cfd6b0de08df4d076125a39d"
     }
   ],
-  "treeDigest": "5faaa9434dba0e9250d05e0a36a486311eb3689faa58dd7becc253ea252b5aa4"
+  "treeDigest": "0eb4e0b608c142c1734bf532657cde9be4e0f8245878e65653a75c846840b700"
 }

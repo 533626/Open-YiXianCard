@@ -49,6 +49,43 @@ fn baijia_character_talents_draw_the_qualified_cards_on_selection() {
 }
 
 #[test]
+fn baijia_natural_voucher_uses_only_the_career_slot() {
+    let base = baijia_draw_match(1);
+    let deal = |season, round, level, roll, career, count| {
+        let mut m = base.clone();
+        m.config.season_mechanism = season;
+        m.config.seed = (0..10_000)
+            .find(|&seed| stream_seed(seed, 0, round, "natural-voucher") % 100 == roll)
+            .unwrap();
+        m.round = round - 1;
+        m.phase = GamePhase::RoundSettle;
+        m.seats[0].career_id = career;
+        m.seats[0].level = level;
+        m.seats[0].hand = vec![1_000_001; count];
+        let pool = m.pools[0].as_ref().unwrap();
+        let before = pool.remaining_total();
+        m.settle_round().unwrap();
+        let after = m.pools[0].as_ref().unwrap().remaining_total();
+        (m.seats[0].hand.clone(), before - after)
+    };
+    for (round, level, roll) in [(3, 1, 1), (6, 3, 0), (12, 5, 0)] {
+        let (hand, used) = deal(10, round, level, roll, Some(1), 0);
+        assert_eq!(hand.len(), if round == 12 { 4 } else { 3 });
+        let vouchers = base.cards.as_ref().unwrap().exact_chance_voucher_ids(level);
+        assert!(vouchers.contains(&hand[2]), "{hand:?}");
+        assert_eq!(used, hand.len() as i64 - 1);
+    }
+    for (season, round, level, roll) in [(10, 2, 1, 0), (0, 3, 1, 0), (10, 3, 1, 2), (10, 6, 5, 1)] {
+        let (hand, used) = deal(season, round, level, roll, Some(1), 0);
+        assert_eq!((hand.len(), used), (3, 3));
+        assert_eq!(base.cards.as_ref().unwrap().get(hand[2]).unwrap().career, Some(1));
+    }
+    let (hand, used) = deal(10, 3, 1, 0, None, 0);
+    assert_eq!((hand.len(), used), (2, 2));
+    assert_eq!(deal(10, 3, 1, 0, Some(1), 13), (vec![1_000_001; 13], 0));
+}
+
+#[test]
 fn baijia_late_and_bonus_slots_can_draw_from_the_career_pile() {
     for (round, talent, lamp, expected) in [(2, 48, 0, 4), (11, 0, 0, 4), (11, 48, 1, 6)] {
         let mut m = baijia_draw_match(1);

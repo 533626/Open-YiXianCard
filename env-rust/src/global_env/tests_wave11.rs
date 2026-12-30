@@ -213,8 +213,8 @@ fn wave11_study_fourth_and_sixth_replacement() {
 }
 
 #[test]
-fn wave11_lamp_28_awakening_replaces_immediate_and_recurring_draw() {
-    for (round, strategy, cost, fixed) in [(11, false, 1, 0), (12, false, 1, 1), (12, true, 0, 0)] {
+fn wave11_lamp_28_awakening_only_replaces_the_recurring_draw() {
+    for (round, strategy, fixed) in [(11, false, 0), (12, false, 1), (10, true, 0), (12, true, 1)] {
         let mut m = attached(118);
         m.config.max_rounds = 20;
         m.round = round;
@@ -229,12 +229,16 @@ fn wave11_lamp_28_awakening_replaces_immediate_and_recurring_draw() {
         s.talent_candidates = vec![28];
         s.exp = 90;
         m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
-        assert_eq!(m.seats[0].exp, 90 - cost);
-        assert_eq!(m.seats[0].hand.len(), usize::from(!strategy));
+        assert_eq!(m.seats[0].exp, 89);
+        assert_eq!(m.seats[0].hand.len(), 1);
         assert_eq!(m.seats[0].hand.iter().filter(|&&c| c == 46).count(), fixed);
         m.phase = GamePhase::RoundSettle;
         m.settle_round().unwrap();
         assert_eq!(m.seats[0].hand.iter().filter(|&&c| c == 46).count(), fixed + 1);
+        if strategy {
+            assert_eq!(m.seats[0].hand.last(), Some(&46));
+            assert_eq!(m.seats[0].exp, 90);
+        }
     }
 }
 
