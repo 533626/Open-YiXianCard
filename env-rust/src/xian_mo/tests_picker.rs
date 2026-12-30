@@ -380,6 +380,16 @@ fn gift_menus_respect_current_realm_with_stock_and_catalog_fallback() {
                     }
                     if id == 16003 {
                         assert!(info.career.is_some() && info.career != Some(1));
+                    } else {
+                        let sect = match id {
+                            23073 => 1,
+                            23083 | 23084 => 2,
+                            23056 => 3,
+                            23081 | 23082 => 4,
+                            _ => unreachable!(),
+                        };
+                        assert_eq!(info.sect, Some(sect), "{id} offered {c} at realm {level}");
+                        assert_eq!(crate::cards::card_star(c), 1);
                     }
                 }
                 assert_eq!(pool.remaining_total(), total);
