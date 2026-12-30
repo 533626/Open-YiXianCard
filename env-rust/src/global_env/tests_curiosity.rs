@@ -123,6 +123,39 @@ fn replace_receipt_painter_rules_and_refund_before_curiosity() {
 }
 
 #[test]
+fn jade_s10_default_generates_the_preferred_element_even_when_exhausted() {
+    let mut cfg = config(717);
+    cfg.season_mechanism = XIAN_MO_SEASON_MECHANISM;
+    cfg.roster[0] = ProfileId::new(3_000_001, 1).unwrap();
+    let mut template = attached_economy_match(cfg);
+    template.phase = GamePhase::Arrange;
+    template.seats[0].level = 2;
+    template.seats[0].chance = 2;
+    template.seats[0].hand = vec![7_000_109];
+    template.seats[0].grid = vec![0, 7_000_006, 7_000_009];
+    let career = template.seats[0].career_id;
+    template.pools[0].as_mut().unwrap().unlock(3, career, 2);
+    for empty in [false, true] {
+        let mut m = template.clone();
+        let table = m.cards.as_deref().unwrap();
+        let water = table.star1_ids_where(|c| c.name.contains("水灵"));
+        let pool = m.pools[0].as_mut().unwrap();
+        if empty {
+            for &id in &water {
+                pool.delete_by_card_id(id, i64::MAX);
+            }
+        }
+        let mut expected = pool.remaining_for_seat(3, None);
+        *expected.get_mut(&7_000_109).unwrap() -= 3;
+        m.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+        let reward = m.seats[0].hand[0];
+        assert!(water.contains(&reward));
+        assert!((1..=2).contains(&m.cards.as_deref().unwrap().realm(reward)));
+        assert_eq!(m.pools[0].as_ref().unwrap().remaining_for_seat(3, None), expected);
+    }
+}
+
+#[test]
 fn replace_receipt_jade_source_controls_the_live_draw_and_element_preference() {
     use ReplaceSource::{Generated, Pool};
     let mut cfg = config(715);

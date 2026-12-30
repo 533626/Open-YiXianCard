@@ -316,6 +316,12 @@ impl MatchState {
         } else if desc.contains("获得1张画师以外副职业的牌") {
             // 触类旁通 excludes the painter even if another career obtained it.
             pool.draw_gift_other_career(Some(4), 2, level)
+        } else if family == 7_000_109 && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
+            // S10 五行璞玉 can give an exhausted face. Only the outgoing jade thins stock.
+            let candidates = super::exchange_result::jade_candidates(
+                &self.seats[seat], table, self.config.season_mechanism,
+            );
+            pool.sample_gift(&candidates)
         } else if desc.contains("随机获得1张[五行]牌") {
             let preferred_elem = crate::xian_mo::first_grid_element(&self.seats[seat].grid, table);
             let personal = (self.config.season_mechanism == NO_SEASON_MECHANISM)

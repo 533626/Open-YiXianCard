@@ -17,6 +17,26 @@ fn invalid() -> GlobalError {
     GlobalError::IllegalAction("invalid replacement source or reward".into())
 }
 
+pub(super) fn jade_candidates(
+    s: &SeatState,
+    table: &CardTable,
+    season: i64,
+) -> Vec<i64> {
+    let preferred = crate::xian_mo::first_grid_element(&s.grid, table);
+    let mut candidates = table.star1_ids_where(|info| {
+        info.sect == Some(3)
+            && !info.hidden
+            && info.available_in_season(season)
+            && (1..=s.level.min(5)).contains(&info.realm)
+            && wuxing_element_index(info).is_some()
+    });
+    let matches = |&id: &i64| table.get(id).and_then(wuxing_element_index) == preferred;
+    if preferred.is_some() && candidates.iter().any(matches) {
+        candidates.retain(matches);
+    }
+    candidates
+}
+
 /// Simulate only a physical jade receipt on a scratch pool. Both debits
 /// are committed together with the payment after all checks have passed.
 #[allow(clippy::too_many_arguments)]
@@ -104,19 +124,7 @@ pub(super) fn validate(
                     }
             })
         }
-        7_000_109 => {
-            let candidates = table.star1_ids_where(|info| {
-                info.sect == Some(3)
-                    && !info.hidden
-                    && info.available_in_season(season)
-                    && (1..=s.level.min(5)).contains(&info.realm)
-                    && wuxing_element_index(info).is_some()
-            });
-            candidates.contains(&reward)
-                && (preferred.is_none()
-                    || element(reward) == preferred
-                    || !candidates.iter().any(|&id| element(id) == preferred))
-        }
+        7_000_109 => jade_candidates(s, table, season).contains(&reward),
         _ => false,
     };
     if !allowed {
