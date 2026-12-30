@@ -522,6 +522,24 @@ fn use_26003_preserves_source_star_with_ranked_scroll_stock() {
 }
 
 #[test]
+fn use_26003_checks_the_resulting_realm_when_stock_is_empty() {
+    let cards = card_table();
+    // 梦•灵气灌注 changes realm with its ID suffix, unlike ordinary cards.
+    assert_eq!((cards.realm(1_000_067), cards.realm(1_010_067)), (1, 2));
+    let mut pool = pool_with(vec![]);
+    for seed in 0..64 {
+        let mut hand = [1_010_001];
+        apply_transform_cooldown(
+            &mut held_state(26003), 15, 26003, &mut hand, Some(&mut pool), Some(&cards), 5, 1,
+            &mut crate::offers::OfferRng::new(seed),
+        ).unwrap();
+        assert_ne!(hand[0], 1_010_001);
+        assert_eq!(crate::cards::card_star(hand[0]), 2);
+        assert_eq!(cards.realm(hand[0]), 1, "seed {seed} produced {}", hand[0]);
+    }
+}
+
+#[test]
 fn use_26003_samples_live_copies_without_depleting_them() {
     let cards = card_table();
     let mut pool = pool_with(vec![
