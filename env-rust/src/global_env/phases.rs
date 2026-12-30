@@ -287,7 +287,22 @@ impl MatchState {
                 }
                 if let Some(career_id) = career {
                     for _ in 0..career_n {
-                        hand.push(pool.job_slot(sect, career_id, level));
+                        // S10 natural vouchers replace the career slot. The rates
+                        // are estimates shared with V48, not server constants.
+                        let pct = if level == 5 { 1 } else { 2 };
+                        let voucher = self.cards.as_ref().and_then(|table| {
+                            if !baijia || next_round < 3 || career_id <= 0 {
+                                return None;
+                            }
+                            let roll = stream_seed(self.config.seed, seat, next_round, "natural-voucher");
+                            if roll % 100 >= pct {
+                                return None;
+                            }
+                            let ids = table.exact_chance_voucher_ids(level);
+                            let kind = stream_seed(self.config.seed, seat, next_round, "natural-voucher-kind");
+                            (!ids.is_empty()).then(|| ids[(kind % ids.len() as u64) as usize])
+                        });
+                        hand.push(voucher.unwrap_or_else(|| pool.job_slot(sect, career_id, level)));
                     }
                 }
                 // The late fourth slot and subsequent 运筹帷幄 draws are mixed.
