@@ -193,11 +193,9 @@ fn s10_picker_regular_career_menus_skip_hidden_and_nonseason_cards() {
             let c = cards.get(card).unwrap();
             assert!(!c.hidden && c.available_in_season(10) && c.rarity == 0);
             assert!(matches!(c.subcategory, 0 | 5 | 7) && c.sect.is_none());
-            if c.career == Some(job) {
-                assert!(c.realm <= 2);
-            } else {
+            assert!(c.realm <= 2);
+            if c.career != Some(job) {
                 assert_eq!(id, 21004);
-                assert!(c.realm >= 4, "extra non-painter cards prefer high realms");
                 other_jobs += 1;
             }
         }
@@ -396,19 +394,19 @@ fn career_pickers_enumerate_realm_gated_career_cards() {
 }
 
 #[test]
-fn painter_extras_do_not_exceed_yuanying_at_realm_four() {
+fn painter_extras_prefer_high_realms_within_the_current_realm_cap() {
     let t = tables();
     let cards = card_table();
-    for seed in 0..12 {
+    for (level, seed) in (3..=5).flat_map(|level| (0..12).map(move |seed| (level, seed))) {
         let mut state = held_state(21004);
         use_with(&t, &mut state, 9, 21004, &mut 100, &mut vec![], &mut 30, &mut [],
-            None, Some(&cards), Some(1), 4, &mut crate::offers::OfferRng::new(seed)).unwrap();
+            None, Some(&cards), Some(1), level, &mut crate::offers::OfferRng::new(seed)).unwrap();
         let pick = state.pending_card_pick.unwrap();
         let extras: Vec<_> = pick.candidates.iter().map(|c| cards.get(*c).unwrap())
             .filter(|card| card.career != Some(4)).collect();
         assert_eq!(extras.len(), 6);
-        assert!(extras.iter().all(|card| card.realm == 4));
-        assert_eq!(pick.candidates.len(), 18);
+        assert!(extras.iter().all(|card| card.realm <= level && (level < 4 || card.realm >= 4)));
+        assert_eq!(pick.candidates.len(), 3 * level as usize + 6);
     }
 }
 

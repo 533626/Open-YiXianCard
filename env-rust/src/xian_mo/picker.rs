@@ -559,9 +559,9 @@ pub fn apply_picker_use(
                 .into_iter()
                 .filter(|&c| {
                     crate::cards::card_star(c) == 1
-                    // YuanYing menus have six YuanYing extras, not HuaShen cards.
-                    // Keep the existing high-realm preference at earlier levels.
-                    && (level < 4 || table.realm(c) <= level)
+                    // Apply the realm cap before the preference. JinDan menus
+                    // can fall back entirely to lower-realm career cards.
+                    && table.realm(c) <= level
                     && table.get(c).is_some_and(|i| i.career != Some(4) && regular_career(i))
                 })
                 .collect();
