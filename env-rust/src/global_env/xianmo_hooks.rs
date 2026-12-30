@@ -888,7 +888,7 @@ impl MatchState {
             self.round,
             &format!("refreshDaoyun:{remaining}"),
         ));
-        let candidates = self.regular_daoyun_offer(seat, &mut rng).ok_or_else(|| {
+        let candidates = self.daoyun_offer(seat, &mut rng, false).ok_or_else(|| {
             GlobalError::Unmodeled("daoyun refresh needs an attached card pool".into())
         })?;
         if candidates.is_empty() {
