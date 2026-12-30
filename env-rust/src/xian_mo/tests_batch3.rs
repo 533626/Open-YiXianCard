@@ -494,6 +494,56 @@ fn use_23074_and_26003_transforms() {
 }
 
 #[test]
+fn use_26003_preserves_source_star_with_ranked_scroll_stock() {
+    let cards = card_table();
+    let scroll = 4_020_119; // 奇招之卷 adds the three-star face to the pile.
+    for source in [4_000_045, 4_010_045, 4_020_045, 4_000_119] {
+        let mut pool = pool_with(vec![entry(4_000_027, Some(2), None, 2, 3)]);
+        pool.add_scroll_copies(scroll, 2, Some(&cards)).unwrap();
+        pool.unlock(2, None, 5);
+        let before = serde_json::to_value(&pool).unwrap();
+        let mut state = held_state(26003);
+        let mut hand = [source];
+        apply_transform_cooldown(
+            &mut state, 15, 26003, &mut hand, Some(&mut pool), Some(&cards), 5, 2,
+            &mut crate::offers::OfferRng::new(1),
+        ).unwrap();
+
+        assert_eq!(cards.realm(hand[0]), cards.realm(source));
+        assert_eq!(crate::cards::card_star(hand[0]), crate::cards::card_star(source));
+        assert_eq!(serde_json::to_value(&pool).unwrap(), before, "stock, pile order and RNG");
+        if source == 4_000_119 {
+            // The only same-realm stock is the source family. Generate a different card.
+            assert_ne!(crate::cards::base_id(hand[0]), source);
+        } else {
+            assert_eq!(crate::cards::base_id(hand[0]), 4_000_119);
+        }
+    }
+}
+
+#[test]
+fn use_26003_samples_live_copies_without_depleting_them() {
+    let cards = card_table();
+    let mut pool = pool_with(vec![
+        entry(4_000_044, Some(2), None, 5, 1),
+        entry(4_000_041, Some(2), None, 5, 0),
+    ]);
+    pool.add_scroll_copies(4_020_119, 3, Some(&cards)).unwrap();
+    pool.unlock(2, None, 5);
+    let before = serde_json::to_value(&pool).unwrap();
+    for seed in 0..16 {
+        let expected = if crate::offers::OfferRng::new(seed).below(4) == 0 { 4_010_044 } else { 4_010_119 };
+        let mut hand = [4_000_041, 4_010_045, 2_000_003];
+        apply_transform_cooldown(
+            &mut held_state(26003), 15, 26003, &mut hand, Some(&mut pool), Some(&cards), 5, 2,
+            &mut crate::offers::OfferRng::new(seed),
+        ).unwrap();
+        assert_eq!(hand, [4_000_041, expected, 2_000_003]);
+    }
+    assert_eq!(serde_json::to_value(&pool).unwrap(), before);
+}
+
+#[test]
 fn use_23052_win_gated_grid_upgrade() {
     let t = tables();
     let cards = card_table();

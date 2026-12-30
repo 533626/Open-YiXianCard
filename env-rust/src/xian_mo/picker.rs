@@ -628,13 +628,14 @@ pub fn apply_picker_use(
             let table = cards_required(cards, strategy_id)?;
             let max_star = row.other_params.first().copied().unwrap_or(2);
             for &c in last_opponent_grid {
-                if c != 0
-                    && table.contains(c)
-                    && crate::cards::card_star(c) <= max_star
-                    && super::use_effects::is_normal_keyword_card(table, c)
-                    && !candidates.contains(&c)
-                {
-                    candidates.push(c);
+                if super::use_effects::is_normal_keyword_card(table, c) {
+                    // 融会贯通 caps the copy at two stars. A three-star
+                    // opponent card can supply the same choice as a two-star one.
+                    let star = crate::cards::card_star(c).min(max_star);
+                    let copy = crate::cards::base_id(c) + (star - 1) * 10_000;
+                    if table.contains(copy) && !candidates.contains(&copy) {
+                        candidates.push(copy);
+                    }
                 }
             }
         }
