@@ -156,11 +156,13 @@ pub(super) fn scroll_catalog(
             table.get(c).is_some_and(|i| i.sect == Some(sect) && off_pool_card(i, false))
         }).collect();
     }
-    // With 39001, never offer a restored S9 card as an off-pool choice.
+    // S10 Lu Jianxin, rounds 7/9/10: these two restored S9 cards still
+    // appear in 10001. Keep the exception local to the scroll menu.
     table_ids_sorted(table).into_iter().filter(|&c| {
         c != 4_000_119
             && table.get(c).is_some_and(|i| {
-                i.sect == Some(sect) && i.owner.is_none() && off_pool_card(i, true)
+                i.sect == Some(sect) && i.owner.is_none()
+                    && (off_pool_card(i, true) || matches!(c, 1_000_092 | 1_000_095))
                     && (matches!(c, 1000062 | 4020119)
                         || (matches!(i.realm, 4 | 5) && i.rarity == 0 && crate::cards::card_star(c) == 1))
             })

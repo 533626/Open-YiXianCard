@@ -115,11 +115,16 @@ fn s10_picker_scroll_catalogs_include_rotated_out_cards_and_keep_recorded_grade(
         assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
         assert!(ids.iter().all(|&id| cards.get(id).unwrap().sect == Some(sect)));
         let rotated = picker::scroll_catalog(&cards, sect, true);
+        if sect == 1 {
+            for menu in [[1_000_092, 50, 1_000_061], [1_000_051, 288, 1_000_092], [261, 1_000_095, 50]] {
+                assert!(menu.iter().all(|id| rotated.contains(id)));
+            }
+        }
         for id in ids {
             let c = cards.get(id).unwrap();
             if c.subcategory == 0 {
                 assert_eq!(c.season_mechanics.as_deref(), Some(&[9][..]));
-                assert!(!rotated.contains(&id));
+                assert_eq!(rotated.contains(&id), matches!(id, 1_000_092 | 1_000_095));
             } else {
                 assert!(matches!(c.subcategory, 4 | 6 | 12 | 16));
             }
