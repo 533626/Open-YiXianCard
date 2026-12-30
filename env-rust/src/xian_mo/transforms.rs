@@ -274,7 +274,8 @@ pub fn apply_transform_cooldown(
                                 .get(id)
                                 .map(|i| i.sect == Some(sect) && i.realm == source_realm)
                                 .unwrap_or(false)
-                            && table.contains(id + star_off)
+                            // Some dream variants change realm at the next grade.
+                            && table.get(id + star_off).is_some_and(|i| i.realm == source_realm)
                     })
                     .collect();
                 fallback.sort_unstable();

@@ -1096,7 +1096,7 @@ pub fn apply_use(
                 18003 => {
                     // Pool presence is validated before paying life so
                     // error paths never partially apply (protocol.rs).
-                    let Some(pool) = pool.as_deref_mut() else {
+                    let Some(pool) = pool else {
                         return Err(GlobalError::Unmodeled(
                             "xianmo 18003 draw needs an attached card pool".into(),
                         ));
@@ -1314,7 +1314,7 @@ pub fn apply_use(
                     *extra_max_hp -= row.other_params.get(1).copied().unwrap_or(2);
                 }
                 15001 => {
-                    let Some(pool) = pool.as_deref_mut() else {
+                    let Some(pool) = pool else {
                         return Err(GlobalError::Unmodeled(
                             "xianmo 15001 draw needs an attached card pool".into(),
                         ));

@@ -29,7 +29,7 @@
 //!   offers can include other sects and jobs in the season catalog.
 //!   Trait-pair picks (`23056` and siblings) filter the representative card
 //!   by the name/description predicate and by
-//!   `realm >= prev_realm` (the `不低于自身上个境界` clause).
+//!   the previous and current realms, as for sect gifts (11001..=11004).
 //!   Career "all cards at or below the current realm" picks
 //!   enumerate the `CardTable` (1-star, that career,
 //!   `realm <= seat.level`) because the pool's name-group entries
@@ -46,6 +46,7 @@
 //! (`24006`/`15019`): candidates are stored as the owned cards'
 //! base ids and the resolve grants `base + (star - 1) * 10000`,
 //! i.e. the `1级` copy, without needing the table at resolve time.
+//! For 7015 with 23077 it is `Some(2)`; inventory and lessons still use the base id.
 
 use crate::global_env::{GlobalError, GlobalResult};
 
@@ -156,11 +157,13 @@ pub(super) fn scroll_catalog(
             table.get(c).is_some_and(|i| i.sect == Some(sect) && off_pool_card(i, false))
         }).collect();
     }
-    // With 39001, never offer a restored S9 card as an off-pool choice.
+    // S10 Lu Jianxin, rounds 7/9/10: these two restored S9 cards still
+    // appear in 10001. Keep the exception local to the scroll menu.
     table_ids_sorted(table).into_iter().filter(|&c| {
         c != 4_000_119
             && table.get(c).is_some_and(|i| {
-                i.sect == Some(sect) && i.owner.is_none() && off_pool_card(i, true)
+                i.sect == Some(sect) && i.owner.is_none()
+                    && (off_pool_card(i, true) || matches!(c, 1_000_092 | 1_000_095))
                     && (matches!(c, 1000062 | 4020119)
                         || (matches!(i.realm, 4 | 5) && i.rarity == 0 && crate::cards::card_star(c) == 1))
             })
@@ -281,7 +284,7 @@ fn trait_picker_candidates(
     strategy_id: i64,
     pool: &crate::card_pool::CardPool,
     table: &crate::cards::CardTable,
-    prev_realm: i64,
+    level: i64,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
     let token = |info: &crate::cards::CardInfo| match strategy_id {
@@ -293,23 +296,26 @@ fn trait_picker_candidates(
         23084 => info.desc.contains("灵气") || info.desc.contains("生命"),
         _ => false,
     };
-    gift_candidates(pool, table, &token, prev_realm, 3, rng)
+    gift_candidates(pool, table, &token, level, 3, rng)
 }
 
 fn gift_candidates(
     pool: &crate::card_pool::CardPool,
     table: &crate::cards::CardTable,
     pred: &dyn Fn(&crate::cards::CardInfo) -> bool,
-    min_realm: i64,
+    level: i64,
     n: usize,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
+    // The catalog includes future unlocks. S10 observations support the same
+    // upper bound as sect gifts, including when falling back to the table.
+    let realms = (level - 1).max(1)..=level;
     let from_pool: Vec<i64> = pool
         .entries
         .iter()
         .filter(|e| {
             e.remaining > 0
-                && e.min_realm >= min_realm
+                && realms.contains(&e.min_realm)
                 && table.get(e.card_id).map(pred).unwrap_or(false)
         })
         .map(|e| e.card_id)
@@ -321,8 +327,8 @@ fn gift_candidates(
         .into_iter()
         .filter(|&c| {
             crate::cards::card_star(c) == 1
-                && table.realm(c) >= min_realm
-                && table.get(c).map(pred).unwrap_or(false)
+                && realms.contains(&table.realm(c))
+                && table.get(c).is_some_and(|info| is_public_s10_card(info) && pred(info))
         })
         .collect();
     rng.sample_without_replacement(&all, n)
@@ -402,6 +408,9 @@ pub fn apply_card_pick(
             pending.candidates.len()
         ))
     })?;
+    if pending.strategy_id == 7015 && state.wujian_learned.contains(&crate::cards::base_id(chosen)) {
+        return Err(GlobalError::IllegalAction("7015 sword already learned".into()));
+    }
     let mut granted = match pending.grant_star_override {
         Some(star) => crate::cards::base_id(chosen) + (star - 1) * 10_000,
         None => chosen,
@@ -409,6 +418,9 @@ pub fn apply_card_pick(
     if pending.remove_from_pool {
         let pool = pool_required(pool, pending.strategy_id)?;
         if pool.draw_by_card_id(chosen, 5).is_none() {
+            if pending.strategy_id == 7015 {
+                return Err(GlobalError::IllegalAction("7015 sword is no longer available".into()));
+            }
             granted = -1;
         }
     }
@@ -545,7 +557,7 @@ pub fn apply_picker_use(
         23056 | 23073 | 23081 | 23082 | 23083 | 23084 => {
             let table = cards_required(cards, strategy_id)?;
             let pool = pool_required(pool, strategy_id)?;
-            candidates = trait_picker_candidates(strategy_id, pool, table, prev_realm, rng);
+            candidates = trait_picker_candidates(strategy_id, pool, table, level, rng);
         }
         21001 | 21002 | 21003 | 21005 | 21006 | 21007 => {
             let table = cards_required(cards, strategy_id)?;
@@ -559,6 +571,9 @@ pub fn apply_picker_use(
                 .into_iter()
                 .filter(|&c| {
                     crate::cards::card_star(c) == 1
+                    // Apply the realm cap before the preference. JinDan menus
+                    // can fall back entirely to lower-realm career cards.
+                    && table.realm(c) <= level
                     && table.get(c).is_some_and(|i| i.career != Some(4) && regular_career(i))
                 })
                 .collect();
@@ -602,7 +617,7 @@ pub fn apply_picker_use(
                 &|i: &crate::cards::CardInfo| {
                     i.career.is_some() && _career.map(|c| i.career != Some(c)).unwrap_or(true)
                 },
-                prev_realm,
+                level,
                 n,
                 rng,
             );
@@ -646,17 +661,12 @@ pub fn apply_picker_use(
         }
         15024 => {
             let table = cards_required(cards, strategy_id)?;
-            let all: Vec<i64> = table_ids_sorted(table)
-                .into_iter()
-                .filter(|&c| {
-                    table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
-                        && table.get(c).is_some_and(|i| {
-                            i.owner.is_none()
-                                && (table.card_type(c) == crate::cards::CARD_TYPE_REFINE
-                                    || i.desc.contains("[炼化]"))
-                        })
-                })
-                .collect();
+            // S10 百宝箱: 112 recorded menus use these exact grades, including
+            // hidden herbs and cat items that ordinary public pools exclude.
+            let all: Vec<i64> = [
+                10_033, 20_035, 2_000_012, 2_000_015, 2_010_014, 2_020_009, 9_000_014, 9_000_024,
+                9_020_004, 9_020_008, 9_020_010, 9_020_012, 9_020_016, 9_020_021, 9_020_022,
+            ].into_iter().filter(|&c| table.contains(c)).collect();
             candidates = rng.sample_without_replacement(&all, 3);
         }
         16019 => {
@@ -687,7 +697,8 @@ pub fn apply_picker_use(
             let all: Vec<i64> = table_ids_sorted(table)
                 .into_iter()
                 .filter(|&c| {
-                    c != lost
+                    // A career-card transform can offer the sacrificed card again.
+                    (c != lost || lost_info.career.is_some())
                         && crate::cards::card_star(c) == crate::cards::card_star(lost)
                         && table.realm(c) == table.realm(lost)
                         && table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
@@ -759,14 +770,27 @@ pub fn apply_picker_use(
             remove_from_pool = true;
         }
         7015 => {
+            // Unlike 7073, the new lesson uses one physical copy on selection.
+            let pool = pool_required(pool, strategy_id)?;
             let table = cards_required(cards, strategy_id)?;
             let n = row.other_params.first().copied().unwrap_or(4).max(1) as usize;
-            candidates = sample_table_ids(
-                table,
-                |i| is_public_s10_card(i) && i.name.contains('剑') && (i.realm == level || i.realm == prev_realm),
+            candidates = sample_pool_ids(
+                pool,
+                |e| in_pool(e) && e.sect == Some(sect)
+                    && (e.min_realm == level || e.min_realm == prev_realm)
+                    && crate::cards::card_star(e.card_id) == 1
+                    && !state.wujian_learned.contains(&e.card_id)
+                    && table.get(e.card_id).is_some_and(|i| {
+                        !i.hidden && i.sect == Some(sect) && i.subcategory == 0
+                            && i.owner.is_none() && i.name.contains('剑')
+                    }),
                 n,
                 rng,
             );
+            if state.held().contains(&23077) {
+                grant_star_override = Some(2);
+            }
+            remove_from_pool = true;
         }
         7073 => {
             // `修为减1，从TALENT_189领悟的牌中选择1张获得（需满足

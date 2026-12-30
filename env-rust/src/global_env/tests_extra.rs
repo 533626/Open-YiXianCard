@@ -314,6 +314,23 @@ fn chance_voucher_replace_gifts() {
     assert_eq!(lv1_out, [1, 2].into_iter().collect());
     assert_eq!(lv5_art_out, [5, 6].into_iter().collect());
     assert_eq!(lv5_mishu_out, [5, 6].into_iter().collect());
+
+    // A single voucher leaves an empty hand when the realm roll is made.
+    for (season, roll, expected) in [(10, 9, 2), (10, 10, 1), (0, 19, 2), (0, 20, 1)] {
+        let mut cfg = config(0);
+        cfg.season_mechanism = season;
+        let mut ms = MatchState::new(cfg).unwrap();
+        ms.config.seed = (0..10_000)
+            .find(|&seed| stream_seed(seed, 0, ms.round, "gift-tier:99000001:0") % 100 == roll)
+            .unwrap();
+        ms.cards = m.cards.clone();
+        ms.pools = m.pools.clone();
+        ms.phase = GamePhase::Arrange;
+        ms.seats[0].chance = 1;
+        ms.seats[0].hand = vec![99_000_001];
+        ms.step(0, GlobalAction::Replace { hand_index: 0 }).unwrap();
+        assert_eq!(ms.cards.as_ref().unwrap().realm(ms.seats[0].hand[0]), expected);
+    }
 }
 
 #[test]

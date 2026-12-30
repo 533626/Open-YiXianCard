@@ -38,7 +38,7 @@ pub(super) fn validate(
     let family = cards::base_id(card);
     let sect = s.profile.character_id / 1_000_000;
     let element = |id| table.get(id).and_then(wuxing_element_index);
-    let preferred = super::xianmo_hooks::grid0_wuxing(s, table);
+    let preferred = crate::xian_mo::first_grid_element(&s.grid, table);
     if source == ReplaceSource::Pool {
         if family != 7_000_109 || element(reward).is_none() {
             return Err(invalid());

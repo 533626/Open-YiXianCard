@@ -1079,7 +1079,7 @@ impl MatchState {
 
     /// 30021 credits odd rounds on deal. Even rounds only pay after preparation.
     fn record_30021_battle_entry(&mut self) {
-        if self.round % 2 != 0 {
+        if !self.round.is_multiple_of(2) {
             return;
         }
         let cost = self.xianmo.as_ref().and_then(|t| t.strategy(30021))

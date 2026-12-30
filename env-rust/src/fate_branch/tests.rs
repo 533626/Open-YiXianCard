@@ -751,3 +751,94 @@ fn branch_9_stacks_talent_6_cap_and_rejects_bad_rewards_and_stale_boards() {
     let s108 = state(&t, 108);
     assert!(s108.daoyun_menu(&t, &[R4, R5, R4]).is_err());
 }
+
+fn assert_fate_invariants(s: &Snapshot, branch_id: i64) {
+    let r = rule(branch_id).unwrap();
+    assert!(s.last_battle <= s.round);
+    assert!(s.exchanges >= 0 && s.prefer_realm_count >= 0);
+    assert!(s.trial_round == 0 || s.trial_round == s.round || s.trial_round == s.round + 1);
+    if s.trial_round > 0 {
+        assert_eq!(r.kind, Kind::Trial);
+    }
+    if r.count > 0 && matches!(r.kind, Kind::Fusion | Kind::Trial) {
+        assert!(s.effective_counter <= r.count);
+    }
+    if (17..=23).contains(&branch_id) {
+        assert_eq!(s.career.is_some(), s.round >= 2);
+    }
+    assert!(s.refresh_talent_levels.iter().all(|&lv| lv <= s.level));
+}
+
+#[test]
+fn prop_fate_branch_state_machine_invariants_and_atomicity() {
+    let t = table();
+    let branches = [1_i64, 2, 9, 12, 16, 17, 124];
+    for (idx, &bid) in branches.iter().enumerate() {
+        let mut st = (idx as u64 + 1).wrapping_mul(0xD1B5_4A32_D192_ED03);
+        let mut pick = |n: usize| -> usize {
+            st = st.wrapping_mul(2862933555777941757).wrapping_add(3037000493);
+            ((st >> 33) as usize) % n
+        };
+        let mut s = Snapshot::start(1, 100, [(C, 4), (R2, 4), (R4, 4)].into());
+        s.hand = vec![C, 1_000_046, 1_000_038];
+        s.exchanges = 2;
+        s = s.run(&t, talents(), &[select(bid)]).unwrap();
+        for _ in 0..24 {
+            assert_fate_invariants(&s, bid);
+            let prev = s.clone();
+            if s.last_battle == s.round {
+                assert!(s.run(&t, talents(), &[battle(&[C], Battle::default())]).is_err());
+                let income = (pick(2)) as i64;
+                s = s.run(&t, talents(), &[NextRound { income }]).unwrap();
+                assert!(!s.exchanged_this_round);
+                if bid == 9 {
+                    let cap = 1 + prev.exchange_cap_bonus;
+                    assert_eq!(s.exchanges, prev.exchanges.min(cap) + 1 + income);
+                }
+                continue;
+            }
+            match pick(5) {
+                0 if s.level < 5 => {
+                    let refreshed = bid == 1 && pick(2) == 0 && !s.refresh_talent_levels.contains(&(s.level + 1));
+                    let choice = if bid == 9 && pick(2) == 0 { 6 } else { 5 };
+                    let act = Breakthrough { menu: vec![], choice, refreshed, rewards: vec![] };
+                    if let Ok(ns) = s.run(&t, talents(), &[act]) {
+                        assert_eq!(ns.level, prev.level + 1);
+                        if bid == 12 {
+                            assert_eq!(ns.prefer_realm_count, 2);
+                        }
+                        s = ns;
+                    }
+                }
+                1 if bid == 124 => {
+                    let act = Fuse { first: 1_000_046, second: 1_000_038 };
+                    if let Ok(ns) = s.run(&t, talents(), &[act]) {
+                        assert_eq!(ns.effective_counter, prev.effective_counter + 1);
+                        s = ns;
+                    }
+                }
+                2 if s.exchanges > 0 && !s.hand.is_empty() => {
+                    let card = s.hand[0];
+                    let reward = if s.trial_round == s.round { R2 } else { C };
+                    if let Ok(ns) = s.run(&t, talents(), &[exchange(card, reward, &[reward])]) {
+                        assert_eq!(ns.exchanges, prev.exchanges - 1);
+                        assert!(ns.exchanged_this_round);
+                        s = ns;
+                    }
+                }
+                3 => {
+                    let facts = Battle { chases: if pick(2) == 0 { 3 } else { 0 }, ..Battle::default() };
+                    s = s.run(&t, talents(), &[battle(&[C], facts)]).unwrap();
+                    assert_eq!(s.last_battle, s.round);
+                }
+                _ => {
+                    let income = (pick(2)) as i64;
+                    s = s.run(&t, talents(), &[NextRound { income }]).unwrap();
+                }
+            }
+            assert!(prev.seen.is_subset(&s.seen));
+            assert!(s.run(&t, talents(), &[Receive { card: C }, Receive { card: 999_999_999 }]).is_err());
+        }
+        assert_fate_invariants(&s, bid);
+    }
+}

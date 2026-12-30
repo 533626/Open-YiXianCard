@@ -1,5 +1,18 @@
 use super::*;
 
+struct Prng(u64);
+
+impl Prng {
+    fn next_u64(&mut self) -> u64 {
+        self.0 = splitmix64(self.0);
+        self.0
+    }
+
+    fn range(&mut self, lo: usize, hi: usize) -> usize {
+        lo + (self.next_u64() as usize % (hi - lo))
+    }
+}
+
 fn entry(id: i64, job: Option<i64>, level: i64, n: i64) -> PoolEntry {
     PoolEntry {
         name: id.to_string(),
@@ -23,32 +36,310 @@ fn check(p: &CardPool) {
     }
     for (i, n) in stock.into_iter().enumerate() {
         assert_eq!(p.available(i), n, "entry {i}");
+        assert!(p.entries[i].remaining >= 0, "negative remaining at {i}");
+    }
+}
+
+#[derive(Clone, Debug)]
+enum PoolOp {
+    Unlock { career: Option<i64>, level: i64 },
+    Ordinary { max: i64 },
+    JobSlot { max: i64 },
+    DrawFiltered { max: i64, mask: u8 },
+    MixedAtRealm { realm: i64 },
+    AddCopies { card_id: i64, count: i64 },
+    Delete { card_id: i64, count: i64 },
+    RemoveRealm { realm: i64 },
+    Reseed { seed: u64 },
+}
+
+fn ddmin_shrink<T: Clone, F: FnMut(&[T]) -> bool>(items: &[T], mut fails: F) -> Vec<T> {
+    let mut cur = items.to_vec();
+    let mut n = 2usize;
+    while cur.len() >= 2 {
+        let chunk = cur.len().div_ceil(n);
+        let mut shrunk = false;
+        let mut start = 0;
+        while start < cur.len() {
+            let end = (start + chunk).min(cur.len());
+            let mut cand = Vec::with_capacity(cur.len() - (end - start));
+            cand.extend_from_slice(&cur[..start]);
+            cand.extend_from_slice(&cur[end..]);
+            if !cand.is_empty() && fails(&cand) {
+                cur = cand;
+                n = n.saturating_sub(1).max(2);
+                shrunk = true;
+                break;
+            }
+            start = end;
+        }
+        if !shrunk {
+            if n >= cur.len() {
+                break;
+            }
+            n = (n * 2).min(cur.len());
+        }
+    }
+    cur
+}
+
+fn make_prop_pool(seed: u64) -> CardPool {
+    let mut p = CardPool::from_entries(
+        vec![
+            entry(1, None, 1, 6),
+            entry(2, None, 1, 5),
+            entry(3, None, 2, 5),
+            entry(4, None, 3, 4),
+            entry(5, Some(1), 1, 6),
+            entry(6, Some(1), 2, 4),
+            entry(7, Some(2), 1, 3),
+            entry(8, Some(2), 2, 4),
+            entry(9, Some(2), 3, 3),
+            PoolEntry {
+                name: "34".into(),
+                card_id: 34,
+                sect: None,
+                career: None,
+                owner: None,
+                min_realm: 1,
+                remaining: 0,
+            },
+        ],
+        seed,
+    );
+    p.unlock(1, None, 1);
+    p
+}
+
+fn step_draw_op(p: &mut CardPool, step: usize, op: &PoolOp) -> Result<(), String> {
+    let added_before = p.order.added;
+    let total_before = p.remaining_total();
+    let (career, level) = (p.order.career, p.order.level);
+    match *op {
+        PoolOp::Ordinary { max } => {
+            let id = p.ordinary(1, career, max.min(level));
+            let after = p.remaining_total();
+            if (id == -1 && after != total_before) || (id != -1 && after != total_before - 1) {
+                return Err(format!("step {step}: ordinary total delta mismatch"));
+            }
+            if p.order.added != added_before {
+                return Err(format!("step {step}: ordinary altered added weights"));
+            }
+        }
+        PoolOp::JobSlot { max } => {
+            if let Some(job) = career {
+                let id = p.job_slot(1, job, max.min(level));
+                if id != -1 && p.remaining_total() != total_before - 1 {
+                    return Err(format!("step {step}: job_slot total delta != -1"));
+                }
+            }
+        }
+        PoolOp::DrawFiltered { max, mask } => {
+            let (b0, b1) = (p.order.piles[0].clone(), p.order.piles[1].clone());
+            let got = p.draw_filtered(None, None, max, |cid| ((cid as u8) & 3) != (mask & 3));
+            if let Some(cid) = got {
+                if ((cid as u8) & 3) == (mask & 3) {
+                    return Err(format!("step {step}: draw_filtered violated predicate"));
+                }
+                if p.order.piles[0].len() + p.order.piles[1].len() != b0.len() + b1.len() - 1 {
+                    return Err(format!("step {step}: draw_filtered removed != 1 copy"));
+                }
+            } else if p.order.piles[0] != b0 || p.order.piles[1] != b1 {
+                return Err(format!("step {step}: None draw_filtered mutated piles"));
+            }
+        }
+        PoolOp::MixedAtRealm { realm } => {
+            let other = |pool: &CardPool| -> Vec<usize> {
+                pool.order.piles.iter().flatten().copied()
+                    .filter(|&i| pool.entries[i].min_realm != realm)
+                    .collect()
+            };
+            let before_other = other(p);
+            let got = p.mixed_at_realm(realm);
+            if before_other != other(p) {
+                return Err(format!("step {step}: mixed_at_realm disturbed other realms"));
+            }
+            if let Some(cid) = got {
+                if p.entries.iter().find(|e| e.card_id == cid).unwrap().min_realm != realm {
+                    return Err(format!("step {step}: mixed_at_realm returned wrong realm"));
+                }
+            }
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+fn step_mutate_op(p: &mut CardPool, step: usize, op: &PoolOp) -> Result<(), String> {
+    let added_before = p.order.added;
+    let level = p.order.level;
+    match *op {
+        PoolOp::Unlock { career: c, level: lv } => {
+            let target_lv = lv.max(level);
+            let changed = p.needs_unlock(1, c, target_lv);
+            let prev_rng = p.rng_state;
+            p.unlock(1, c, target_lv);
+            if !changed && p.rng_state != prev_rng {
+                return Err(format!("step {step}: idempotent unlock consumed RNG"));
+            }
+        }
+        PoolOp::AddCopies { card_id, count } => {
+            let before_pile0 = p.order.piles[0].clone();
+            p.add_copies(card_id, count, None).map_err(|e| e.to_string())?;
+            if card_id == 34 {
+                let mut filtered = p.order.piles[0].clone();
+                filtered.retain(|&i| p.entries[i].card_id != 34);
+                let mut prev_filtered = before_pile0;
+                prev_filtered.retain(|&i| p.entries[i].card_id != 34);
+                if filtered != prev_filtered {
+                    return Err(format!("step {step}: add_copies reordered existing pile"));
+                }
+            }
+        }
+        PoolOp::Delete { card_id, count } => {
+            p.delete_by_card_id(card_id, count);
+            if p.order.added != added_before {
+                return Err(format!("step {step}: thinning altered added weights"));
+            }
+        }
+        PoolOp::RemoveRealm { realm } => {
+            p.remove_realm(realm);
+            if p.live_entries().any(|e| e.min_realm == realm) {
+                return Err(format!("step {step}: remove_realm left live copies"));
+            }
+        }
+        PoolOp::Reseed { seed: rseed } => {
+            let mut rev = p.clone();
+            for pile in &mut rev.order.piles {
+                pile.make_contiguous().reverse();
+            }
+            p.reseed(rseed);
+            rev.reseed(rseed);
+            if p.order.piles != rev.order.piles || p.order.added != added_before {
+                return Err(format!("step {step}: reseed depended on hidden order"));
+            }
+        }
+        _ => unreachable!(),
+    }
+    Ok(())
+}
+
+fn run_pool_ops(seed: u64, ops: &[PoolOp]) -> Result<(), String> {
+    let mut p = make_prop_pool(seed);
+    for (step, op) in ops.iter().enumerate() {
+        match *op {
+            PoolOp::Ordinary { .. }
+            | PoolOp::JobSlot { .. }
+            | PoolOp::DrawFiltered { .. }
+            | PoolOp::MixedAtRealm { .. } => step_draw_op(&mut p, step, op)?,
+            _ => step_mutate_op(&mut p, step, op)?,
+        }
+        check(&p);
+    }
+    let mut restored: CardPool = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
+    let mut cloned = p.clone();
+    let (career, level) = (p.order.career, p.order.level);
+    for _ in 0..16 {
+        let (a, b, c) = (
+            p.ordinary(1, career, level),
+            restored.ordinary(1, career, level),
+            cloned.ordinary(1, career, level),
+        );
+        if a != b || a != c {
+            return Err(format!("serde/clone divergence: {a} vs {b} vs {c}"));
+        }
+    }
+    check(&restored);
+    Ok(())
+}
+
+#[test]
+fn prop_stateful_card_pool_operations_preserve_stock_and_serde_isomorphism() {
+    let mut rng = Prng(0xC4AD_9001_0001);
+    let card_ids = [1_i64, 2, 3, 4, 5, 6, 7, 8, 9, 34];
+    for trial in 0..64 {
+        let seed = rng.next_u64();
+        let mut ops = Vec::with_capacity(40);
+        for _ in 0..40 {
+            let op = match rng.range(0, 9) {
+                0 => PoolOp::Unlock {
+                    career: [None, Some(1), Some(2)][rng.range(0, 3)],
+                    level: rng.range(1, 4) as i64,
+                },
+                1 => PoolOp::Ordinary {
+                    max: rng.range(1, 4) as i64,
+                },
+                2 => PoolOp::JobSlot {
+                    max: rng.range(1, 4) as i64,
+                },
+                3 => PoolOp::DrawFiltered {
+                    max: rng.range(1, 5) as i64,
+                    mask: rng.range(0, 4) as u8,
+                },
+                4 => PoolOp::MixedAtRealm {
+                    realm: rng.range(1, 4) as i64,
+                },
+                5 => PoolOp::AddCopies {
+                    card_id: card_ids[rng.range(0, card_ids.len())],
+                    count: rng.range(1, 4) as i64,
+                },
+                6 => PoolOp::Delete {
+                    card_id: card_ids[rng.range(0, card_ids.len())],
+                    count: [1, 2, 3, i64::MAX][rng.range(0, 4)],
+                },
+                7 => PoolOp::RemoveRealm {
+                    realm: rng.range(1, 4) as i64,
+                },
+                _ => PoolOp::Reseed {
+                    seed: rng.next_u64(),
+                },
+            };
+            ops.push(op);
+        }
+        if let Err(err) = run_pool_ops(seed, &ops) {
+            let minimal = ddmin_shrink(&ops, |cand| run_pool_ops(seed, cand).is_err());
+            panic!("trial {trial} (seed={seed}) failed: {err}\nminimal ops: {minimal:?}");
+        }
     }
 }
 
 #[test]
-fn thinning_preserves_the_surviving_suffix_and_all_other_cards() {
-    for job in [None, Some(1)] {
+fn prop_thinning_preserves_surviving_suffix_and_all_other_cards() {
+    let mut rng = Prng(0xC4AD_9001_0002);
+    for trial in 0..80 {
+        let job = if trial % 2 == 0 { None } else { Some(1) };
+        let side = usize::from(job.is_some());
+        let mut counts = [0i64; 4];
+        for c in &mut counts {
+            *c = rng.range(1, 6) as i64;
+        }
         let mut p = CardPool::from_entries(
-            vec![
-                entry(1, job, 1, 4),
-                entry(2, job, 1, 1),
-                entry(3, job, 1, 1),
-                entry(4, job, 1, 1),
-            ],
-            42,
+            (0..4)
+                .map(|i| entry((i + 1) as i64, job, 1, counts[i]))
+                .collect(),
+            rng.next_u64(),
         );
         p.unlock(1, job, 1);
-        let side = usize::from(job.is_some());
-        p.order.piles[side] = [0, 1, 0, 2, 0, 0, 3].into();
-        p.delete_by_card_id(20_001, if side == 0 { 3 } else { 2 });
-        let expected = if side == 0 {
-            vec![2, 3, 1, 4]
-        } else {
-            vec![2, 3, 1, 1, 4]
-        };
+        let before = p.order.piles[side].clone();
+        let target = rng.range(0, 4);
+        let del = rng.range(1, (counts[target] as usize) + 3) as i64;
+        let star_offset = (rng.range(0, 3) as i64) * 10_000;
+        p.delete_by_card_id((target as i64 + 1) + star_offset, del);
+
+        let mut skipped = 0i64;
+        let expected: Vec<i64> = before
+            .iter()
+            .filter_map(|&idx| {
+                if idx == target && skipped < del {
+                    skipped += 1;
+                    None
+                } else {
+                    Some((idx + 1) as i64)
+                }
+            })
+            .collect();
         for id in expected {
-            assert_eq!(p.draw_any(1, job, 1), Some(id));
+            assert_eq!(p.draw_any(1, job, 1), Some(id), "trial {trial}");
             check(&p);
         }
         assert_eq!(p.ordinary(1, job, 1), -1);
@@ -56,60 +347,44 @@ fn thinning_preserves_the_surviving_suffix_and_all_other_cards() {
 }
 
 #[test]
-fn mixed_draw_weights_survive_thinning_and_fallback_is_directional() {
-    let mut p = CardPool::from_entries(vec![entry(1, None, 1, 96), entry(2, Some(1), 1, 24)], 91);
-    p.unlock(1, Some(1), 1);
-    p.delete_by_card_id(1, 66);
-    p.delete_by_card_id(2, 23);
-    assert_eq!(p.order.added, [96, 24]);
-    for seed in 0..512 {
+fn prop_mixed_draw_weights_survive_thinning_and_fallback_is_directional() {
+    let mut rng = Prng(0xC4AD_9001_0003);
+    for trial in 0..32 {
+        let n_sect = rng.range(10, 80) as i64;
+        let n_job = rng.range(5, 40) as i64;
+        let mut p = CardPool::from_entries(
+            vec![entry(1, None, 1, n_sect), entry(2, Some(1), 1, n_job)],
+            rng.next_u64(),
+        );
+        p.unlock(1, Some(1), 1);
+        p.delete_by_card_id(1, rng.range(1, n_sect as usize) as i64);
+        p.delete_by_card_id(2, rng.range(1, n_job as usize) as i64);
+        assert_eq!(p.order.added, [n_sect as usize, n_job as usize]);
+        let total = (n_sect + n_job) as u64;
+        for seed in 0..64 {
+            let mut q = p.clone();
+            q.rng_state = seed + (trial as u64) * 100;
+            let roll = splitmix64(q.rng_state) % total;
+            assert_eq!(
+                q.ordinary(1, Some(1), 1),
+                if roll < n_sect as u64 { 1 } else { 2 }
+            );
+        }
+        // Directional fallbacks when each pile empties.
         let mut q = p.clone();
-        q.rng_state = seed;
-        let roll = splitmix64(q.rng_state) % 120;
-        assert_eq!(q.ordinary(1, Some(1), 1), if roll < 96 { 1 } else { 2 });
-    }
-    let mut q = p.clone();
-    q.delete_by_card_id(1, i64::MAX);
-    assert_eq!(q.draw(Some(1), None, 1), None);
-    assert_eq!(q.ordinary(1, Some(1), 1), 2);
-    p.delete_by_card_id(2, i64::MAX);
-    assert_eq!(p.job_slot(1, 1, 1), 1);
-    p.delete_by_card_id(1, i64::MAX);
-    assert_eq!(p.job_slot(1, 1, 1), -1);
-    check(&p);
-}
-
-#[test]
-fn mixed_at_realm_uses_both_piles_from_the_back_without_drawing_other_realms() {
-    let mut p = CardPool::from_entries(
-        vec![
-            entry(1, None, 1, 1),
-            entry(2, None, 5, 1),
-            entry(3, None, 5, 1),
-            entry(4, Some(1), 2, 1),
-            entry(5, Some(1), 5, 1),
-        ],
-        9,
-    );
-    p.unlock(1, Some(1), 5);
-    p.order.piles = [[1, 2, 0].into(), [4, 3].into()];
-    for seed in 0..32 {
-        let mut q = p.clone();
-        q.rng_state = seed;
-        let first = q.mixed_at_realm(5).unwrap();
-        assert_eq!(first, if splitmix64(seed) % 5 < 3 { 3 } else { 5 });
-        let mut drawn = [first, q.mixed_at_realm(5).unwrap(), q.mixed_at_realm(5).unwrap()];
-        drawn.sort_unstable();
-        assert_eq!(drawn, [2, 3, 5]);
-        assert_eq!(q.mixed_at_realm(5), None);
-        assert_eq!(q.order.piles[0], [0]);
-        assert_eq!(q.order.piles[1], [3]);
-        check(&q);
+        q.delete_by_card_id(1, i64::MAX);
+        assert_eq!(q.draw(Some(1), None, 1), None);
+        assert_eq!(q.ordinary(1, Some(1), 1), 2);
+        p.delete_by_card_id(2, i64::MAX);
+        assert_eq!(p.job_slot(1, 1, 1), 1);
+        p.delete_by_card_id(1, i64::MAX);
+        assert_eq!(p.job_slot(1, 1, 1), -1);
+        check(&p);
     }
 }
 
 #[test]
-fn restricted_draw_removes_just_the_random_matching_copy() {
+fn prop_restricted_draw_and_mixed_at_realm_exact_copy_removal() {
     let mut p = CardPool::from_entries(
         vec![
             entry(1, None, 1, 7),
@@ -137,138 +412,33 @@ fn restricted_draw_removes_just_the_random_matching_copy() {
         check(&q);
     }
     assert!(covered.iter().all(|&x| x));
-}
 
-#[test]
-fn job_selection_additions_sealing_and_two_breakthroughs() {
-    let mut p = CardPool::from_entries(
+    // mixed_at_realm takes from back of chosen pile and preserves non-target realms.
+    let mut m = CardPool::from_entries(
         vec![
-            entry(1, None, 1, 8),
-            entry(2, None, 1, 6),
-            entry(3, None, 3, 5),
-            entry(4, Some(1), 1, 8),
-            entry(5, Some(1), 2, 4),
-            entry(6, Some(2), 1, 3),
-            entry(7, Some(2), 2, 3),
-            entry(8, Some(2), 3, 3),
+            entry(1, None, 1, 1),
+            entry(2, None, 5, 1),
+            entry(3, None, 5, 1),
+            entry(4, Some(1), 2, 1),
+            entry(5, Some(1), 5, 1),
         ],
-        88,
+        9,
     );
-    p.unlock(1, None, 1);
-    let opening = p.order.piles[0].clone();
-    p.delete_by_card_id(4, 2);
-    p.unlock(1, Some(1), 1);
-    assert_eq!(p.order.piles[0], opening);
-    assert_eq!(p.order.added, [14, 8]);
-    p.add_copies(3, 2, None).unwrap();
-    p.delete_by_card_id(3, 3);
-    p.add_copies(2, 3, None).unwrap();
-    assert_eq!(p.order.added, [17, 8]);
-    assert_eq!(p.order.piles[0].iter().filter(|&&i| i == 0).count(), 8);
-    p.delete_by_card_id(1, i64::MAX);
-    assert_eq!(p.draw_filtered(None, None, 5, |c| c == 1 || c == 3), None);
-    p.unlock(1, Some(1), 2);
-    check(&p);
-    assert_eq!(p.order.added, [17, 12]);
-    p.unlock(1, Some(1), 3);
-    assert_eq!(p.order.added, [24, 12]);
-    assert_eq!(p.available(0), 0);
-    assert_eq!(p.available(2), 7);
-    p.abandon_job(1, 3);
-    p.unlock(1, Some(2), 3);
-    assert_eq!(p.order.added, [24, 18]);
-    assert_eq!(p.available(5), 0);
-    assert_eq!(p.available(6), 3);
-    assert_eq!(p.available(7), 3);
-    p.remove_realm(1);
-    p.add_copies(1, 1, None).unwrap();
-    assert_eq!(p.draw_filtered(None, None, 1, |_| true), Some(1));
-    check(&p);
-    let mut restored: CardPool = serde_json::from_slice(&serde_json::to_vec(&p).unwrap()).unwrap();
-    let mut cloned = p.clone();
-    for _ in 0..14 {
-        let id = p.ordinary(1, Some(2), 3);
-        assert_eq!(restored.ordinary(1, Some(2), 3), id);
-        assert_eq!(cloned.ordinary(1, Some(2), 3), id);
+    m.unlock(1, Some(1), 5);
+    m.order.piles = [[1, 2, 0].into(), [4, 3].into()];
+    for seed in 0..32 {
+        let mut q = m.clone();
+        q.rng_state = seed;
+        let first = q.mixed_at_realm(5).unwrap();
+        assert_eq!(first, if splitmix64(seed) % 5 < 3 { 3 } else { 5 });
+        let mut drawn = [first, q.mixed_at_realm(5).unwrap(), q.mixed_at_realm(5).unwrap()];
+        drawn.sort_unstable();
+        assert_eq!(drawn, [2, 3, 5]);
+        assert_eq!(q.mixed_at_realm(5), None);
+        assert_eq!(q.order.piles[0], [0]);
+        assert_eq!(q.order.piles[1], [3]);
+        check(&q);
     }
-    check(&restored);
-}
-
-#[test]
-fn additions_interleave_and_locked_stock_survives_a_seal() {
-    let mut p = CardPool::from_entries(
-        vec![
-            entry(1, None, 1, 5),
-            entry(2, None, 1, 4),
-            entry(3, Some(1), 2, 6),
-            entry(4, Some(2), 2, 8),
-            entry(34, None, 1, 0),
-        ],
-        43,
-    );
-    p.entries[4].sect = None;
-    p.unlock(1, Some(1), 1);
-    let before = p.order.piles[0].clone();
-    p.add_copies(34, 3, None).unwrap();
-    let mut old = p.order.piles[0].clone();
-    assert!(old.iter().skip(1).take(before.len() - 1).any(|&i| i == 4));
-    old.retain(|&i| i != 4);
-    assert_eq!(old, before);
-    p.unlock(1, Some(1), 2);
-    p.remove_realm(2);
-    assert_eq!(p.entries[3].remaining, 8); // Outside this seat's piles
-    assert!(!p.live_entries().any(|e| e.min_realm == 2));
-    assert_eq!(
-        p.draw_filtered(None, None, 5, |id| id == 3 || id == 4),
-        None
-    );
-    p.add_copies(4, 2, None).unwrap();
-    assert_eq!(p.available(3), 2);
-    assert_eq!(p.order.added, [12, 8]);
-    check(&p);
-}
-
-#[test]
-fn branching_resamples_hidden_order_from_the_same_stock() {
-    let mut p = CardPool::from_entries(
-        (1..=12)
-            .map(|i| entry(i, (i > 6).then_some(1), 1, 3))
-            .collect(),
-        42,
-    );
-    p.unlock(1, Some(1), 1);
-    p.delete_by_card_id(1, 2);
-    let mut q = p.clone();
-    for pile in &mut q.order.piles {
-        pile.make_contiguous().reverse();
-    }
-    let mut other = p.clone();
-    p.reseed(7);
-    q.reseed(7);
-    other.reseed(8);
-    assert_eq!(p.order.piles, q.order.piles);
-    assert_eq!(p.order.added, [18, 18]);
-    for side in 0..2 {
-        assert_ne!(p.order.piles[side], other.order.piles[side]);
-    }
-    check(&p);
-}
-
-#[test]
-fn breakthrough_shuffles_both_existing_piles() {
-    let mut p = CardPool::from_entries(
-        (1..=12)
-            .map(|i| entry(i, (i > 6).then_some(1), 1, 2))
-            .collect(),
-        7,
-    );
-    p.unlock(1, Some(1), 1);
-    let before = p.order.piles.clone();
-    p.unlock(1, Some(1), 2);
-    for (old, new) in before.iter().zip(&p.order.piles) {
-        assert_ne!(old, new);
-    }
-    check(&p);
 }
 
 #[test]

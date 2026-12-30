@@ -1056,169 +1056,122 @@ fn dream_great_return_pill_compares_hp_before_internal_injury_tick() {
     assert_eq!(state.p1.core.max_hp, 100);
 }
 
-#[test]
-fn turn_start_phase_table_keeps_documented_order() {
-    use super::flow::{TurnStartPhase, TURN_START_PHASES};
-    let index = |phase: TurnStartPhase| {
-        TURN_START_PHASES
+fn check_phase_order<T: Copy + PartialEq + std::fmt::Debug>(
+    table: &[T],
+    edges: &[(T, T)],
+    label: &str,
+) {
+    for (i, item) in table.iter().enumerate() {
+        assert!(!table[..i].contains(item), "{label}: duplicate {item:?}");
+    }
+    let idx = |phase: T| {
+        table
             .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
+            .position(|c| *c == phase)
+            .unwrap_or_else(|| panic!("{label}: missing {phase:?}"))
     };
-    assert!(
-        index(TurnStartPhase::TurnStartTuneEffects) < index(TurnStartPhase::TurnStartChanceHooks)
-    );
-    assert!(index(TurnStartPhase::TurnStartChanceHooks) < index(TurnStartPhase::NextTurnDefense));
-    assert!(index(TurnStartPhase::NextTurnDefense) < index(TurnStartPhase::InternalInjuryTick));
-    assert!(index(TurnStartPhase::TurnStartHealing) < index(TurnStartPhase::InternalInjuryTick));
-    assert!(index(TurnStartPhase::TurnStartHealing) < index(TurnStartPhase::DreamGreatReturnPill));
-    assert!(
-        index(TurnStartPhase::DreamGreatReturnPill) < index(TurnStartPhase::InternalInjuryTick)
-    );
-    assert!(index(TurnStartPhase::DefenseDecay) < index(TurnStartPhase::RonghuiTurnStart));
-    assert!(index(TurnStartPhase::NextTurnDefense) < index(TurnStartPhase::SpiritGatheringAnima));
-    assert!(
-        index(TurnStartPhase::SpiritGatheringAnima)
-            < index(TurnStartPhase::SpiritGatheringFormation)
-    );
-    assert!(
-        index(TurnStartPhase::SpiritGatheringFormation) < index(TurnStartPhase::RonghuiTurnStart)
-    );
-    assert!(index(TurnStartPhase::RonghuiTurnStart) < index(TurnStartPhase::TurnStartHealing));
-    assert!(
-        index(TurnStartPhase::MarkSpiritTurtleFootwork)
-            < index(TurnStartPhase::MirageRonghuiTurnStart)
-    );
-    assert!(
-        index(TurnStartPhase::MarkSpiritTurtleFootwork) < index(TurnStartPhase::BuffDurationTicks)
-    );
-    assert!(index(TurnStartPhase::BuffDurationTicks) < index(TurnStartPhase::DefenseDecay));
-    // 梦•水灵波澜临时加倍（OnTurnStarted :4493-4504，静气心法治疗 :9729-9731）
-    // 先于内伤 tick（:4273-4290 取值，:4545-4558 结算）：治疗先落（可能触顶），
-    // 再吃内伤（oracle：pa_1bbf4b84 cp[22]）。
-    assert!(
-        index(TurnStartPhase::DreamMirageTurnStartLate) < index(TurnStartPhase::InternalInjuryTick)
-    );
+    for &(before, after) in edges {
+        assert!(idx(before) < idx(after), "{label}: {before:?} !< {after:?}");
+    }
 }
 
 #[test]
-fn turn_end_phase_table_keeps_documented_hook_order() {
-    use super::flow::{TurnEndPhase, TURN_END_PHASES};
-    let index = |phase: TurnEndPhase| {
-        TURN_END_PHASES
-            .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
-    };
-    assert!(index(TurnEndPhase::Ronghui) < index(TurnEndPhase::MirageRonghui));
-    assert!(index(TurnEndPhase::MirageRonghui) < index(TurnEndPhase::Formations));
-    // Rejuvenation Tune remains within Formations so it opens the cap
-    // before Flower Maze as well (pa_df775d8d turn35).
-    assert!(index(TurnEndPhase::Formations) < index(TurnEndPhase::ThunderTune));
-    assert!(index(TurnEndPhase::ThunderTune) < index(TurnEndPhase::FlowerMaze));
-    assert!(index(TurnEndPhase::FlowerMaze) < index(TurnEndPhase::DreamBeforeWater));
-    assert!(index(TurnEndPhase::DreamBeforeWater) < index(TurnEndPhase::WaterMomentum));
-    assert!(index(TurnEndPhase::WaterMomentum) < index(TurnEndPhase::StatusDecay));
-    assert!(index(TurnEndPhase::StatusDecay) < index(TurnEndPhase::FengMoPhysique));
-    assert!(index(TurnEndPhase::FengMoPhysique) < index(TurnEndPhase::LedgerReset));
-}
-
-#[test]
-fn card_play_phase_table_keeps_documented_order() {
-    use super::flow::{CardPlayPhase, CARD_PLAY_PHASES};
-    let index = |phase: CardPlayPhase| {
-        CARD_PLAY_PHASES
-            .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
-    };
-    assert!(index(CardPlayPhase::PreflightResolution) < index(CardPlayPhase::PrepareTransaction));
-    assert!(index(CardPlayPhase::PrepareTransaction) < index(CardPlayPhase::ExternalRepeatSources));
-    assert!(index(CardPlayPhase::ExternalRepeatSources) < index(CardPlayPhase::PrimaryEffect));
-    assert!(index(CardPlayPhase::PrimaryEffect) < index(CardPlayPhase::SpiritFormationEcho));
-    assert!(index(CardPlayPhase::SpiritFormationEcho) < index(CardPlayPhase::FinishTransaction));
-}
-
-#[test]
-fn card_effect_phase_table_keeps_documented_order() {
-    use super::flow::{CardEffectPhase, CARD_EFFECT_PHASES};
-    let index = |phase: CardEffectPhase| {
-        CARD_EFFECT_PHASES
-            .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
-    };
-    assert!(index(CardEffectPhase::OpenInvocation) < index(CardEffectPhase::PlayCardEntry));
-    assert!(index(CardEffectPhase::PlayCardEntry) < index(CardEffectPhase::PreBodyHooks));
-    assert!(index(CardEffectPhase::PreBodyHooks) < index(CardEffectPhase::Body));
-    assert!(index(CardEffectPhase::Body) < index(CardEffectPhase::ActionAgain));
-    assert!(index(CardEffectPhase::ActionAgain) < index(CardEffectPhase::AfterCardHooks));
-    assert!(index(CardEffectPhase::AfterCardHooks) < index(CardEffectPhase::CloseInvocation));
-}
-
-#[test]
-fn before_execute_phase_table_keeps_documented_hook_order() {
-    use super::flow::{BeforeExecutePhase, BEFORE_EXECUTE_PHASES};
-    let index = |phase: BeforeExecutePhase| {
-        BEFORE_EXECUTE_PHASES
-            .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
-    };
-    assert!(
-        index(BeforeExecutePhase::XianMoBeforeStarHooks)
-            < index(BeforeExecutePhase::XianMoFirstUseBeforeStarHooks)
-    );
-    assert!(
-        index(BeforeExecutePhase::XianMoFirstUseBeforeStarHooks)
-            < index(BeforeExecutePhase::PendingNextBengQuanPhysique)
-    );
-    assert!(
-        index(BeforeExecutePhase::PendingNextBengQuanPhysique)
-            < index(BeforeExecutePhase::XingYiLian)
-    );
-    assert!(
-        index(BeforeExecutePhase::XianMoOnPlayCard)
-            < index(BeforeExecutePhase::FiveElementFormationBeforeCard)
-    );
-    assert!(
-        index(BeforeExecutePhase::XianMoOnPlayCard) < index(BeforeExecutePhase::BengMeiMindset)
-    );
-    assert!(index(BeforeExecutePhase::XingYuan) < index(BeforeExecutePhase::MuLingSanZhiYe));
-    assert!(
-        index(BeforeExecutePhase::MuLingSanZhiYe)
-            < index(BeforeExecutePhase::ClearActualDamageBeforeExecute)
-    );
-}
-
-#[test]
-fn after_card_phase_tables_keep_documented_hook_order() {
+fn phase_tables_satisfy_unique_documented_partial_orders() {
     use super::flow::{
-        AfterCardPhase, OrdinaryAfterCardPhase, AFTER_CARD_PHASES, ORDINARY_AFTER_CARD_PHASES,
+        AfterCardPhase, BeforeExecutePhase, CardEffectPhase, CardPlayPhase,
+        OrdinaryAfterCardPhase, TurnEndPhase, TurnStartPhase, AFTER_CARD_PHASES,
+        BEFORE_EXECUTE_PHASES, CARD_EFFECT_PHASES, CARD_PLAY_PHASES, ORDINARY_AFTER_CARD_PHASES,
+        TURN_END_PHASES, TURN_START_PHASES,
     };
-    let after_index = |phase: AfterCardPhase| {
-        AFTER_CARD_PHASES
-            .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
-    };
-    assert!(after_index(AfterCardPhase::EarlyCleanup) < after_index(AfterCardPhase::WanShiRuYiConversion));
-    assert!(after_index(AfterCardPhase::WanShiRuYiConversion) < after_index(AfterCardPhase::MarkAfterHooksPhase));
-    assert!(after_index(AfterCardPhase::MarkAfterHooksPhase) < after_index(AfterCardPhase::OrdinaryOnlyHooks));
-    assert!(after_index(AfterCardPhase::CommonAfterCardHooks) < after_index(AfterCardPhase::CuJuFeiXi));
-    assert!(after_index(AfterCardPhase::CuJuFeiXi) < after_index(AfterCardPhase::DreamMirageAdjacentHooks));
-    assert!(after_index(AfterCardPhase::DreamMirageAdjacentHooks) < after_index(AfterCardPhase::WoundedCardChase));
-    assert!(after_index(AfterCardPhase::WoundedCardChase) < after_index(AfterCardPhase::ClearAfterCardState));
-
-    let ordinary_index = |phase: OrdinaryAfterCardPhase| {
-        ORDINARY_AFTER_CARD_PHASES
-            .iter()
-            .position(|candidate| *candidate == phase)
-            .expect("phase must be present in the table")
-    };
-    assert!(
-        ordinary_index(OrdinaryAfterCardPhase::AfterAttackFormations)
-            < ordinary_index(OrdinaryAfterCardPhase::LingXuanBuXi)
+    check_phase_order(
+        &TURN_START_PHASES,
+        &[
+            (TurnStartPhase::TurnStartTuneEffects, TurnStartPhase::TurnStartChanceHooks),
+            (TurnStartPhase::TurnStartChanceHooks, TurnStartPhase::NextTurnDefense),
+            (TurnStartPhase::NextTurnDefense, TurnStartPhase::InternalInjuryTick),
+            (TurnStartPhase::TurnStartHealing, TurnStartPhase::InternalInjuryTick),
+            (TurnStartPhase::TurnStartHealing, TurnStartPhase::DreamGreatReturnPill),
+            (TurnStartPhase::DreamGreatReturnPill, TurnStartPhase::InternalInjuryTick),
+            (TurnStartPhase::DefenseDecay, TurnStartPhase::RonghuiTurnStart),
+            (TurnStartPhase::NextTurnDefense, TurnStartPhase::SpiritGatheringAnima),
+            (TurnStartPhase::SpiritGatheringAnima, TurnStartPhase::SpiritGatheringFormation),
+            (TurnStartPhase::SpiritGatheringFormation, TurnStartPhase::RonghuiTurnStart),
+            (TurnStartPhase::RonghuiTurnStart, TurnStartPhase::TurnStartHealing),
+            (TurnStartPhase::MarkSpiritTurtleFootwork, TurnStartPhase::MirageRonghuiTurnStart),
+            (TurnStartPhase::MarkSpiritTurtleFootwork, TurnStartPhase::BuffDurationTicks),
+            (TurnStartPhase::BuffDurationTicks, TurnStartPhase::DefenseDecay),
+            (TurnStartPhase::DreamMirageTurnStartLate, TurnStartPhase::InternalInjuryTick),
+        ],
+        "TURN_START_PHASES",
+    );
+    check_phase_order(
+        &TURN_END_PHASES,
+        &[
+            (TurnEndPhase::Ronghui, TurnEndPhase::MirageRonghui),
+            (TurnEndPhase::MirageRonghui, TurnEndPhase::Formations),
+            (TurnEndPhase::Formations, TurnEndPhase::ThunderTune),
+            (TurnEndPhase::ThunderTune, TurnEndPhase::FlowerMaze),
+            (TurnEndPhase::FlowerMaze, TurnEndPhase::DreamBeforeWater),
+            (TurnEndPhase::DreamBeforeWater, TurnEndPhase::WaterMomentum),
+            (TurnEndPhase::WaterMomentum, TurnEndPhase::StatusDecay),
+            (TurnEndPhase::StatusDecay, TurnEndPhase::FengMoPhysique),
+            (TurnEndPhase::FengMoPhysique, TurnEndPhase::LedgerReset),
+        ],
+        "TURN_END_PHASES",
+    );
+    check_phase_order(
+        &CARD_PLAY_PHASES,
+        &[
+            (CardPlayPhase::PreflightResolution, CardPlayPhase::PrepareTransaction),
+            (CardPlayPhase::PrepareTransaction, CardPlayPhase::ExternalRepeatSources),
+            (CardPlayPhase::ExternalRepeatSources, CardPlayPhase::PrimaryEffect),
+            (CardPlayPhase::PrimaryEffect, CardPlayPhase::SpiritFormationEcho),
+            (CardPlayPhase::SpiritFormationEcho, CardPlayPhase::FinishTransaction),
+        ],
+        "CARD_PLAY_PHASES",
+    );
+    check_phase_order(
+        &CARD_EFFECT_PHASES,
+        &[
+            (CardEffectPhase::OpenInvocation, CardEffectPhase::PlayCardEntry),
+            (CardEffectPhase::PlayCardEntry, CardEffectPhase::PreBodyHooks),
+            (CardEffectPhase::PreBodyHooks, CardEffectPhase::Body),
+            (CardEffectPhase::Body, CardEffectPhase::ActionAgain),
+            (CardEffectPhase::ActionAgain, CardEffectPhase::AfterCardHooks),
+            (CardEffectPhase::AfterCardHooks, CardEffectPhase::CloseInvocation),
+        ],
+        "CARD_EFFECT_PHASES",
+    );
+    check_phase_order(
+        &BEFORE_EXECUTE_PHASES,
+        &[
+            (BeforeExecutePhase::XianMoBeforeStarHooks, BeforeExecutePhase::XianMoFirstUseBeforeStarHooks),
+            (BeforeExecutePhase::XianMoFirstUseBeforeStarHooks, BeforeExecutePhase::PendingNextBengQuanPhysique),
+            (BeforeExecutePhase::PendingNextBengQuanPhysique, BeforeExecutePhase::XingYiLian),
+            (BeforeExecutePhase::XianMoOnPlayCard, BeforeExecutePhase::FiveElementFormationBeforeCard),
+            (BeforeExecutePhase::XianMoOnPlayCard, BeforeExecutePhase::BengMeiMindset),
+            (BeforeExecutePhase::XingYuan, BeforeExecutePhase::MuLingSanZhiYe),
+            (BeforeExecutePhase::MuLingSanZhiYe, BeforeExecutePhase::ClearActualDamageBeforeExecute),
+        ],
+        "BEFORE_EXECUTE_PHASES",
+    );
+    check_phase_order(
+        &AFTER_CARD_PHASES,
+        &[
+            (AfterCardPhase::EarlyCleanup, AfterCardPhase::WanShiRuYiConversion),
+            (AfterCardPhase::WanShiRuYiConversion, AfterCardPhase::MarkAfterHooksPhase),
+            (AfterCardPhase::MarkAfterHooksPhase, AfterCardPhase::OrdinaryOnlyHooks),
+            (AfterCardPhase::CommonAfterCardHooks, AfterCardPhase::CuJuFeiXi),
+            (AfterCardPhase::CuJuFeiXi, AfterCardPhase::DreamMirageAdjacentHooks),
+            (AfterCardPhase::DreamMirageAdjacentHooks, AfterCardPhase::WoundedCardChase),
+            (AfterCardPhase::WoundedCardChase, AfterCardPhase::ClearAfterCardState),
+        ],
+        "AFTER_CARD_PHASES",
+    );
+    check_phase_order(
+        &ORDINARY_AFTER_CARD_PHASES,
+        &[(OrdinaryAfterCardPhase::AfterAttackFormations, OrdinaryAfterCardPhase::LingXuanBuXi)],
+        "ORDINARY_AFTER_CARD_PHASES",
     );
 }
 

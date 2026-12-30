@@ -133,7 +133,7 @@ fn replace_receipt_jade_source_controls_the_live_draw_and_element_preference() {
     let s = &mut template.seats[0];
     s.level = 2;
     s.hand = vec![7_000_109];
-    s.grid = vec![7_000_009, 0, 0];
+    s.grid = vec![7_000_014, 0, 7_000_009, 7_000_001];
     s.chance = 2;
     s.xian_mo.armed_7081 = true;
     template.pools[0].as_mut().unwrap().unlock(3, s.career_id, 2);

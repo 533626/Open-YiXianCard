@@ -409,3 +409,88 @@ fn inconsistent_snapshots_and_invalid_batches_do_not_partially_apply() {
     s.max_hp = i64::MAX;
     assert!(s.run(&t, &[refine(D)]).is_err());
 }
+
+fn assert_dream_invariants(s: &Snapshot, base_exp: i64, fused: i64) {
+    assert!(s.coral >= 0 && s.exchanges >= 0);
+    assert!((1..=5).contains(&s.unlocked()));
+    if s.explored {
+        assert!(!s.ancient && matches!(s.round, 10 | 13 | 16));
+    }
+    let occupied = s.slots.iter().filter(|&&id| id != 0).count() as i64;
+    assert_eq!(s.exp, base_exp + occupied + fused);
+    let unique: std::collections::BTreeSet<i64> = s.drawn.iter().copied().collect();
+    assert_eq!(unique.len(), s.drawn.len());
+}
+
+#[test]
+fn prop_dream_state_machine_invariants_and_batch_atomicity() {
+    let t = table();
+    let materials = [C, 1_000_016, 1_000_026, 1_000_039, 1_000_042];
+    for seed_idx in 0..24_u64 {
+        let mut st = seed_idx.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
+        let mut pick = |n: usize| -> usize {
+            st = st.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            ((st >> 32) as usize) % n
+        };
+        let mut s = Snapshot::start(1, 4, 30, vec![D, C, 1_000_016, 1_000_026, 347]);
+        s.ancient = seed_idx % 2 == 1;
+        s.exchanges = 2;
+        let mut fused = 0_i64;
+        for _ in 0..48 {
+            assert_dream_invariants(&s, 4, fused);
+            let prev = s.clone();
+            match pick(8) {
+                0 if !s.hand.is_empty() => {
+                    let card = s.hand[pick(s.hand.len())];
+                    let slot = pick(2);
+                    s = s.run(&t, &[Store { card, slot }]).unwrap();
+                }
+                1 if s.slots[0] != 0 || s.slots[1] != 0 => {
+                    let slot = if s.slots[0] != 0 { 0 } else { 1 };
+                    s = s.run(&t, &[Retrieve { slot }]).unwrap();
+                }
+                2 => s = s.run(&t, &[SwapSlots]).unwrap(),
+                3 => {
+                    if let Ok(next_s) = s.run(&t, &[Fuse]) {
+                        fused += 1;
+                        s = next_s;
+                    }
+                }
+                4 if s.coral > 0 && !s.hand.is_empty() => {
+                    let reward = D + 10_000 * (s.unlocked() - 1);
+                    let card = s.hand[pick(s.hand.len())];
+                    if let Ok(next_s) = s.run(&t, &[Transform { card, reward }]) {
+                        assert_eq!(next_s.drawn.len(), prev.drawn.len() + 1);
+                        s = next_s;
+                    }
+                }
+                5 if !s.ancient && !s.explored && matches!(s.round, 10 | 13 | 16) => {
+                    let choice = if pick(2) == 0 { FREE_CHOICE } else { 333 };
+                    s = s.run(&t, &[Explore { menu: vec![333, 385], choice }]).unwrap();
+                    assert!(s.explored);
+                }
+                6 if s.exchanges > 0 => {
+                    if let Some(&card) = s.hand.iter().find(|&&id| dream(&t, id)) {
+                        let reward = materials[pick(materials.len())];
+                        s = s.run(&t, &[Exchange { card, reward }]).unwrap();
+                    }
+                }
+                _ => {
+                    let next_lv = (s.level + 1).min(5);
+                    s = s.run(&t, &[NextRound { level: Some(next_lv) }]).unwrap();
+                    assert!(!s.explored);
+                    assert_eq!(s.drawn, prev.drawn);
+                    if !s.ancient {
+                        assert_eq!(s.coral, prev.coral.min(3) + 1);
+                        assert_eq!(s.max_hp, prev.max_hp + (prev.coral - 3).max(0));
+                    } else {
+                        assert_eq!((s.coral, s.max_hp), (prev.coral, prev.max_hp));
+                    }
+                }
+            }
+            // Batch atomicity: valid op followed by invalid op must leave state untouched.
+            assert!(s.run(&t, &[SwapSlots, Retrieve { slot: 2 }]).is_err());
+        }
+        assert_dream_invariants(&s, 4, fused);
+    }
+}

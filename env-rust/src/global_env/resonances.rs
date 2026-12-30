@@ -224,7 +224,8 @@ impl MatchState {
                     .filter_map(|tag| tag.strip_prefix("element:"));
                 if let Some(first) = elements.next() {
                     if elements.all(|element| element == first) {
-                        self.resonance_element(seat, 1, &first.to_owned());
+                        let elem = first.to_string();
+                        self.resonance_element(seat, 1, &elem);
                     }
                 }
             }

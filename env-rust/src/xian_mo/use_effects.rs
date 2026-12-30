@@ -486,7 +486,7 @@ pub(crate) fn apply_new_active(
             }
             if bases.len() == 2 {
                 validate_pool_adds(pool.as_deref(), Some(table), &bases)?;
-                let pool = pool.as_deref_mut().expect("25014 pool validated");
+                let pool = pool.expect("25014 pool validated");
                 for base in bases {
                     pool.add_copies(base, copies, Some(table))?;
                 }

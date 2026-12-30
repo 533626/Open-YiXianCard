@@ -164,17 +164,14 @@ impl MatchState {
                     s.hand.push(id);
                 }
             }
-            match opening {
-                Some(114) => {
-                    self.seats[seat].blood_damage_counter = self
-                        .talents
-                        .as_ref()
-                        .and_then(|t| t.get(114))
-                        .and_then(|t| t.other_params.get(1))
-                        .copied()
-                        .ok_or_else(|| GlobalError::Unmodeled("missing 114 initial count".into()))?;
-                }
-                _ => {}
+            if let Some(114) = opening {
+                self.seats[seat].blood_damage_counter = self
+                    .talents
+                    .as_ref()
+                    .and_then(|t| t.get(114))
+                    .and_then(|t| t.other_params.get(1))
+                    .copied()
+                    .ok_or_else(|| GlobalError::Unmodeled("missing 114 initial count".into()))?;
             }
             let hand = self.seats[seat].hand.clone();
             let grid = self.seats[seat].grid.clone();

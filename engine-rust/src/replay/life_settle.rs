@@ -248,6 +248,21 @@ pub fn settle_battle_life(inputs: &LifeSettleInputs<'_>) -> Option<LifeSettleOut
 mod tests {
     use super::*;
 
+    struct LifeRng(u64);
+
+    impl LifeRng {
+        fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            self.0 >> 32
+        }
+        fn i64_range(&mut self, lo: i64, hi: i64) -> i64 {
+            lo + (self.next_u64() % (hi - lo + 1) as u64) as i64
+        }
+        fn bit(&mut self, num: u64, den: u64) -> bool {
+            self.next_u64() % den < num
+        }
+    }
+
     fn side<'a>(
         talents: &'a [i64],
         temp: &'a BTreeMap<String, i64>,
@@ -289,246 +304,270 @@ mod tests {
     }
 
     #[test]
-    fn base_small_gap_round_over_9() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 40;
-        p2.battle_end_hp = 28;
-        let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
-        assert_eq!(out.detail.base_damage, 12 + 1 + 3);
-        assert_eq!(out.dealt_signed, 16);
-        assert_eq!(out.final_life, FinalLife { p1: 100, p2: 84 });
-    }
+    fn prop_base_damage_monotonicity_caps_and_modifiers() {
+        let mut rng = LifeRng(0x11FE_5E77_1E01);
+        for _ in 0..600 {
+            let round = rng.i64_range(1, 25);
+            let gap = rng.i64_range(0, 220);
+            let fast = rng.bit(1, 3);
+            let fate_21 = rng.bit(1, 3);
+            let xm_2011 = rng.bit(1, 3);
 
-    #[test]
-    fn base_large_gap_caps_extra() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 100;
-        p2.battle_end_hp = -50;
-        let out = settle_battle_life(&inputs(10, 2, p1, p2)).unwrap();
-        assert_eq!(out.detail.base_damage, 10 + 5 + (2 + 5));
-        assert_eq!(out.final_life.p2, 100 - 22);
-    }
-
-    #[test]
-    fn base_early_round_minus_one() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 5;
-        p2.battle_end_hp = 3;
-        let out = settle_battle_life(&inputs(7, 2, p1, p2)).unwrap();
-        assert_eq!(out.detail.base_damage, 7 + 1 + 1 - 1);
-        assert_eq!(out.dealt_signed, 8);
-    }
-
-    #[test]
-    fn winner_reductions_floor_at_one() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[21], &[2011], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 5;
-        p2.battle_end_hp = 3;
-        let out = settle_battle_life(&inputs(1, 2, p1, p2)).unwrap();
-        assert_eq!(out.detail.base_damage, 1);
-        let mut q1 = side(&[], &t, &[21], &[], &t, &t);
-        let mut q2 = side(&[], &t, &[], &[], &t, &t);
-        q1.battle_end_hp = 40;
-        q2.battle_end_hp = 28;
-        let out = settle_battle_life(&inputs(12, 2, q1, q2)).unwrap();
-        assert_eq!(out.detail.base_damage, 15);
-    }
-
-    #[test]
-    fn cini_then_halve_order() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[45], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 109;
-        p2.battle_end_hp = 0;
-        p2.battle_end_ci_nian_qu = 4;
-        let out = settle_battle_life(&inputs(7, 3, p1, p2)).unwrap();
-        assert_eq!(out.detail.base_damage, 16);
-        assert_eq!(out.dealt_signed, 6);
-        assert_eq!(out.final_life.p2, 94);
-    }
-
-    #[test]
-    fn longlin_cap_and_survival_to_one() {
-        let t = BTreeMap::new();
-        let mut tt = BTreeMap::new();
-        tt.insert("65".to_string(), 1);
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[27, 65], &tt, &[], &[], &t, &t);
-        p1.battle_end_hp = 60;
-        p2.battle_end_hp = -10;
-        p2.battle_end_temp_life = 18;
-        let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
-        assert_eq!(out.dealt_signed, 17);
-        assert_eq!(out.final_life.p2, 1);
-        assert_eq!(out.detail.survival_talent, Some(65));
-    }
-
-    #[test]
-    fn jiangsha_immunity_needs_temp_count() {
-        let t = BTreeMap::new();
-        let mut tt = BTreeMap::new();
-        tt.insert("105".to_string(), 1);
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[105], &tt, &[], &[], &t, &t);
-        p1.battle_end_hp = 50;
-        p2.battle_end_hp = 0;
-        let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
-        assert_eq!(out.dealt_signed, 0);
-        assert!(out.detail.jiangsha_105);
-    }
-
-    #[test]
-    fn jiangsha_without_count_does_not_trigger() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[105], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 50;
-        p2.battle_end_hp = 0;
-        let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
-        assert!(!out.detail.jiangsha_105);
-        assert_eq!(out.dealt_signed, 20);
-    }
-
-    #[test]
-    fn mirror_loser_keeps_temp_life() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 50;
-        p2.battle_end_hp = 0;
-        p2.is_mirror = true;
-        p2.battle_end_temp_life = 77;
-        let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
-        assert_eq!(out.dealt_signed, 20);
-        assert_eq!(out.detail.actual_dealt, 0);
-        assert_eq!(out.final_life.p2, 77);
-    }
-
-    #[test]
-    fn resonance_106_flag_immunity() {
-        let t = BTreeMap::new();
-        let mut flags = BTreeMap::new();
-        flags.insert("106".to_string(), 2);
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &flags);
-        p1.battle_end_hp = 50;
-        p2.battle_end_hp = 0;
-        p2.talent_resonance_id = Some(106);
-        let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
-        assert_eq!(out.dealt_signed, 0);
-    }
-
-    #[test]
-    fn armed_modes_and_inputs() {
-        let t = BTreeMap::new();
-        let mk = || {
-            let mut p1 = side(&[], &t, &[], &[], &t, &t);
-            let mut p2 = side(&[], &t, &[], &[], &t, &t);
-            p1.battle_end_hp = 50;
-            p2.battle_end_hp = 0;
-            (p1, p2)
-        };
-        for mode in [13, 121, 16, 14, 11] {
-            let (p1, p2) = mk();
-            assert!(
-                settle_battle_life(&inputs(12, mode, p1, p2)).is_none(),
-                "mode {mode}"
+            let d = cal_base_damage(round, gap, fast, fate_21, xm_2011);
+            assert!(d >= 1, "base damage must stay positive: r={round} gap={gap}");
+            // Monotone in hp_gap.
+            let d_next = cal_base_damage(round, gap + 1, fast, fate_21, xm_2011);
+            assert!(d_next >= d, "non-monotone in hp_gap at r={round} gap={gap}");
+            // Large gap saturates once ceil((gap - 20) / 10) hits 2 + round / 2.
+            let cap_gap = 20 + 10 * (2 + round / 2);
+            assert_eq!(
+                cal_base_damage(round, cap_gap, fast, fate_21, xm_2011),
+                cal_base_damage(round, cap_gap + rng.i64_range(1, 500), fast, fate_21, xm_2011)
             );
+            // Early round -1, fast *3/2, and winner reductions floored at 1.
+            let plain = cal_base_damage(round, gap, false, false, false);
+            assert_eq!(LifeSettleDetail::base_for_normal_round(round, gap), plain);
+            assert_eq!(LifeSettleDetail::base_for_normal_round(round, -gap), plain);
+            assert_eq!(
+                cal_base_damage(round, gap, true, false, false),
+                plain * 3 / 2
+            );
+            let scaled = if fast { plain * 3 / 2 } else { plain };
+            let after_21 = if fate_21 { (scaled - 1).max(1) } else { scaled };
+            let expected = if xm_2011 { (after_21 - 1).max(1) } else { after_21 };
+            assert_eq!(d, expected);
+            // Round 9 vs 10 discontinuity at small gap (<=20): +2 (round +1 and dropping -1).
+            if gap <= 20 {
+                assert_eq!(
+                    cal_base_damage(10, gap, false, false, false)
+                        - cal_base_damage(9, gap, false, false, false),
+                    2
+                );
+            }
         }
-        let (p1, p2) = mk();
-        let mut no_round = inputs(12, 2, p1, p2);
-        no_round.round = None;
-        assert!(settle_battle_life(&no_round).is_none());
-        let mut shi = BTreeMap::new();
-        shi.insert("10030".to_string(), 1);
-        let (p1, _) = mk();
-        let (_, mut p2s) = mk();
-        p2s.permanent_buff_temp_datas = &shi;
-        assert!(settle_battle_life(&inputs(12, 2, p1, p2s)).is_none());
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn ref_loser_outcome(
+        base: i64,
+        round: i64,
+        l_mirror: bool,
+        l_cini: i64,
+        l_res: Option<i64>,
+        l_talents: &[i64],
+        l_temp: &BTreeMap<String, i64>,
+        l_perms: &BTreeMap<String, i64>,
+        l_flags: &BTreeMap<String, i64>,
+        l_pre: i64,
+        l_temp_life: i64,
+    ) -> (i64, i64, Option<i64>, bool) {
+        if l_mirror {
+            return (base, l_temp_life, None, false);
+        }
+        let mut dmg = base;
+        if l_cini > 0 && dmg > 0 {
+            dmg = (dmg - l_cini).max(1);
+        }
+        if l_res == Some(84) && round >= 6 && dmg > 0 {
+            dmg = (dmg - 2).max(1);
+        }
+        if l_talents.contains(&27) {
+            dmg = dmg.min(20);
+        }
+        if l_talents.contains(&45) && dmg > 0 && dmg % 2 == 0 {
+            dmg /= 2;
+        }
+        let res_immune = match l_res {
+            Some(27) => temp_count(l_flags, 27) & 1 != 0,
+            Some(106) => temp_count(l_flags, 106) & 2 != 0,
+            _ => false,
+        };
+        if res_immune {
+            return (0, l_temp_life, None, false);
+        }
+        let can_surv = l_pre > 0 && dmg >= l_temp_life;
+        let surv = [7_i64, 65, 83, 154]
+            .into_iter()
+            .find(|&id| can_surv && l_talents.contains(&id) && temp_count(l_temp, id) > 0);
+        let tyhs = temp_count(l_perms, BUFF_TIAN_YAN_HUA_SHEN) > 0 && can_surv;
+        if surv.is_some() || tyhs {
+            (l_temp_life - 1, 1, surv.or(Some(354)), false)
+        } else if l_talents.contains(&105) && dmg >= 15 && temp_count(l_temp, 105) > 0 {
+            (0, l_temp_life, None, true)
+        } else {
+            (dmg, l_temp_life - dmg, None, false)
+        }
+    }
+
+    fn assert_settle_swap_symmetry(req: &LifeSettleInputs<'_>, out: &LifeSettleOutcome) {
+        let mut swapped = req.clone();
+        std::mem::swap(&mut swapped.p1, &mut swapped.p2);
+        swapped.winner_side = match req.winner_side {
+            PlayerSide::P1 => PlayerSide::P2,
+            PlayerSide::P2 => PlayerSide::P1,
+        };
+        let out_swapped = settle_battle_life(&swapped).unwrap();
+        assert_eq!(out_swapped.detail, out.detail);
+        assert_eq!(out_swapped.dealt_signed, -out.dealt_signed);
+        assert_eq!(
+            out_swapped.final_life,
+            FinalLife { p1: out.final_life.p2, p2: out.final_life.p1 }
+        );
     }
 
     #[test]
-    fn zhan_bai_arms() {
-        let t = BTreeMap::new();
-        let mut zb = BTreeMap::new();
-        zb.insert("20040".to_string(), 3);
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &zb, &t);
-        p1.battle_end_hp = 50;
-        p2.battle_end_hp = 0;
-        assert!(settle_battle_life(&inputs(12, 2, p1, p2)).is_none());
+    fn prop_settle_life_pipeline_priority_and_symmetry() {
+        let mut rng = LifeRng(0x11FE_5E77_1E02);
+        let survival_ids = [7_i64, 65, 83, 154];
+
+        for trial in 0..700 {
+            let round = rng.i64_range(1, 22);
+            let game_mode = [2, 3, 17][rng.i64_range(0, 2) as usize];
+            let ranked = rng.bit(1, 2);
+            let winner_side = if rng.bit(1, 2) { PlayerSide::P1 } else { PlayerSide::P2 };
+            let loser_hp = rng.i64_range(-40, 40);
+            let hp_gap = rng.i64_range(0, 160);
+            let winner_hp = loser_hp + hp_gap;
+
+            let w_fate = if rng.bit(1, 4) { vec![21] } else { vec![] };
+            let w_xm = if rng.bit(1, 4) { vec![2011] } else { vec![] };
+            let mut w_talents = Vec::new();
+            let mut w_temp = BTreeMap::new();
+            if rng.bit(1, 3) {
+                let sid = survival_ids[rng.i64_range(0, 3) as usize];
+                w_talents.push(sid);
+                if rng.bit(2, 3) { w_temp.insert(sid.to_string(), 1); }
+            }
+            let (w_pre, w_temp_life, w_mirror) =
+                (rng.i64_range(0, 100), rng.i64_range(-20, 100), rng.bit(1, 6));
+
+            let mut l_talents = Vec::new();
+            let (mut l_temp, mut l_perms, mut l_flags) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
+            if rng.bit(1, 3) { l_talents.push(27); }
+            if rng.bit(1, 3) { l_talents.push(45); }
+            if rng.bit(1, 3) {
+                let sid = survival_ids[rng.i64_range(0, 3) as usize];
+                l_talents.push(sid);
+                if rng.bit(2, 3) { l_temp.insert(sid.to_string(), rng.i64_range(0, 2)); }
+            }
+            if rng.bit(1, 4) { l_perms.insert(BUFF_TIAN_YAN_HUA_SHEN.to_string(), 1); }
+            if rng.bit(1, 3) {
+                l_talents.push(105);
+                if rng.bit(2, 3) { l_temp.insert("105".to_string(), rng.i64_range(0, 2)); }
+            }
+            let l_res = match rng.i64_range(0, 5) {
+                0 => Some(84),
+                1 => { l_flags.insert("27".to_string(), rng.i64_range(0, 3)); Some(27) }
+                2 => { l_flags.insert("106".to_string(), rng.i64_range(0, 3)); Some(106) }
+                _ => None,
+            };
+            let l_pre = if ranked && rng.bit(1, 5) { 0 } else { rng.i64_range(1, 100) };
+            let (l_temp_life, l_mirror, l_cini) =
+                (rng.i64_range(-20, 60), rng.bit(1, 6), rng.i64_range(0, 8));
+
+            let empty = BTreeMap::new();
+            let mut w_side = side(&w_talents, &w_temp, &w_fate, &w_xm, &empty, &empty);
+            w_side.is_mirror = w_mirror;
+            w_side.pre_battle_life = Some(w_pre);
+            w_side.battle_end_temp_life = w_temp_life;
+            w_side.battle_end_hp = winner_hp;
+
+            let mut l_side = side(&l_talents, &l_temp, &[], &[], &l_perms, &l_flags);
+            l_side.is_mirror = l_mirror;
+            l_side.pre_battle_life = Some(l_pre);
+            l_side.talent_resonance_id = l_res;
+            l_side.battle_end_temp_life = l_temp_life;
+            l_side.battle_end_hp = loser_hp;
+            l_side.battle_end_ci_nian_qu = l_cini;
+
+            let (p1, p2) = match winner_side {
+                PlayerSide::P1 => (w_side.clone(), l_side.clone()),
+                PlayerSide::P2 => (l_side.clone(), w_side.clone()),
+            };
+            let mut req = inputs(round, game_mode, p1, p2);
+            req.ranked_server_rules = ranked;
+            req.winner_side = winner_side;
+
+            let out = settle_battle_life(&req).unwrap_or_else(|| panic!("trial {trial}: None"));
+            let base = cal_base_damage(round, hp_gap, game_mode == GAME_MODE_FAST, !w_fate.is_empty(), !w_xm.is_empty());
+            assert_eq!(out.detail.base_damage, base);
+
+            let (exp_dealt, exp_loser_end, exp_surv, exp_js) = ref_loser_outcome(
+                base, round, l_mirror, l_cini, l_res, &l_talents, &l_temp, &l_perms, &l_flags, l_pre, l_temp_life,
+            );
+            let w_revive = !w_mirror && w_pre > 0 && w_temp_life <= 0
+                && survival_ids.iter().any(|&id| w_talents.contains(&id) && temp_count(&w_temp, id) > 0);
+            let exp_winner_end = if w_revive { 1 } else { w_temp_life };
+
+            assert_eq!((out.detail.survival_talent, out.detail.jiangsha_105), (exp_surv, exp_js), "trial {trial}");
+            assert_eq!(out.detail.actual_dealt, if l_mirror { 0 } else { exp_dealt }, "trial {trial}");
+            let (exp_p1, exp_p2, exp_signed) = match winner_side {
+                PlayerSide::P1 => (exp_winner_end, exp_loser_end, exp_dealt),
+                PlayerSide::P2 => (exp_loser_end, exp_winner_end, -exp_dealt),
+            };
+            assert_eq!(out.final_life, FinalLife { p1: exp_p1, p2: exp_p2 }, "trial {trial}");
+            assert_eq!(out.dealt_signed, exp_signed, "trial {trial}");
+            if l_pre == 0 { assert_eq!(out.detail.survival_talent, None); }
+            assert_settle_swap_symmetry(&req, &out);
+        }
     }
 
     #[test]
-    fn resonance_immunity_beats_survival() {
-        let t = BTreeMap::new();
-        let mut tt = BTreeMap::new();
-        tt.insert("7".to_string(), 1);
-        let mut flags = BTreeMap::new();
-        flags.insert("27".to_string(), 1);
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[7], &tt, &[], &[], &t, &flags);
-        p1.battle_end_hp = 50;
-        p2.battle_end_hp = 0;
-        p2.battle_end_temp_life = 5;
-        p2.talent_resonance_id = Some(27);
-        let out = settle_battle_life(&inputs(12, 2, p1, p2)).unwrap();
-        assert_eq!(out.dealt_signed, 0);
-        assert_eq!(out.final_life.p2, 5);
-        assert_eq!(out.detail.survival_talent, None);
-    }
+    fn prop_settle_life_fail_closed_domains() {
+        let mut rng = LifeRng(0x11FE_5E77_1E03);
+        let empty = BTreeMap::new();
+        let unsupported_modes = [11, 13, 14, 16, 121];
+        for _ in 0..120 {
+            let round = rng.i64_range(1, 20);
+            let mut p1 = side(&[], &empty, &[], &[], &empty, &empty);
+            let mut p2 = side(&[], &empty, &[], &[], &empty, &empty);
+            p1.battle_end_hp = rng.i64_range(20, 100);
+            p2.battle_end_hp = rng.i64_range(-20, 19);
 
-    #[test]
-    fn pre_zero_loser_arms() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 50;
-        p2.battle_end_hp = 0;
-        p2.pre_battle_life = Some(0);
-        assert!(settle_battle_life(&inputs(12, 2, p1, p2)).is_none());
-    }
+            // Unsupported game modes.
+            let bad_mode = unsupported_modes[rng.i64_range(0, 4) as usize];
+            assert!(settle_battle_life(&inputs(round, bad_mode, p1.clone(), p2.clone())).is_none());
 
-    #[test]
-    fn ranked_zero_start_still_reduces_damage_but_cannot_revive() {
-        let t = BTreeMap::new();
-        let charges = BTreeMap::from([("7".to_string(), 1)]);
-        let mut winner = side(&[], &t, &[], &[], &t, &t);
-        let mut loser = side(&[7, 45], &charges, &[], &[], &t, &t);
-        winner.battle_end_hp = 12;
-        loser.pre_battle_life = Some(0);
-        loser.battle_end_temp_life = 0;
-        let mut battle = inputs(12, 3, loser, winner);
-        battle.winner_side = PlayerSide::P2;
-        assert!(settle_battle_life(&battle).is_none());
-        battle.ranked_server_rules = true;
-        let result = settle_battle_life(&battle).unwrap();
-        assert_eq!(result.detail.base_damage, 16);
-        assert_eq!(result.dealt_signed, -8);
-        assert_eq!(result.final_life.p1, -8);
-        assert_eq!(result.detail.survival_talent, None);
-        battle.p1.pre_battle_life = None;
-        assert!(settle_battle_life(&battle).is_none());
-    }
+            // Missing round / mode / pre_battle_life.
+            let mut req = inputs(round, 2, p1.clone(), p2.clone());
+            req.round = None;
+            assert!(settle_battle_life(&req).is_none());
+            req.round = Some(round);
+            req.game_mode = None;
+            assert!(settle_battle_life(&req).is_none());
+            req.game_mode = Some(2);
+            req.p1.pre_battle_life = None;
+            assert!(settle_battle_life(&req).is_none());
+            req.p1.pre_battle_life = Some(100);
+            req.p2.pre_battle_life = None;
+            assert!(settle_battle_life(&req).is_none());
 
-    #[test]
-    fn fast_mode_scales_base() {
-        let t = BTreeMap::new();
-        let mut p1 = side(&[], &t, &[], &[], &t, &t);
-        let mut p2 = side(&[], &t, &[], &[], &t, &t);
-        p1.battle_end_hp = 40;
-        p2.battle_end_hp = 28;
-        let out = settle_battle_life(&inputs(12, 17, p1, p2)).unwrap();
-        assert_eq!(out.detail.base_damage, 16 * 3 / 2);
+            // Negative or non-ranked zero pre_battle_life on loser.
+            req.p2.pre_battle_life = Some(-rng.i64_range(1, 20));
+            assert!(settle_battle_life(&req).is_none());
+            req.p2.pre_battle_life = Some(0);
+            req.ranked_server_rules = false;
+            assert!(settle_battle_life(&req).is_none());
+
+            // Negative HP gap (winner HP < loser HP).
+            let mut neg_gap = inputs(round, 2, p1.clone(), p2.clone());
+            neg_gap.p1.battle_end_hp = neg_gap.p2.battle_end_hp - rng.i64_range(1, 30);
+            assert!(settle_battle_life(&neg_gap).is_none());
+
+            // Unmodeled permanent buffs (10030, 20040) and missing resonance 27/106 flags.
+            for buff in [BUFF_SHI_TAN_ZHI_JUAN, BUFF_ZHAN_BAI_SHAO_KOU] {
+                let mut perms = BTreeMap::new();
+                perms.insert(buff.to_string(), rng.i64_range(1, 5));
+                let mut l = p2.clone();
+                l.permanent_buff_temp_datas = &perms;
+                assert!(settle_battle_life(&inputs(round, 2, p1.clone(), l)).is_none());
+            }
+            for res_id in [27, 106] {
+                let mut l = p2.clone();
+                l.talent_resonance_id = Some(res_id);
+                assert!(settle_battle_life(&inputs(round, 2, p1.clone(), l)).is_none());
+            }
+        }
     }
 
     #[test]
