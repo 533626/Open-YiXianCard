@@ -217,22 +217,26 @@ pub fn apply_transform_cooldown(
         }
         23074 => {
             let table = cards_required(cards, 23074)?;
-            let pool = pool_required(pool, 23074)?;
-            if hand.is_empty() {
+            let slots: Vec<_> = hand.iter().enumerate()
+                .filter_map(|(i, &c)| (1..=5).contains(&table.realm(c)).then_some(i))
+                .collect();
+            if slots.is_empty() {
                 return Err(GlobalError::IllegalAction(
-                    "xianmo 23074 needs a non-empty hand".into(),
+                    "xianmo 23074 needs a hand card with a realm".into(),
                 ));
             }
-            let slot = rng.below(hand.len());
+            let slot = slots[rng.below(slots.len())];
             let source_realm = table.realm(hand[slot]);
-            if let Some(picked) = pick_pool_entry(
-                pool,
-                |e, info| e.min_realm == source_realm && info.name.contains("火灵"),
-                table,
-                rng,
-            ) {
-                hand[slot] = picked;
+            // S10 化炎 generates a same-realm face without debiting draw stock.
+            let faces = table.star1_ids_where(|c| {
+                c.realm == source_realm && c.sect == Some(3) && c.subcategory == 0
+                    && !c.hidden && c.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+                    && c.name.contains("火灵")
+            });
+            if faces.is_empty() {
+                return Err(GlobalError::IllegalAction("xianmo 23074 has no same-realm fire card".into()));
             }
+            hand[slot] = faces[rng.below(faces.len())];
             state.counters.insert(strategy_id, round as i64);
             Ok(())
         }

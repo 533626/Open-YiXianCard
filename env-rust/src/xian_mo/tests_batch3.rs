@@ -436,7 +436,22 @@ fn use_23074_and_26003_transforms() {
         )
         .unwrap();
         assert_eq!(hand.len(), 3);
-        assert_eq!(hand.iter().filter(|&&c| c == 7000009).count(), 1);
+        assert_eq!(hand.iter().filter(|&&c| matches!(c, 7000009 | 7000010)).count(), 1);
+        assert_eq!(pool.entries[0].remaining, 4);
+        for (source, realm) in [(7010068, 1), (2000013, 5)] {
+            let mut state = held_state(23074);
+            let mut empty = pool_with(vec![]);
+            let mut h = vec![source];
+            use_with(
+                &t, &mut state, 12, 23074, &mut chance, &mut life, &mut extra, &mut h,
+                &mut exp, &mut grid, Some(&mut empty), Some(&cards), None, 5, 3,
+                &mut crate::offers::OfferRng::new(2),
+            ).unwrap();
+            assert_eq!(cards.realm(h[0]), realm);
+            assert_eq!(crate::cards::card_star(h[0]), 1);
+            assert!(cards.get(h[0]).unwrap().name.contains("火灵"));
+            assert_eq!(state.counters[&23074], 12);
+        }
         let mut s2 = held_state(23074);
         let mut hand2: Vec<i64> = Vec::new();
         let mut pool2 = pool_with(vec![entry(7000009, Some(3), None, 1, 4)]);
