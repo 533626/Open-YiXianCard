@@ -66,7 +66,7 @@
 //!   name cards (五行刺, …) carry no single `所属五行`, so they
 //!   are not in the candidate set and cannot match the
 //!   same-element preference. The element is the name token;
-//!   grid[0] with no element token yields no preference.
+//!   skip empty and non-element slots until the first match.
 //!
 //! Trait predicates operate on names, then sample a physical copy from
 //! the eligible portion of the active piles.
@@ -197,6 +197,11 @@ pub fn trait_prefers_yuanying(id: i64) -> bool {
 /// is not a five-element card).
 pub fn wuxing_element_index(info: &CardInfo) -> Option<usize> {
     WUXING_TOKENS.iter().position(|t| info.name.contains(t))
+}
+
+/// 五行璞玉, 五行传承 and 五行大师 use the first elemental card in play order.
+pub(crate) fn first_grid_element(grid: &[i64], table: &crate::cards::CardTable) -> Option<usize> {
+    grid.iter().find_map(|&id| table.get(id).and_then(wuxing_element_index))
 }
 
 pub fn is_wuxing_card(info: &CardInfo) -> bool {
@@ -463,12 +468,7 @@ pub(crate) fn apply_trait_cooldown(
     let pool = pool_required(pool, strategy_id)?;
     *exp -= 1;
     let element = if strategy_id == 15004 {
-        grid
-            .first()
-            .copied()
-            .filter(|&c| c != 0)
-            .and_then(|c| table.get(c))
-            .and_then(wuxing_element_index)
+        first_grid_element(grid, table)
     } else {
         None
     };

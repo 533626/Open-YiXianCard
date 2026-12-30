@@ -558,7 +558,7 @@ fn refine_product_fires_shared_hooks_and_special_cards_4_31_33_34_35_46_321() {
 }
 
 #[test]
-fn replace_7000109_prefers_grid0_wuxing_and_card_421_refines_ronghui() {
+fn replace_7000109_prefers_first_element_and_card_421_refines_ronghui() {
     let mut m = audit_s10(9311, Some(3_000_001));
     let cards = m.cards.as_deref().unwrap();
     assert_eq!(crate::cards::replace_chance_gain(cards, 35), 0);
@@ -571,7 +571,7 @@ fn replace_7000109_prefers_grid0_wuxing_and_card_421_refines_ronghui() {
     let fire_card = audit_find_card(&m, |id, c| {
         crate::cards::card_star(id) == 1 && crate::cards::is_refinable_normal(cards_ref, id) && !c.hidden && c.name.contains("火灵")
     });
-    m.seats[0].grid = vec![fire_card, 0, 0];
+    m.seats[0].grid = vec![0, 7_000_014, fire_card, 7_000_003];
     m.seats[0].hand = vec![7_000_109];
     m.seats[0].chance = 2;
     m.phase = GamePhase::Arrange;
@@ -581,7 +581,7 @@ fn replace_7000109_prefers_grid0_wuxing_and_card_421_refines_ronghui() {
     assert_eq!(
         crate::xian_mo::wuxing_element_index(cards.get(replaced).unwrap()),
         crate::xian_mo::wuxing_element_index(cards.get(fire_card).unwrap()),
-        "Card 7000109 must draw a WuXing card matching grid[0]'s element"
+        "Card 7000109 must draw the first element after blank and non-element cards"
     );
 
     let ronghui = audit_find_card(&m, |id, c| {
@@ -590,6 +590,21 @@ fn replace_7000109_prefers_grid0_wuxing_and_card_421_refines_ronghui() {
     m.seats[0].hand = vec![421, ronghui];
     m.step(0, GlobalAction::Refine { hand_index: 0 }).unwrap();
     assert_eq!(m.seats[0].hand, vec![ronghui + 10_000]);
+}
+
+#[test]
+fn refine_31_skips_non_elements_and_gaps_before_the_first_element() {
+    let mut m = audit_s10(9313, Some(3_000_001));
+    audit_unlock(&mut m, 3, Some(1), 5);
+    m.phase = GamePhase::Arrange;
+    m.seats[0].grid = vec![7_000_111, 0, 0, 0, 0, 0, 7_010_029, 7_000_009];
+    m.seats[0].hand = vec![31];
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    let cards = m.cards.as_deref().unwrap();
+    assert_eq!(m.seats[0].hand.len(), 2);
+    assert!(m.seats[0].hand.iter().all(|&id| {
+        cards.realm(id) >= 3 && cards.get(id).unwrap().name.contains("水灵")
+    }));
 }
 
 #[test]

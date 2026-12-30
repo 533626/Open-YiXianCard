@@ -314,7 +314,7 @@ impl MatchState {
             // 触类旁通 excludes the painter even if another career obtained it.
             pool.draw_gift_other_career(Some(4), 2, level)
         } else if desc.contains("随机获得1张[五行]牌") {
-            let preferred_elem = grid0_wuxing(&self.seats[seat], table);
+            let preferred_elem = crate::xian_mo::first_grid_element(&self.seats[seat].grid, table);
             let personal = (self.config.season_mechanism == NO_SEASON_MECHANISM)
                 .then_some((sect, career));
             draw_wuxing_cards(pool, table, personal, 1, preferred_elem, true, 1)

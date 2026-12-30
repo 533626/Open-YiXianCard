@@ -1421,6 +1421,7 @@ pub use round::{
     normal_effr_counter_value,
 };
 pub use trait_draws::wuxing_element_index;
+pub(crate) use trait_draws::first_grid_element;
 pub(crate) use transforms::{apply_post_battle_7011_with_frenzy, transform_34001};
 pub use transforms::{
     apply_post_battle_7011, apply_post_battle_7038, apply_transform_active,

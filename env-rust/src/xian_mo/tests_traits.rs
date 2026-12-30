@@ -334,7 +334,7 @@ fn cooldown_draws_prefer_yuanying_and_enforce_cooldown() {
 }
 
 #[test]
-fn cooldown_15004_matches_grid0_element() {
+fn cooldown_15004_matches_first_element() {
     let t = tables();
     let cards = card_table();
     let wood = find_id_by_name(&cards, "木灵•芽");
@@ -353,24 +353,19 @@ fn cooldown_15004_matches_grid0_element() {
     assert_eq!(wuxing_element_index(cards.get(plain).unwrap()), None);
     assert!(is_wuxing_card(cards.get(wood).unwrap()));
     assert!(!is_wuxing_card(cards.get(plain).unwrap()));
+    assert_eq!(crate::xian_mo::first_grid_element(&[0, plain, wood, fire], &cards), Some(1));
+    assert_eq!(crate::xian_mo::first_grid_element(&[plain, 0], &cards), None);
 
     {
         let mut state = held_state(15004);
         state.counters.remove(&15004);
         let mut pool = pool_for_sect(3);
-        for e in pool.entries.iter_mut() {
-            if let Some(info) = cards.get(e.card_id) {
-                if is_wuxing_card(info) && wuxing_element_index(info) != Some(1) {
-                    e.remaining = 0;
-                }
-            }
-        }
         let mut chance = 3;
         let mut life = 100;
         let mut extra = 0;
         let mut hand: Vec<i64> = Vec::new();
         let mut exp = 5;
-        let mut grid: Vec<i64> = vec![wood];
+        let mut grid: Vec<i64> = vec![plain, 0, wood, fire];
         let mut rng = crate::offers::OfferRng::new(1);
         use_trait(
             &t, &mut state, 5, 15004, &mut chance, &mut life, &mut extra, &mut hand,

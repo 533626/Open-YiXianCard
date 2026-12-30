@@ -1302,7 +1302,7 @@ impl MatchState {
                 }
                 if crate::cards::base_id(card) == 31 {
                     let count = table.get(card).and_then(|c| c.other_params.first().copied()).unwrap_or(2).max(0) as usize;
-                    let pref_elem = super::xianmo_hooks::grid0_wuxing(s, table);
+                    let pref_elem = crate::xian_mo::first_grid_element(&s.grid, table);
                     let personal = s.talent_pool(self.config.season_mechanism);
                     if let Some(Some(pool)) = self.pools.get_mut(seat) {
                         s.hand.extend(super::xianmo_hooks::draw_wuxing_cards(pool, table, personal, 3, pref_elem, true, count));
