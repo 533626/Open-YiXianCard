@@ -736,6 +736,9 @@ pub struct XianMoState {
     /// reselect talents, without granting another set of realm bonuses.
     #[serde(default)]
     pub retrain_through_36004: i64,
+    /// 10002 reopens one realm. Unlike 36004, 183 still checks physique.
+    #[serde(default)]
+    pub scroll_repick_pending: bool,
     /// 4045 `下{otherParams[0]}次通过道韵预感获得牌时`: remaining
     /// DaoYun charges consumed on receipt, not on a deferred selection.
     #[serde(default)]

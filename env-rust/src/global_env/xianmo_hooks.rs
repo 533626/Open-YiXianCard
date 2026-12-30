@@ -1184,6 +1184,7 @@ impl MatchState {
         let s = &mut self.seats[seat];
         s.talents.pop();
         s.level -= 1;
+        s.xian_mo.scroll_repick_pending = true;
         s.talent_candidates = candidates;
         s.xian_mo.counters.insert(strategy_id, used + 1);
         self.apply_mandatory_talents(seat);

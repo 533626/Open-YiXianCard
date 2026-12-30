@@ -1422,6 +1422,7 @@ impl MatchState {
             s.talent_candidates.clear();
             s.sword_embryo_choices.clear();
             s.xian_mo.sword_repick_armed = false;
+            s.xian_mo.scroll_repick_pending = false;
             s.xian_mo.retrain_through_36004 = level;
             s.xian_mo.counters.insert(strategy_id, 1);
             s.level = 1;

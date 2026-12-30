@@ -276,7 +276,9 @@ impl MatchState {
                 }
             }
             GlobalAction::SelectTalent { choice_index } => {
-                let retraining = self.seats[seat].level < self.seats[seat].xian_mo.retrain_through_36004;
+                let s = &self.seats[seat];
+                let pill_retraining = s.level < s.xian_mo.retrain_through_36004;
+                let retraining = pill_retraining || s.xian_mo.scroll_repick_pending;
                 if !retraining && self.upgrades_dream_cards(seat) && self.cards.is_none() {
                     return Err(GlobalError::Unmodeled(
                         "dream breakthrough upgrade needs an attached card table".into(),
@@ -425,7 +427,8 @@ impl MatchState {
                 }
                 let s = &mut self.seats[seat];
                 // Check the pre-payment threshold even when exp also qualifies.
-                if !retraining && s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
+                // 10002 still pays 183 on a qualifying re-pick (r-10836d14e0ec7b2e, step 244).
+                if !pill_retraining && s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
                     self.xianmo.as_deref(), &s.xian_mo, s.level, &self.levels,
                 ).is_some_and(|need| s.breakthrough_inputs(self.xianmo.as_deref()).1 >= need) {
                     s.extra_max_hp += 1;
@@ -956,6 +959,7 @@ impl MatchState {
                 }
                 if retraining {
                     let s = &mut self.seats[seat];
+                    s.xian_mo.scroll_repick_pending = false;
                     s.xian_mo.next_breakthrough_reduction = 0;
                     if s.level == s.xian_mo.retrain_through_36004 {
                         s.xian_mo.retrain_through_36004 = 0;
