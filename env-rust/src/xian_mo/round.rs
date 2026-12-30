@@ -254,21 +254,6 @@ pub fn fire_round_start_in_context(
         *chance += super::op_param(tables, 23037, 0, 2);
         state.bonus23037_round = round;
     }
-    {
-        let mut due: Vec<i64> = Vec::new();
-        let mut keep: Vec<(i64, u32)> = Vec::new();
-        for (card, due_round) in state.pending_grants.drain(..) {
-            if due_round <= round {
-                due.push(card);
-            } else {
-                keep.push((card, due_round));
-            }
-        }
-        state.pending_grants = keep;
-        for card in due {
-            hand.push(card);
-        }
-    }
     if state.pet8006_round != round && state.held().contains(&8006) {
         super::transforms::apply_8006_round_start(state, hand, grid, rng);
         state.pet8006_round = round;
@@ -651,6 +636,22 @@ pub fn fire_round_start_in_context(
             *exp -= 1;
             hand.push(card);
             state.temp_datas.insert(*id, 1);
+        }
+    }
+    // S10 r-0aaa41e6077a8e9a R13: both 25008 grants precede the 7106 gift.
+    {
+        let mut due: Vec<i64> = Vec::new();
+        let mut keep: Vec<(i64, u32)> = Vec::new();
+        for (card, due_round) in state.pending_grants.drain(..) {
+            if due_round <= round {
+                due.push(card);
+            } else {
+                keep.push((card, due_round));
+            }
+        }
+        state.pending_grants = keep;
+        for card in due {
+            hand.push(card);
         }
     }
     if held.contains(&31006) && state.temp_datas.get(&31006) != Some(&1)
