@@ -101,6 +101,100 @@ fn breakthrough_innate_element_follows_both_copies_of_the_realm_grant() {
 }
 
 #[test]
+fn breakthrough_inheritance_separates_matching_path_and_dao_yun_grants() {
+    let mut m = baijia_draw_match(3);
+    m.phase = GamePhase::TalentSelect;
+    let s = &mut m.seats[0];
+    s.level = 3;
+    s.exp = 36;
+    s.talents = vec![109, 110, 111];
+    s.innate_element = Some("water".into());
+    s.talent_candidates = vec![20073];
+    s.xian_mo.strategies = vec![strategy_pick(23015)];
+    s.xian_mo.temp_arr_datas.insert(23015, vec![7000007, 7000029]);
+    s.daoyun_owed.push(7000030);
+    s.xian_mo.daoyun_pending.push(7000030);
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let s = &m.seats[0];
+    let cards = m.cards.as_ref().unwrap();
+    assert_eq!(s.exp, 35);
+    assert_eq!(s.hand.len(), 5);
+    assert_eq!(s.hand[0], 7000030);
+    assert!(s.hand[1..3].iter().all(|&c| cards.get(c).unwrap().name.contains("金灵")));
+    assert_eq!(s.hand[3], 7000030);
+    assert!(cards.get(s.hand[4]).unwrap().name.contains("水灵"));
+}
+
+#[test]
+fn breakthrough_dao_yun_precedes_innate_body_but_follows_selection() {
+    let mut m = baijia_draw_match(2);
+    m.phase = GamePhase::TalentSelect;
+    let s = &mut m.seats[0];
+    s.level = 3;
+    s.exp = 36;
+    s.talents = vec![37];
+    s.talent_candidates = vec![20117];
+    s.daoyun_owed.push(4000059);
+    s.xian_mo.daoyun_pending.push(4000059);
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let hand = &m.seats[0].hand;
+    let cards = m.cards.as_ref().unwrap();
+    assert_eq!(hand.len(), 5);
+    assert!(hand[..3].iter().all(|&c| cards.get(c).unwrap().name.contains('雷')));
+    assert_eq!(hand[3], 4000059);
+    assert_eq!(cards.realm(hand[4]), 4);
+}
+
+#[test]
+fn breakthrough_dao_yun_precedes_dragon_wing_and_sword_lesson() {
+    let base = baijia_draw_match(1);
+    for (starter, level, dao, tail) in [(24, 4, 1000042, 2), (189, 3, 1000038, 1), (266, 3, 10000042, 1)] {
+        let mut m = if starter == 266 { baijia_draw_match(4) } else { base.clone() };
+        m.phase = GamePhase::TalentSelect;
+        let s = &mut m.seats[0];
+        s.level = level;
+        s.exp = 55;
+        s.talents = vec![starter];
+        s.talent_candidates = vec![(level - 1) * 10000 + 4];
+        if starter == 189 {
+            s.wujian_cards[1] = 1000035;
+        }
+        s.daoyun_owed.push(dao);
+        s.xian_mo.daoyun_pending.push(dao);
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        let hand = &m.seats[0].hand;
+        assert_eq!(hand.len(), level as usize + tail);
+        assert_eq!(hand[level as usize - 1], dao);
+        if starter == 189 {
+            assert_eq!(hand.last(), Some(&1000035));
+        } else if starter == 266 {
+            assert_eq!(hand.last(), Some(&381));
+            assert_eq!(m.seats[0].exp, 54);
+        }
+    }
+}
+
+#[test]
+fn breakthrough_dao_yun_then_original_sword_then_additional_lesson() {
+    let mut m = baijia_draw_match(1);
+    m.phase = GamePhase::TalentSelect;
+    let s = &mut m.seats[0];
+    s.level = 3;
+    s.exp = 36;
+    s.talents = vec![189, 191, 190];
+    s.talent_candidates = vec![192];
+    s.wujian_cards[1] = 1000035;
+    s.daoyun_owed = vec![1000039, 1000035];
+    s.xian_mo.wujian_pending.push(1000039);
+    s.xian_mo.daoyun_pending.push(1000035);
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let s = &m.seats[0];
+    assert_eq!(s.hand, [1000035, 1000035, 1000039]);
+    assert!(s.daoyun_owed.is_empty() && s.xian_mo.wujian_pending.is_empty());
+    assert!(s.xian_mo.daoyun_pending.is_empty());
+}
+
+#[test]
 fn baijia_natural_voucher_uses_only_the_career_slot() {
     let base = baijia_draw_match(1);
     let deal = |season, round, level, roll, career, count| {

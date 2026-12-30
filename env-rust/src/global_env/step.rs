@@ -540,6 +540,12 @@ impl MatchState {
                                 s.hand.push(pool.ordinary(sect, s.career_id, new_level));
                             }
                         }
+                        // 道途 cards arrive before the selected talent. A matching
+                        // deferred 道韵 card is a separate, later grant.
+                        crate::xian_mo::grant_realm_gated_cards(
+                            &tables, &mut s.xian_mo, new_level, self.cards.as_deref(),
+                            &mut s.hand, &mut s.exp,
+                        )?;
                     }
                 }
                 if let Some(table) = &self.talents {
@@ -839,6 +845,28 @@ impl MatchState {
                             s.hand.push(seal);
                         }
                     }
+                    // Deliver pending 道韵 after selection, before starting talent grants.
+                    let mut extra_lessons = Vec::new();
+                    if let Some(ct) = &self.cards {
+                        let level = self.seats[seat].level;
+                        let (due, keep): (Vec<i64>, Vec<i64>) = self.seats[seat]
+                            .daoyun_owed
+                            .iter()
+                            .partition(|&&c| ct.realm(c) <= level);
+                        self.seats[seat].daoyun_owed = keep;
+                        let s = &mut self.seats[seat];
+                        for card in due {
+                            if let Some(i) = s.xian_mo.wujian_pending.iter().position(|&id| id == card) {
+                                s.xian_mo.wujian_pending.remove(i);
+                                extra_lessons.push(card);
+                            } else if let Some(i) = s.xian_mo.daoyun_pending.iter().position(|&id| id == card) {
+                                s.xian_mo.daoyun_pending.remove(i);
+                                s.grant_daoyun(card);
+                            } else {
+                                s.hand.push(card);
+                            }
+                        }
+                    }
                     if self.seats[seat].level >= 5
                         && table.held_has_talent_id(&self.seats[seat].talents.clone(), 24)
                     {
@@ -860,6 +888,25 @@ impl MatchState {
                             if ct.contains(381) {
                                 s.hand.push(381);
                             }
+                        }
+                    }
+                    if let Some(element) = &self.seats[seat].innate_element {
+                        let tag = format!("element:{element}");
+                        let prev_realm = self.seats[seat].level - 1;
+                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                            let traits = &self.card_traits;
+                            let drawn = pool.draw_talent(personal, |cid| {
+                                traits
+                                    .get(&crate::cards::base_id(cid))
+                                    .map(|ts| ts.contains(&tag))
+                                    .unwrap_or(false)
+                                    && self
+                                        .cards
+                                        .as_ref()
+                                        .map(|ct| ct.realm(cid) >= prev_realm)
+                                        .unwrap_or(false)
+                            });
+                            self.seats[seat].hand.push(drawn.unwrap_or(-1));
                         }
                     }
                     let bt = crate::talents::breakthrough_effects(
@@ -934,6 +981,11 @@ impl MatchState {
                             self.seats[seat].wujian_cards[(lvl - 3) as usize] = 0;
                         }
                     }
+                    // Later lessons (e.g. 190) follow the original sword for this realm.
+                    for card in extra_lessons {
+                        let grant = self.seats[seat].lesson_grant(self.cards.as_deref(), card);
+                        self.seats[seat].hand.push(grant);
+                    }
                     crate::talents::transform_on_breakthrough(
                         table, self.cards.as_deref(), &mut self.seats[seat],
                     );
@@ -965,28 +1017,9 @@ impl MatchState {
                     return Ok(StepResult { seat, phase: self.phase, reward: 0.0, done: false });
                 }
                 if let Some(ct) = &self.cards {
-                    let level = self.seats[seat].level;
-                    let (due, keep): (Vec<i64>, Vec<i64>) = self.seats[seat]
-                        .daoyun_owed
-                        .iter()
-                        .partition(|&&c| ct.realm(c) <= level);
-                    self.seats[seat].daoyun_owed = keep;
                     let s = &mut self.seats[seat];
-                    for card in due {
-                        let grant = if let Some(i) = s.xian_mo.wujian_pending.iter().position(|&id| id == card) {
-                            s.xian_mo.wujian_pending.remove(i);
-                            s.lesson_grant(Some(ct), card)
-                        } else if let Some(i) = s.xian_mo.daoyun_pending.iter().position(|&id| id == card) {
-                            s.xian_mo.daoyun_pending.remove(i);
-                            s.grant_daoyun(card);
-                            continue;
-                        } else {
-                            card
-                        };
-                        s.hand.push(grant);
-                    }
                     crate::xian_mo::deliver_scrolls(
-                        &mut s.xian_mo, level, self.pools.get_mut(seat).and_then(Option::as_mut),
+                        &mut s.xian_mo, s.level, self.pools.get_mut(seat).and_then(Option::as_mut),
                         Some(ct), &mut s.hand, &mut s.exp,
                     )?;
                 }
@@ -1074,42 +1107,6 @@ impl MatchState {
                 }
                 if self.seats[seat].xian_mo.held().contains(&26004) {
                     self.seats[seat].xian_mo.counters.insert(26004, 0);
-                }
-                if self.held_xianmo_has(seat, "GetManyCardsOnRound") {
-                    let tables = self.xianmo.clone().expect("GetMany tables pre-validated");
-                    let level = self.seats[seat].level;
-                    let cards = self.cards.clone();
-                    let s = &mut self.seats[seat];
-                    crate::xian_mo::grant_realm_gated_cards(
-                        &tables,
-                        &mut s.xian_mo,
-                        level,
-                        cards.as_deref(),
-                        &mut s.hand,
-                        &mut s.exp,
-                    )?;
-                }
-                // 先天五行 follows the selected inheritance, 道韵 and 道途 grants.
-                if self.talents.is_some() {
-                    if let Some(element) = &self.seats[seat].innate_element {
-                        let tag = format!("element:{element}");
-                        let prev_realm = self.seats[seat].level - 1;
-                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            let traits = &self.card_traits;
-                            let drawn = pool.draw_talent(personal, |cid| {
-                                traits
-                                    .get(&crate::cards::base_id(cid))
-                                    .map(|ts| ts.contains(&tag))
-                                    .unwrap_or(false)
-                                    && self
-                                        .cards
-                                        .as_ref()
-                                        .map(|ct| ct.realm(cid) >= prev_realm)
-                                        .unwrap_or(false)
-                            });
-                            self.seats[seat].hand.push(drawn.unwrap_or(-1));
-                        }
-                    }
                 }
                 let parent = picked % 10_000;
                 if let Some(choice) = crate::offers::sword_effects(parent).iter().position(|&id| id == picked) {
