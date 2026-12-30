@@ -152,6 +152,33 @@ fn misc_s10_23043_temp_reflects_only_the_latest_qualified_victory() {
 }
 
 #[test]
+fn misc_s10_study_replay_ai_contributes_but_does_not_receive_grants() {
+    let mut m = audit_s10(19007, None);
+    m.round = 7;
+    for (seat, id) in [19001, 19001, 19002, 19002, 19002, 19003, 19004, 19002]
+        .into_iter()
+        .enumerate()
+    {
+        hold_xianmo(&mut m, seat, id);
+        m.seats[seat].xian_mo.strategies[0].id = if seat == 7 { 3 } else { 6 };
+        m.seats[seat].replay_ai = matches!(seat, 1 | 5);
+    }
+    let stock = |s: &SeatState| (s.life, s.chance, s.extra_max_hp, s.exp, s.hand.len());
+    let before: Vec<_> = m.seats.iter().map(stock).collect();
+    m.fire_1900_grants().unwrap();
+    m.fire_1900_grants().unwrap();
+    for (seat, s) in m.seats.iter().enumerate() {
+        let (life, chance, hp, exp, count) = before[seat];
+        if s.replay_ai {
+            assert_eq!(stock(s), before[seat]);
+        } else {
+            assert_eq!(stock(s), (life + 4, chance + 3, hp + 1, exp - 1, count + 1));
+            assert_eq!(s.hand.last(), Some(&5_020_003));
+        }
+    }
+}
+
+#[test]
 fn misc_s10_1900_series_mixes_fresh_contributors_with_older_recipients() {
     let mut m = audit_s10(9497, Some(1_000_001));
     m.round = 6;

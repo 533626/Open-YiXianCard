@@ -1057,7 +1057,7 @@ impl MatchState {
     }
 
     /// 19001..=19004 逍遥修行 next-round grants: at the round after a
-    /// 19xxx selection, every alive seat holding any 19xxx receives
+    /// 19xxx selection, each surviving non-replay-AI holder receives
     /// each newly activated effect (`+op[0]` life / chance /
     /// extra_max_hp, or `-1 exp` + one `5020003`) once per alive seat
     /// that newly selected it on `round - 1` (proved across all 4 IDs
@@ -1086,7 +1086,8 @@ impl MatchState {
             return Ok(());
         }
         for seat in &mut self.seats {
-            if seat.eliminated || seat.life <= 0 {
+            // Native replay AI picks still contribute to the counts above.
+            if seat.eliminated || seat.life <= 0 || seat.replay_ai {
                 continue;
             }
             let holder = seat
