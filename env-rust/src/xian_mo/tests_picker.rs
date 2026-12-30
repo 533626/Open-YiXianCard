@@ -396,6 +396,23 @@ fn career_pickers_enumerate_realm_gated_career_cards() {
 }
 
 #[test]
+fn painter_extras_do_not_exceed_yuanying_at_realm_four() {
+    let t = tables();
+    let cards = card_table();
+    for seed in 0..12 {
+        let mut state = held_state(21004);
+        use_with(&t, &mut state, 9, 21004, &mut 100, &mut vec![], &mut 30, &mut [],
+            None, Some(&cards), Some(1), 4, &mut crate::offers::OfferRng::new(seed)).unwrap();
+        let pick = state.pending_card_pick.unwrap();
+        let extras: Vec<_> = pick.candidates.iter().map(|c| cards.get(*c).unwrap())
+            .filter(|card| card.career != Some(4)).collect();
+        assert_eq!(extras.len(), 6);
+        assert!(extras.iter().all(|card| card.realm == 4));
+        assert_eq!(pick.candidates.len(), 18);
+    }
+}
+
+#[test]
 fn pool_pickers_sample_and_remove_from_pool() {
     let t = tables();
     let cards = card_table();
@@ -617,6 +634,32 @@ fn owned_copy_pickers_grant_level1_copies() {
             Err(GlobalError::IllegalAction(_))
         ));
         assert_eq!(exp, 5, "failed use does not pay");
+    }
+}
+
+#[test]
+fn transform_career_menu_can_return_the_same_card_after_payment() {
+    let t = tables();
+    let cards = card_table();
+    for (source, mut expected) in [
+        (3_000_001, vec![3_000_001, 3_000_002, 3_000_003]),
+        (2_010_011, vec![2_010_010, 2_010_011, 2_010_012]),
+    ] {
+        let mut state = held_state(18005);
+        let mut life = 100;
+        let mut hand = vec![source];
+        use_with(&t, &mut state, 12, 18005, &mut life, &mut hand, &mut 5, &mut [],
+            None, Some(&cards), None, 5, &mut crate::offers::OfferRng::new(1)).unwrap();
+        let menu = &state.pending_card_pick.as_ref().unwrap().candidates;
+        let pos = menu.iter().position(|c| *c == source).unwrap();
+        let mut actual = menu.clone();
+        actual.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(actual, expected);
+        assert!(hand.is_empty());
+        apply_card_pick(&mut state, pos, &mut hand, None).unwrap();
+        assert_eq!(hand, [source]);
+        assert_eq!(life, 97);
     }
 }
 

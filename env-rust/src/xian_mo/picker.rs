@@ -559,6 +559,9 @@ pub fn apply_picker_use(
                 .into_iter()
                 .filter(|&c| {
                     crate::cards::card_star(c) == 1
+                    // YuanYing menus have six YuanYing extras, not HuaShen cards.
+                    // Keep the existing high-realm preference at earlier levels.
+                    && (level < 4 || table.realm(c) <= level)
                     && table.get(c).is_some_and(|i| i.career != Some(4) && regular_career(i))
                 })
                 .collect();
@@ -687,7 +690,8 @@ pub fn apply_picker_use(
             let all: Vec<i64> = table_ids_sorted(table)
                 .into_iter()
                 .filter(|&c| {
-                    c != lost
+                    // A career-card transform can offer the sacrificed card again.
+                    (c != lost || lost_info.career.is_some())
                         && crate::cards::card_star(c) == crate::cards::card_star(lost)
                         && table.realm(c) == table.realm(lost)
                         && table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
