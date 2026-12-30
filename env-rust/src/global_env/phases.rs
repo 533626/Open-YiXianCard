@@ -237,7 +237,7 @@ impl MatchState {
                 }
             }
             let s = &mut self.seats[seat];
-            let hand_for_natural_draws = s.hand.len()
+            let hand_for_natural_draws = grants_from
                 .saturating_sub(std::mem::take(&mut s.battle_field_grants));
             let paid_field_grants = std::mem::take(&mut s.battle_field_base_grants);
             if let Some(ct) = &self.cards {

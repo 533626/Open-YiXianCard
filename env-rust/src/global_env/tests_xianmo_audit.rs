@@ -1031,3 +1031,51 @@ fn eligibility_s10_fork_does_not_invent_past_visits_or_rewrite_custom_rounds() {
     template.sanitize_clone_for_seat(0, 9824).unwrap();
     assert_eq!(template.seats[1].xian_mo.npc_display, [(9, 1), (5, 4), (3, 5)]);
 }
+
+#[test]
+fn round_start_grants_do_not_falsely_trip_natural_hand_cap() {
+    let mut m = audit_s10(9830, Some(1_000_003));
+    m.round = 11;
+    m.seats[0].round = 11;
+    m.seats[0].talent_resonance_id = Some(118);
+    m.seats[0].extra_draw_per_round = 1;
+    let cap = m.effective_hand_cap_for_seat(0);
+    m.seats[0].hand = vec![1_000_001; cap];
+    let exp_before = m.seats[0].exp;
+    let (sect, job) = crate::levels::natural_draws(m.round, m.seats[0].career_id.is_some());
+    m.phase = GamePhase::RoundSettle;
+    m.settle_round().unwrap();
+    assert_eq!(m.seats[0].exp - exp_before, 2);
+    assert!(m.seats[0].hand.len() >= cap + 1 + sect + job);
+}
+
+#[test]
+fn refine_31_and_321_record_s10_granted_cards() {
+    let mut m = audit_s10(9831, Some(3_000_001));
+    audit_unlock(&mut m, 3, Some(1), 4);
+    m.seats[0].level = 3;
+    m.seats[0].grid = vec![7_000_001, 0, 0, 0];
+    m.seats[0].hand = vec![31, 321];
+    m.phase = GamePhase::Arrange;
+    m.step(0, GlobalAction::RefineProduct { hand_index: 1 }).unwrap();
+    assert!(m.seats[0].xian_mo.seen_base_cards.contains(&7_000_001));
+    m.seats[0].xian_mo.seen_base_cards.clear();
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    assert!(!m.seats[0].xian_mo.seen_base_cards.is_empty());
+}
+
+#[test]
+fn init_swords_without_pool_excludes_hidden_and_other_sect_swords() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let tables = crate::tables::EnvTables::load_fixed(&root).unwrap();
+    let mut seat = SeatState::new(ProfileId::new(1_000_003, 5).unwrap());
+    MatchState::init_swords(&mut seat, &tables.cards, 9832, 0, None);
+    for &cid in &seat.wujian_cards {
+        assert_ne!(cid, 0);
+        let info = tables.cards.get(cid).unwrap();
+        assert!(!info.hidden);
+        assert_eq!(info.subcategory, 0);
+        assert!(info.owner.is_none());
+        assert_eq!(info.sect, Some(1));
+    }
+}

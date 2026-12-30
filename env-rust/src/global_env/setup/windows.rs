@@ -34,9 +34,12 @@ impl MatchState {
         player: &mut crate::global_env::SeatState, cards: &crate::cards::CardTable,
         seed: u64, seat: usize, pool: Option<&crate::card_pool::CardPool>,
     ) {
+        let sect = player.profile.character_id / 1_000_000;
         let swords = match pool {
-            Some(p) => Self::personal_swords(p, player.profile.character_id / 1_000_000),
-            None => cards.star1_ids_where(|c| c.name.contains('剑')),
+            Some(p) => Self::personal_swords(p, sect),
+            None => cards.star1_ids_where(|c| {
+                !c.hidden && c.subcategory == 0 && c.owner.is_none() && c.sect == Some(sect) && c.name.contains('剑')
+            }),
         };
         for (i, slot) in player.wujian_cards.iter_mut().enumerate() {
             let level = 3 + i as i64;

@@ -1338,13 +1338,18 @@ impl MatchState {
                     let pref_elem = crate::xian_mo::first_grid_element(&s.grid, table);
                     let personal = s.talent_pool(self.config.season_mechanism);
                     if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                        s.hand.extend(super::xianmo_hooks::draw_wuxing_cards(pool, table, personal, 3, pref_elem, true, count));
+                        for c in super::xianmo_hooks::draw_wuxing_cards(pool, table, personal, 3, pref_elem, true, count) {
+                            s.hand.push(c);
+                            s.xian_mo.note_card(c);
+                        }
                     }
                 }
                 if crate::cards::base_id(card) == 321 {
                     s.exp -= 1;
                     if let Some(&first) = s.grid.first().filter(|&&c| c != 0) {
-                        s.hand.push(crate::cards::base_id(first));
+                        let copied = crate::cards::base_id(first);
+                        s.hand.push(copied);
+                        s.xian_mo.note_card(copied);
                     }
                 }
                 let upgrades = crate::cards::random_upgrade_count(table, card);
