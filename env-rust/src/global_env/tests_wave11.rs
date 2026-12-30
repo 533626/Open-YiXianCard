@@ -681,7 +681,10 @@ fn wave11_10002_talent_repick_and_16001_career_reselect() {
 
 #[test]
 fn wave11_picker_resolve_extras() {
-    let mut m = attached(11016);
+    let mut cfg = config(11016);
+    cfg.season_mechanism = XIAN_MO_SEASON_MECHANISM;
+    cfg.roster[0] = ProfileId::new(1_000_006, 1).unwrap();
+    let mut m = attach_wave11(cfg);
     hold(&mut m, 0, 7015);
     m.step(0, GlobalAction::UseXianMo { strategy_id: 7015 })
         .unwrap();

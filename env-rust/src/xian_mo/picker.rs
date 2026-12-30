@@ -409,6 +409,9 @@ pub fn apply_card_pick(
     if pending.remove_from_pool {
         let pool = pool_required(pool, pending.strategy_id)?;
         if pool.draw_by_card_id(chosen, 5).is_none() {
+            if pending.strategy_id == 7015 {
+                return Err(GlobalError::IllegalAction("7015 sword is no longer available".into()));
+            }
             granted = -1;
         }
     }
@@ -759,14 +762,22 @@ pub fn apply_picker_use(
             remove_from_pool = true;
         }
         7015 => {
+            // Unlike 7073, the new lesson uses one physical copy on selection.
+            let pool = pool_required(pool, strategy_id)?;
             let table = cards_required(cards, strategy_id)?;
             let n = row.other_params.first().copied().unwrap_or(4).max(1) as usize;
-            candidates = sample_table_ids(
-                table,
-                |i| is_public_s10_card(i) && i.name.contains('剑') && (i.realm == level || i.realm == prev_realm),
+            candidates = sample_pool_ids(
+                pool,
+                |e| in_pool(e)
+                    && (e.min_realm == level || e.min_realm == prev_realm)
+                    && crate::cards::card_star(e.card_id) == 1
+                    && table.get(e.card_id).is_some_and(|i| {
+                        !i.hidden && i.owner.is_none() && i.name.contains('剑')
+                    }),
                 n,
                 rng,
             );
+            remove_from_pool = true;
         }
         7073 => {
             // `修为减1，从TALENT_189领悟的牌中选择1张获得（需满足
