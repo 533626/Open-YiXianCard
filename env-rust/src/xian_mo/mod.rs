@@ -834,13 +834,13 @@ pub struct XianMoState {
     /// fired (idempotence guard, mirroring `replace_bonus_round`).
     #[serde(default)]
     pub bonus1900_round: u32,
-    /// Exact ever-obtained card base ids (`15023` / `25002` /
-    /// `23051` unseen preference): every card that entered the
-    /// seat's hand/grid (opening deal, draws, grants, picker
-    /// resolves). Monotonic union; synced at the picker entry,
-    /// round start, pick resolve and the opening deal.
+    /// Ever received (opening deal, draws, grants and picker resolves).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub seen_base_cards: BTreeSet<i64>,
+    /// A transformed or fused card can be held without having been received.
+    /// Keep that distinction when syncing older snapshots and crossing rounds.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub derived_only: BTreeSet<i64>,
     /// TALENT_189 learned card base ids (talent-189 select + `7015`
     /// picks): the 23044 refine hook and the `7073` pick read this.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -965,16 +965,39 @@ impl XianMoState {
     /// Record one card as obtained (exact `seen_base_cards`).
     pub fn note_card(&mut self, card: i64) {
         if card != 0 {
-            self.seen_base_cards.insert(crate::cards::base_id(card));
+            let base = crate::cards::base_id(card);
+            self.derived_only.remove(&base);
+            self.seen_base_cards.insert(base);
         }
     }
 
-    /// Record every in-hand/in-grid card as obtained (monotonic
-    /// union across the opening deal, round starts and picker
-    /// entries, so cards refined/replaced/fused away stay seen).
+    pub(crate) fn note_derived(&mut self, card: i64) {
+        let base = crate::cards::base_id(card);
+        if card > 0 && !self.seen_base_cards.contains(&base) {
+            self.derived_only.insert(base);
+        }
+    }
+
+    /// Reconcile actual grants with any prior transformations of the same name.
+    pub(crate) fn note_grants(&mut self, hand: &[i64], from: usize) {
+        if !self.derived_only.is_empty() {
+            for &card in hand.get(from..).unwrap_or_default() {
+                self.note_card(card);
+            }
+        }
+    }
+
+    /// Preserve the existing inference for hands imported without a history.
+    fn held_receipt(&self, card: i64) -> Option<i64> {
+        let base = crate::cards::base_id(card);
+        (card != 0 && !self.derived_only.contains(&base)).then_some(base)
+    }
+
     pub fn note_seen(&mut self, hand: &[i64], grid: &[i64]) {
         for &card in hand.iter().chain(grid.iter()) {
-            self.note_card(card);
+            if let Some(base) = self.held_receipt(card) {
+                self.seen_base_cards.insert(base);
+            }
         }
     }
 

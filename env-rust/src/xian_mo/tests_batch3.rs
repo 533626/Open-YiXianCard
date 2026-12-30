@@ -522,6 +522,9 @@ fn use_26003_preserves_source_star_with_ranked_scroll_stock() {
             &mut crate::offers::OfferRng::new(1),
         ).unwrap();
 
+        state.note_seen(&hand, &[]);
+        assert!(state.seen_base_cards.contains(&crate::cards::base_id(source)));
+        assert!(!state.seen_base_cards.contains(&crate::cards::base_id(hand[0])));
         assert_eq!(cards.realm(hand[0]), cards.realm(source));
         assert_eq!(crate::cards::card_star(hand[0]), crate::cards::card_star(source));
         assert_eq!(serde_json::to_value(&pool).unwrap(), before, "stock, pile order and RNG");

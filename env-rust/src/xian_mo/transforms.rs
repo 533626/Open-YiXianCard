@@ -94,9 +94,12 @@ pub(crate) fn transform_34001(
         stock[eligible[rng.below(eligible.len())]] += 10_000;
     }
     let (new_hand, new_grid) = stock.split_at(hand.len());
+    state.note_seen(hand, grid);
+    for &card in &stock {
+        state.note_derived(card);
+    }
     hand.copy_from_slice(new_hand);
     grid.copy_from_slice(new_grid);
-    state.note_seen(hand, grid);
     state.transformed_34001 = true;
     Ok(())
 }
@@ -137,8 +140,10 @@ pub fn apply_transform_active(
                 ));
             }
             let pool = pool_required(pool, 2005)?;
+            state.note_seen(hand, &[]);
             for slot in hand.iter_mut() {
                 if let Some(card) = pool.draw_matching(Some(rng), |e| e.card_id != *slot) {
+                    state.note_derived(card);
                     *slot = card;
                 }
             }
@@ -180,6 +185,8 @@ pub fn apply_transform_cooldown(
                 table,
                 rng,
             ) {
+                state.note_seen(hand, &[]);
+                state.note_derived(picked);
                 hand[slot] = picked;
             }
             state.counters.insert(strategy_id, round as i64);
@@ -211,7 +218,9 @@ pub fn apply_transform_cooldown(
             if candidates.is_empty() {
                 return Err(GlobalError::IllegalAction("xianmo 16023 has no second-star candidates".into()));
             }
+            state.note_seen(hand, &[]);
             hand[slot] = candidates[rng.below(candidates.len())].0 + 10_000;
+            state.note_derived(hand[slot]);
             state.counters.insert(strategy_id, round as i64);
             Ok(())
         }
@@ -251,6 +260,7 @@ pub fn apply_transform_cooldown(
             };
             let pool = pool_required(pool, 26003)?;
             let source = hand[slot];
+            state.note_seen(hand, &[]);
             let source_base = crate::cards::base_id(source);
             let star_off = (crate::cards::card_star(source) - 1) * 10_000;
             let source_realm = table.realm(source);
@@ -288,6 +298,7 @@ pub fn apply_transform_cooldown(
                     hand[slot] = picked + star_off;
                 }
             }
+            state.note_derived(hand[slot]);
             state.counters.insert(strategy_id, round as i64);
             Ok(())
         }

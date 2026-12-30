@@ -511,11 +511,7 @@ pub fn apply_picker_use(
 ) -> GlobalResult<()> {
     let row = tables.strategy(strategy_id).expect("picker caller validated the row");
     let mut seen = state.seen_base_cards.clone();
-    for &c in hand.iter().chain(grid.iter()) {
-        if c != 0 {
-            seen.insert(crate::cards::base_id(c));
-        }
-    }
+    seen.extend(hand.iter().chain(grid.iter()).filter_map(|&card| state.held_receipt(card)));
     let prev_realm = (level - 1).max(1);
     // A template contains all jobs. After the initial unlock, live_entries
     // already limits stock to this seat, including 188, 16002 and added cards

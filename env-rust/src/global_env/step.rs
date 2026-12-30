@@ -29,6 +29,7 @@ impl SeatState {
 
     fn grant_daoyun(&mut self, card: i64) {
         self.hand.push(card);
+        self.xian_mo.note_card(card);
         if self.xian_mo.daoyun_4045_remaining > 0 {
             self.xian_mo.daoyun_4045_remaining -= 1;
             self.sync_daoyun_charges();
@@ -164,6 +165,13 @@ impl MatchState {
         seat: usize,
         action: GlobalAction,
     ) -> GlobalResult<StepResult> {
+        // These actions append grants. Moving a card back from the grid or
+        // bottle, or replacing a slot in place, is not a new receipt.
+        let grants_from = self.seats[seat].hand.len();
+        let grants_cards = matches!(&action,
+            GlobalAction::SelectCareer { .. } | GlobalAction::SelectTalent { .. }
+            | GlobalAction::SelectXianMo { .. } | GlobalAction::UseXianMo { .. }
+        );
         match action {
             GlobalAction::SelectCareer { career_id } => {
                 if career_id <= 0 {
@@ -769,6 +777,7 @@ impl MatchState {
                             if self.seats[seat].xian_mo.held().contains(&23051) {
                                 self.seats[seat].exp -= 2;
                                 let s = &mut self.seats[seat];
+                                s.xian_mo.note_grants(&s.hand, grants_from);
                                 s.xian_mo.note_seen(&s.hand, &s.grid);
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     let sect = s.profile.character_id / 1_000_000;
@@ -1597,6 +1606,10 @@ impl MatchState {
                     self.check_deck_limit(seat);
                 }
             }
+        }
+        if grants_cards {
+            let s = &mut self.seats[seat];
+            s.xian_mo.note_grants(&s.hand, grants_from);
         }
         Ok(StepResult {
             seat,

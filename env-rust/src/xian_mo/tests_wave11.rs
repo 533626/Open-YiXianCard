@@ -76,8 +76,11 @@ fn seen_exact_prefers_never_obtained_pool_cards() {
     for b in &bases[3..] {
         state.seen_base_cards.insert(*b);
     }
+    // One of the only three fresh names is already held via a transformation.
+    state.note_derived(unseen[0] + 10_000);
+    let mut state: XianMoState = serde_json::from_value(serde_json::to_value(state).unwrap()).unwrap();
     let mut life = 100;
-    let mut hand = Vec::new();
+    let mut hand = vec![unseen[0] + 10_000];
     let mut exp = 5;
     let mut grid = vec![];
     let mut rng = crate::offers::OfferRng::new(42);
@@ -103,9 +106,13 @@ fn seen_exact_prefers_never_obtained_pool_cards() {
     got.sort_unstable();
     want.sort_unstable();
     assert_eq!(got, want, "15023 prefers never-obtained bases");
-    for b in &unseen {
-        assert!(state.seen_base_cards.contains(b) || unseen.contains(b));
-    }
+    assert!(unseen.iter().all(|b| !state.seen_base_cards.contains(b)));
+    let slot = pick.candidates.iter().position(|&c| c == unseen[0]).unwrap();
+    apply_card_pick(&mut state, slot, &mut hand, Some(&mut pool)).unwrap();
+    assert!(state.seen_base_cards.contains(&unseen[0]));
+    assert!(!state.derived_only.contains(&unseen[0]));
+    state.note_derived(unseen[0]);
+    assert!(!state.derived_only.contains(&unseen[0]));
 }
 
 #[test]

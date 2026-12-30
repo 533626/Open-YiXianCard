@@ -382,7 +382,11 @@ impl MatchState {
         s.hand.remove(lo);
         s.hand.push(out);
         s.exp += 1;
-        s.xian_mo.note_card(out);
+        if self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
+            s.xian_mo.note_derived(out);
+        } else {
+            s.xian_mo.note_card(out);
+        }
         self.fuse_study_hook(seat)
     }
 
@@ -424,7 +428,11 @@ impl MatchState {
                 s.hand[target] = output;
                 s.hand.remove(hand_index);
                 s.exp += 1;
-                s.xian_mo.note_card(output);
+                if self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
+                    s.xian_mo.note_derived(output);
+                } else {
+                    s.xian_mo.note_card(output);
+                }
                 return self.fuse_study_hook(seat);
             }
             let linked = card != other
