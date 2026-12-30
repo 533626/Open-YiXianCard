@@ -57,6 +57,7 @@ fn puppet_overlay_replaces_board_and_keeps_life() {
         talent_resonance_id: None,
         resonance_talent_flags: Default::default(),
         talent_temp_datas: Default::default(),
+        fate_strategies: Vec::new(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
     });
@@ -120,6 +121,7 @@ fn puppet_overlay_applies_season_ten_perms_and_xianmo_strategies() {
         talent_resonance_id: Some(59),
         resonance_talent_flags: [("59".into(), 1)].into(),
         talent_temp_datas: Some([("183".into(), 3)].into()),
+        fate_strategies: Vec::new(),
         xian_mo_strategies: vec![2009, 25, 24003],
         xian_mo_temp_datas: xm_temps,
     });
@@ -209,6 +211,7 @@ fn physical_grid_preserves_empty_slots_own_puppet_and_all_empty() {
         talent_resonance_id: None,
         resonance_talent_flags: Default::default(),
         talent_temp_datas: Default::default(),
+        fate_strategies: Vec::new(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
     });
@@ -245,6 +248,7 @@ fn physical_grid_preserves_empty_slots_own_puppet_and_all_empty() {
         talent_resonance_id: None,
         resonance_talent_flags: Default::default(),
         talent_temp_datas: Default::default(),
+        fate_strategies: Vec::new(),
         xian_mo_strategies: Vec::new(),
         xian_mo_temp_datas: Default::default(),
     });

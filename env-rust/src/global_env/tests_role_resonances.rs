@@ -282,6 +282,64 @@ fn resonance_51_counts_pairs_and_122_carries_only_the_last_battle() {
 }
 
 #[test]
+fn hexagram_carry_is_opt_in_and_uses_the_highest_priority_holder() {
+    let mut m = role_match(2_000_005);
+    m.phase = GamePhase::Battle;
+    for s in &mut m.seats[..2] {
+        s.talents.clear();
+        s.grid = vec![0; 8];
+    }
+    let mut end = settle_side(vec![], 0);
+    end.end_hexagram = 11;
+    let snapshot = serde_json::to_value(&m.seats[0]).unwrap();
+    assert!(snapshot.get("fateStrategies").is_none());
+    m.seats[0] = serde_json::from_value(snapshot).unwrap();
+    m.apply_battle_end_intents(0, &end, false);
+    assert!(!m.seats[0].perms.contains_key("10037"));
+
+    m.seats[0].fate_strategies.push(126);
+    let snapshot = serde_json::to_value(&m.seats[0]).unwrap();
+    assert_eq!(snapshot["fateStrategies"], serde_json::json!([126]));
+    m.seats[0] = serde_json::from_value(snapshot).unwrap();
+    m.apply_battle_end_intents(0, &end, true);
+    assert!(!m.seats[0].perms.contains_key("10037"));
+    for (left, expected) in [(11, 4), (2, 2), (0, 0)] {
+        end.end_hexagram = left;
+        m.apply_battle_end_intents(0, &end, false);
+        let f = m.build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1).unwrap();
+        assert_eq!(f.players.p1.fate_strategies, [126]);
+        assert_eq!(m.run_battle(&f).unwrap().battle_end_intents.p1.end_hexagram, expected);
+    }
+    assert!(!m.seats[0].perms.contains_key("10037"));
+    m.seats[0].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 1, pendings: vec![7024], selected: 7024,
+    });
+    end.end_hexagram = 11;
+    m.apply_battle_end_intents(0, &end, false);
+    assert_eq!(m.seats[0].perms["10037"], 6);
+    m.seats[0].talent_resonance_id = Some(122);
+    m.apply_battle_end_intents(0, &end, false);
+    assert_eq!(m.seats[0].perms["10037"], 8);
+}
+
+#[test]
+fn hexagram_carry_puppet_uses_only_the_recorded_strategies() {
+    let mut m = role_match(2_000_005);
+    m.puppet_overlay = vec![None; SEAT_COUNT];
+    m.puppet_overlay[1] = Some(serde_json::from_value(serde_json::json!({
+        "level": 4, "exp": 40, "characterId": 2000005, "extraMaxHp": 0,
+        "talents": [], "grid": [0,0,0], "fateStrategies": [126, 166],
+        "perms": { "10037": 3 }
+    })).unwrap());
+    m.apply_puppet_overlay();
+    let f = m.build_battle_fixture(1, 0, yixian_engine::PlayerSide::P1).unwrap();
+    assert_eq!(f.players.p1.fate_strategies, [126, 166]);
+    assert_eq!(f.players.p1.permanent_buff_temp_datas["10037"], 3);
+    m.apply_puppet_overlay();
+    assert!(m.seats[1].fate_strategies.is_empty());
+}
+
+#[test]
 fn resonance_131_consumes_two_154_charges_across_both_life_paths() {
     let mut m = role_match(4_000_001);
     m.seats[0].talents = vec![154];
