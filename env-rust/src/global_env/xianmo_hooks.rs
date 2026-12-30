@@ -1361,7 +1361,7 @@ impl MatchState {
                 }
                 s.xian_mo.counters.insert(23053, 1);
             }
-            self.generate_strategy_cards(seat, &held, &tables)?;
+            let growth = self.prepare_strategy_cards(seat, &held, &tables)?;
             if held.contains(&7137) && self.seats[seat].xian_mo.bottle7137_round != round {
                 let from = tables
                     .strategy(7137)
@@ -1511,6 +1511,13 @@ impl MatchState {
                 shared_single,
                 &mut rng,
             )?;
+            // S10 r-28cdd6182b515b98: 16006 and 25008 precede the growth card.
+            if let Some(card) = growth {
+                s.exp -= 1;
+                s.hand.push(card);
+                s.xian_mo.note_card(card);
+                s.xian_mo.growth30018_round = round;
+            }
             // A defaulted SuanNi pick also grants charges.
             if prior != (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining) {
                 s.sync_daoyun_charges();
