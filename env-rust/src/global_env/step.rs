@@ -235,8 +235,23 @@ impl MatchState {
                     }
                 } else if let Some(table) = &self.cards {
                     if !immediate && table.realm(picked) > self.seats[seat].level {
-                        self.seats[seat].daoyun_owed.push(picked);
-                        self.seats[seat].xian_mo.daoyun_pending.push(picked);
+                        let s = &mut self.seats[seat];
+                        if extra && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM {
+                            // 玄韵道果 replaces the deferred choice for this realm. The
+                            // shared delivery queue can also contain unrelated lessons.
+                            let realm = table.realm(picked);
+                            s.xian_mo.daoyun_pending.retain(|&old| {
+                                if table.realm(old) != realm {
+                                    return true;
+                                }
+                                if let Some(i) = s.daoyun_owed.iter().position(|&id| id == old) {
+                                    s.daoyun_owed.remove(i);
+                                }
+                                false
+                            });
+                        }
+                        s.daoyun_owed.push(picked);
+                        s.xian_mo.daoyun_pending.push(picked);
                     } else {
                         self.seats[seat].grant_daoyun(picked);
                     }

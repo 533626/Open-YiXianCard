@@ -26,6 +26,32 @@ fn round_start(m: &mut MatchState) {
 }
 
 #[test]
+fn fruit_replaces_the_deferred_daoyun_for_the_same_realm_only() {
+    let mut m = attached(9076);
+    m.round = 9;
+    m.phase = GamePhase::Arrange;
+    let s = &mut m.seats[0];
+    s.round = 9;
+    s.level = 4;
+    s.hand = vec![9_020_014];
+    s.dao_yun = 4_000_044;
+    s.selected_daoyun = vec![4_000_044];
+    // A lesson with the same ID is a separate grant.
+    s.daoyun_owed = vec![4_000_044, 4_000_044];
+    s.xian_mo.wujian_pending = vec![4_000_044];
+    s.xian_mo.daoyun_pending = vec![4_000_044];
+    m.step(0, GlobalAction::RefineProduct { hand_index: 0 }).unwrap();
+    m.phase = GamePhase::DaoyunSelect;
+    m.seats[0].daoyun_candidates = vec![27, 4_000_107];
+    m.step(0, GlobalAction::SelectDaoyun { choice_index: 1 }).unwrap();
+    let s = &m.seats[0];
+    assert_eq!(s.xian_mo.daoyun_pending, [4_000_107]);
+    assert_eq!(s.daoyun_owed, [4_000_044, 4_000_107]);
+    assert_eq!(s.xian_mo.wujian_pending, [4_000_044]);
+    assert_eq!(s.selected_daoyun, [4_000_044, 4_000_107]);
+}
+
+#[test]
 fn refined_daoyun_uses_the_season_window_without_drawing_or_consuming_round_15() {
     for product in [46, 9_020_014] {
         let mut m = attached(9075);
