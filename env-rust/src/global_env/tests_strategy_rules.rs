@@ -153,6 +153,28 @@ fn rules_s10_permanent_discounts_and_hand_allowance_are_counted_once() {
 }
 
 #[test]
+fn rules_s10_growth_follows_scheduled_cards_on_both_rounds() {
+    let mut m = audit_s10(9705, Some(2_000_003));
+    rules_pick(&mut m, 30018, false);
+    push_xianmo(&mut m, 3, 25008, 25008);
+    push_xianmo(&mut m, 7, 16006, 16006);
+    m.seats[0].level = 5;
+    for (round, scheduled) in [(12, vec![3_010_015]), (13, vec![46, 46])] {
+        m.round = round;
+        m.seats[0].hand.clear();
+        let exp = m.seats[0].exp;
+        m.xianmo_round_start().unwrap();
+        m.xianmo_round_start().unwrap();
+        let s = &m.seats[0];
+        assert_eq!(s.hand.len(), scheduled.len() + 1);
+        assert_eq!(&s.hand[..scheduled.len()], scheduled.as_slice());
+        assert_eq!(s.exp, exp - scheduled.len() as i64 - 1);
+        let herb = m.cards.as_ref().unwrap().get(*s.hand.last().unwrap()).unwrap();
+        assert_eq!((herb.career, herb.rarity, herb.subcategory), (Some(6), 1, crate::cards::SUBCAT_GROWTH));
+    }
+}
+
+#[test]
 fn rules_s10_growth_at_round_12_and_roundly_health_use_private_guards() {
     let mut m = audit_s10(9704, Some(2_000_001));
     let life = m.seats[0].life;

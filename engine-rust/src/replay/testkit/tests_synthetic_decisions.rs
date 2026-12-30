@@ -458,6 +458,135 @@ fn wind_thunder_uses_original_defense_range_for_hexagram_rolls() {
     }
 }
 
+fn seeded_card(id: i64, hand: &[i64], neighbor: i64) -> (ReplayState, CardDefinition) {
+    use crate::replay::original_config::original_card_definition as definition;
+    let card = definition(id).unwrap();
+    let mut fixture = fixture_with(card.clone(), basic_attack_test_card());
+    fixture.players.p1.hand_cards = hand.to_vec();
+    if neighbor > 0 {
+        fixture.players.p1.cards[0] = definition(neighbor).unwrap();
+        fixture.players.p1.cards[1] = card.clone();
+        fixture.players.p1.cards[2] = definition(neighbor).unwrap();
+    }
+    (ReplayState::test_from_fixture(&fixture), card)
+}
+
+#[test]
+fn seeded_live_statuses_are_rechecked_for_each_removal_and_transfer() {
+    let side = PlayerSide::P1;
+    for id in [10_000_009, 9_000_026, 10_000_092, 10_000_024] {
+        let (mut state, card) = seeded_card(id, &[], 0);
+        state.add_actor_negative_status(side, 100, 1);
+        if id == 10_000_092 {
+            state.gain_anima(side, 2);
+            state.add_actor_negative_status(side, 101, 1);
+        }
+        state.test_apply_card_effect(side, &card, 0);
+        assert_eq!(
+            state.negative_status_types_present(side),
+            Vec::<i64>::new(),
+            "{id}"
+        );
+        if id == 10_000_024 {
+            assert_eq!(state.p2.status.internal_injury, 1);
+            state.add_actor_negative_status(side, 105, 1);
+            let next =
+                crate::replay::original_config::original_card_definition(10_000_025).unwrap();
+            state.test_apply_card_effect(side, &next, 1);
+            assert_eq!(state.p2.status.external_injury, 1);
+            assert_eq!(state.p1.beng.beng_quan_meridian, 0);
+        }
+    }
+    let (mut state, card) = seeded_card(10_000_024, &[], 0);
+    state.test_apply_card_effect(side, &card, 0);
+    assert_eq!(state.negative_status_stack_count(PlayerSide::P2), 0);
+    state.decision_tape = vec![-1, 999];
+    state.add_actor_negative_status(side, 100, 1);
+    state.test_apply_card_effect(side, &card, 0);
+    assert_eq!(state.p1.status.internal_injury, 1);
+    assert_eq!(state.decision_tape, vec![999]);
+}
+
+#[test]
+fn seeded_madness_and_snake_use_their_own_pools_and_rear_count() {
+    let (mut state, card) = seeded_card(73, &[], 0);
+    state.test_apply_card_effect(PlayerSide::P1, &card, 0);
+    assert_eq!(state.negative_status_stack_count(PlayerSide::P1), 4);
+    for (id, count, permitted) in [
+        (4_020_085, 1, vec![100, 101, 105]),
+        (4_030_085, 2, vec![100, 101, 105, 103]),
+    ] {
+        for rear in [false, true] {
+            let (mut state, card) = seeded_card(id, &[], 0);
+            state.apply_synthetic_oracle_dream_mirage_card_effect(
+                PlayerSide::P1,
+                &card,
+                0,
+                rear,
+                4_000_085,
+            );
+            assert_eq!(
+                state.negative_status_stack_count(PlayerSide::P2),
+                count + if rear { 2 } else { 0 }
+            );
+            assert!(state.decision_events.iter().all(|event| event.domain
+                == ReplayDecisionDomain::Discrete {
+                    legal_options: permitted.clone()
+                }));
+        }
+    }
+}
+
+#[test]
+fn seeded_card_copies_use_slot_multiplicity_and_real_rarity() {
+    let side = PlayerSide::P1;
+    let (mut state, card) = seeded_card(349, &[2_000_004, 7_000_016, 7_000_016, 1_000_024], 0);
+    state.test_apply_card_effect(side, &card, 0);
+    assert_eq!(
+        state.decision_events[0].domain,
+        ReplayDecisionDomain::Discrete {
+            legal_options: vec![2_000_004, 7_000_016, 7_000_016],
+        }
+    );
+    for (id, prev, expected) in [
+        (7_000_078, 7_010_112, 7_000_003),
+        (7_030_078, 7_010_112, 7_010_036),
+        (7_040_078, 7_010_112, 7_020_036),
+        (7_040_075, 7_010_112, 7_010_043),
+        (7_040_075, 7_020_074, 7_000_042),
+        (7_040_075, 1_000_024, -1),
+    ] {
+        let (mut state, card) = seeded_card(id, &[], prev);
+        state.test_apply_card_effect(side, &card, 1);
+        assert_eq!(
+            state.decision_events[0].selected_option,
+            Some(expected),
+            "{id} {prev}"
+        );
+    }
+    for (first, expected) in [(7_040_074, 7_040_074), (7_010_023, 7_000_023)] {
+        let (mut state, card) = seeded_card(7_000_111, &[first, 7_000_016], 0);
+        state.test_apply_card_effect(side, &card, 0);
+        assert_eq!(state.decision_events[0].selected_option, Some(expected));
+    }
+}
+
+#[test]
+fn seeded_sword_uses_rightmost_regular_anima_card_and_checks_the_copied_realm() {
+    let side = PlayerSide::P1;
+    for (hand, expected, attacks) in [
+        (vec![7_000_003, 1_020_024, 1_000_084], 1_000_024, true),
+        (vec![7_000_112], 7_000_112, false),
+        (vec![1_000_084], -1, false),
+    ] {
+        let (mut state, card) = seeded_card(262, &hand, 0);
+        let hp = state.p2.core.hp;
+        state.test_apply_card_effect(side, &card, 0);
+        assert_eq!(state.decision_events[0].selected_option, Some(expected));
+        assert_eq!(state.p2.core.hp < hp, attacks);
+    }
+}
+
 #[test]
 fn card_7000111_synthetic_seed_uses_hand_formation_and_seal_while_real_replay_fails_closed() {
     let flag = crate::replay::original_config::original_card_definition(7_000_111)

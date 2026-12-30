@@ -276,7 +276,9 @@ impl MatchState {
                 }
             }
             GlobalAction::SelectTalent { choice_index } => {
-                let retraining = self.seats[seat].level < self.seats[seat].xian_mo.retrain_through_36004;
+                let s = &self.seats[seat];
+                let pill_retraining = s.level < s.xian_mo.retrain_through_36004;
+                let retraining = pill_retraining || s.xian_mo.scroll_repick_pending;
                 if !retraining && self.upgrades_dream_cards(seat) && self.cards.is_none() {
                     return Err(GlobalError::Unmodeled(
                         "dream breakthrough upgrade needs an attached card table".into(),
@@ -425,7 +427,8 @@ impl MatchState {
                 }
                 let s = &mut self.seats[seat];
                 // Check the pre-payment threshold even when exp also qualifies.
-                if !retraining && s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
+                // 10002 still pays 183 on a qualifying re-pick (r-10836d14e0ec7b2e, step 244).
+                if !pill_retraining && s.talents.contains(&183) && crate::xian_mo::breakthrough_threshold(
                     self.xianmo.as_deref(), &s.xian_mo, s.level, &self.levels,
                 ).is_some_and(|need| s.breakthrough_inputs(self.xianmo.as_deref()).1 >= need) {
                     s.extra_max_hp += 1;
@@ -522,6 +525,29 @@ impl MatchState {
                         crate::xian_mo::apply_23039_breakthrough(
                             &tables, &s.xian_mo, new_level, pool, self.cards.as_deref(),
                             &mut s.hand, &mut s.exp, &mut rng,
+                        )?;
+                        // Ordinary breakthrough draws consume the pile before the selected
+                        // talent and innate draws. The later hook still settles their cost.
+                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                            let held = s.xian_mo.held();
+                            let mut count = 0;
+                            if held.contains(&30012) {
+                                count += crate::xian_mo::op_param(&tables, 30012, 0, 4);
+                            }
+                            for id in [31049, 37002] {
+                                if held.contains(&id) {
+                                    count += tables.breakthrough_draw_reward(id).2;
+                                }
+                            }
+                            for _ in 0..count {
+                                s.hand.push(pool.ordinary(sect, s.career_id, new_level));
+                            }
+                        }
+                        // 道途 cards arrive before the selected talent. A matching
+                        // deferred 道韵 card is a separate, later grant.
+                        crate::xian_mo::grant_realm_gated_cards(
+                            &tables, &mut s.xian_mo, new_level, self.cards.as_deref(),
+                            &mut s.hand, &mut s.exp,
                         )?;
                     }
                 }
@@ -642,10 +668,7 @@ impl MatchState {
                     }
 
                     if table.held_has_talent_id(&[picked], 28) {
-                        if let Some(info) = table.find_by_talent_id(&[picked], 28) {
-                            self.seats[seat].extra_draw_per_round +=
-                                info.other_params.get(1).copied().unwrap_or(1);
-                        }
+                        self.seats[seat].extra_draw_per_round = table.lamp_draws(&[picked]);
                     }
                     if table.held_has_talent_id(&[picked], 189) {
                         if let Some(cards) = &self.cards {
@@ -653,6 +676,8 @@ impl MatchState {
                             Self::init_swords(&mut self.seats[seat], cards, self.config.seed, seat, pool);
                         }
                     }
+                    let from_foundation = table.get(picked)
+                        .is_some_and(|info| info.desc.contains("筑基期以上"));
                     if let Some(count) = crate::talents::sword_offer_count(table, picked) {
                         // 190 adds a lesson, not a random draw from the live deck.
                         self.offer_sword(seat, count);
@@ -684,14 +709,24 @@ impl MatchState {
                             crate::talents::DrawEffectOnSelect::Sect(count) => {
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     for _ in 0..count {
-                                        self.seats[seat].hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                                        let card = if from_foundation {
+                                            pool.draw_from_foundation(sect, None, level)
+                                        } else {
+                                            pool.draw(Some(sect), None, level)
+                                        };
+                                        self.seats[seat].hand.push(card.unwrap_or(-1));
                                     }
                                 }
                             }
                             crate::talents::DrawEffectOnSelect::Career(count) => {
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     for _ in 0..count {
-                                        if let Some(c) = pool.draw(None, career, level) {
+                                        let card = if from_foundation {
+                                            career.and_then(|job| pool.draw_from_foundation(sect, Some(job), level))
+                                        } else {
+                                            pool.draw(None, career, level)
+                                        };
+                                        if let Some(c) = card {
                                             self.seats[seat].hand.push(c);
                                         }
                                     }
@@ -822,6 +857,28 @@ impl MatchState {
                             s.hand.push(seal);
                         }
                     }
+                    // Deliver pending 道韵 after selection, before starting talent grants.
+                    let mut extra_lessons = Vec::new();
+                    if let Some(ct) = &self.cards {
+                        let level = self.seats[seat].level;
+                        let (due, keep): (Vec<i64>, Vec<i64>) = self.seats[seat]
+                            .daoyun_owed
+                            .iter()
+                            .partition(|&&c| ct.realm(c) <= level);
+                        self.seats[seat].daoyun_owed = keep;
+                        let s = &mut self.seats[seat];
+                        for card in due {
+                            if let Some(i) = s.xian_mo.wujian_pending.iter().position(|&id| id == card) {
+                                s.xian_mo.wujian_pending.remove(i);
+                                extra_lessons.push(card);
+                            } else if let Some(i) = s.xian_mo.daoyun_pending.iter().position(|&id| id == card) {
+                                s.xian_mo.daoyun_pending.remove(i);
+                                s.grant_daoyun(card);
+                            } else {
+                                s.hand.push(card);
+                            }
+                        }
+                    }
                     if self.seats[seat].level >= 5
                         && table.held_has_talent_id(&self.seats[seat].talents.clone(), 24)
                     {
@@ -936,6 +993,11 @@ impl MatchState {
                             self.seats[seat].wujian_cards[(lvl - 3) as usize] = 0;
                         }
                     }
+                    // Later lessons (e.g. 190) follow the original sword for this realm.
+                    for card in extra_lessons {
+                        let grant = self.seats[seat].lesson_grant(self.cards.as_deref(), card);
+                        self.seats[seat].hand.push(grant);
+                    }
                     crate::talents::transform_on_breakthrough(
                         table, self.cards.as_deref(), &mut self.seats[seat],
                     );
@@ -956,6 +1018,7 @@ impl MatchState {
                 }
                 if retraining {
                     let s = &mut self.seats[seat];
+                    s.xian_mo.scroll_repick_pending = false;
                     s.xian_mo.next_breakthrough_reduction = 0;
                     if s.level == s.xian_mo.retrain_through_36004 {
                         s.xian_mo.retrain_through_36004 = 0;
@@ -967,28 +1030,9 @@ impl MatchState {
                     return Ok(StepResult { seat, phase: self.phase, reward: 0.0, done: false });
                 }
                 if let Some(ct) = &self.cards {
-                    let level = self.seats[seat].level;
-                    let (due, keep): (Vec<i64>, Vec<i64>) = self.seats[seat]
-                        .daoyun_owed
-                        .iter()
-                        .partition(|&&c| ct.realm(c) <= level);
-                    self.seats[seat].daoyun_owed = keep;
                     let s = &mut self.seats[seat];
-                    for card in due {
-                        let grant = if let Some(i) = s.xian_mo.wujian_pending.iter().position(|&id| id == card) {
-                            s.xian_mo.wujian_pending.remove(i);
-                            s.lesson_grant(Some(ct), card)
-                        } else if let Some(i) = s.xian_mo.daoyun_pending.iter().position(|&id| id == card) {
-                            s.xian_mo.daoyun_pending.remove(i);
-                            s.grant_daoyun(card);
-                            continue;
-                        } else {
-                            card
-                        };
-                        s.hand.push(grant);
-                    }
                     crate::xian_mo::deliver_scrolls(
-                        &mut s.xian_mo, level, self.pools.get_mut(seat).and_then(Option::as_mut),
+                        &mut s.xian_mo, s.level, self.pools.get_mut(seat).and_then(Option::as_mut),
                         Some(ct), &mut s.hand, &mut s.exp,
                     )?;
                 }
@@ -1041,30 +1085,6 @@ impl MatchState {
                 if self.xianmo.is_some() {
                     let tables = self.xianmo.clone().expect("breakthrough grant tables pre-validated");
                     let level = self.seats[seat].level;
-                    let hook_draws: Vec<i64> = {
-                        let held = self.seats[seat].xian_mo.held();
-                        let mut n_draws = 0i64;
-                        if held.contains(&30012) {
-                            n_draws += crate::xian_mo::op_param(&tables, 30012, 0, 4);
-                        }
-                        for id in [31049i64, 37002] {
-                            if held.contains(&id) {
-                                let (_, _, cards) = tables.breakthrough_draw_reward(id);
-                                n_draws += cards;
-                            }
-                        }
-                        let mut out = Vec::new();
-                        if n_draws > 0 {
-                            if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                let sect = self.seats[seat].profile.character_id / 1_000_000;
-                                let career = self.seats[seat].career_id;
-                                for _ in 0..n_draws {
-                                    out.push(pool.ordinary(sect, career, level));
-                                }
-                            }
-                        }
-                        out
-                    };
                     let cards_ref = self.cards.as_deref();
                     let character_id = self.seats[seat].profile.character_id;
                     let s = &mut self.seats[seat];
@@ -1094,26 +1114,12 @@ impl MatchState {
                         &mut s.extra_max_hp,
                         &mut s.hand,
                         hook_pool,
-                        hook_draws,
+                        Vec::new(),
                         &mut pick_rng,
                     );
                 }
                 if self.seats[seat].xian_mo.held().contains(&26004) {
                     self.seats[seat].xian_mo.counters.insert(26004, 0);
-                }
-                if self.held_xianmo_has(seat, "GetManyCardsOnRound") {
-                    let tables = self.xianmo.clone().expect("GetMany tables pre-validated");
-                    let level = self.seats[seat].level;
-                    let cards = self.cards.clone();
-                    let s = &mut self.seats[seat];
-                    crate::xian_mo::grant_realm_gated_cards(
-                        &tables,
-                        &mut s.xian_mo,
-                        level,
-                        cards.as_deref(),
-                        &mut s.hand,
-                        &mut s.exp,
-                    )?;
                 }
                 let parent = picked % 10_000;
                 if let Some(choice) = crate::offers::sword_effects(parent).iter().position(|&id| id == picked) {

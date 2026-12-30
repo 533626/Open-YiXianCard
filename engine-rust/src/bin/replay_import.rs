@@ -289,7 +289,7 @@ Options:\n\
   --round N                 import only round N (default: every round)\n\
   --ranked-server           use observed standard ranked settlement rules\n\
   --ranked-hexagram FORMAT  4000063/4000091: current (default), legacy (pre-roll),\n\
-                            or flagged (value + 0/1); requires --ranked-server\n\
+                            or flagged (value + 0/1)\n\
   --write-fixtures DIR      also write each fixture JSON under DIR\n\
   -h, --help                show this help"
     );

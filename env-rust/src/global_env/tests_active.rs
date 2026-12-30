@@ -312,6 +312,35 @@ fn active_gifts_include_secret_swords_and_starred_refine_cards() {
 }
 
 #[test]
+fn active_jade_pot_returns_after_scheduled_cards() {
+    let template = audit_s10(9460, Some(4_000_001));
+    for (id, source, scheduled) in [
+        (7041, 10_000_105, vec![82]),
+        (15016, 10_000_043, vec![46, 46]),
+        (25008, 7_000_066, vec![46, 46]),
+    ] {
+        let mut m = template.clone();
+        m.phase = GamePhase::Arrange;
+        m.round = 11;
+        m.seats[0].level = 5;
+        hold_xianmo(&mut m, 0, 26005);
+        push_xianmo(&mut m, 3, id, id);
+        m.seats[0].hand = vec![source];
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 26005 }).unwrap();
+        m.round = 12;
+        m.xianmo_round_start().unwrap();
+        assert!(m.seats[0].hand.is_empty());
+        m.round = 13;
+        m.xianmo_round_start().unwrap();
+        m.xianmo_round_start().unwrap();
+        let mut expected = scheduled;
+        expected.push(source + 10_000);
+        assert_eq!(m.seats[0].hand, expected, "strategy {id}");
+        assert_eq!(m.seats[0].xian_mo.temp_datas[&26005], 0);
+    }
+}
+
+#[test]
 fn active_delayed_upgrades_use_the_recorded_return_card() {
     let template = audit_s10(9458, Some(2_000_001));
     for (id, source, stored, ret, delay) in [
@@ -540,6 +569,34 @@ fn active_16023_prefers_unlocked_high_realms_without_consuming_stock() {
         assert!(s.xian_mo.seen_base_cards.contains(&2_000_003));
         assert!(!s.xian_mo.seen_base_cards.contains(&crate::cards::base_id(granted)));
         assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), before);
+    }
+}
+
+#[test]
+fn scroll_repick_checks_183_without_repeating_31049() {
+    for (body, bonus) in [(55, 1), (54, 0)] {
+        let mut m = audit_s10(9452, Some(4_000_004));
+        m.phase = GamePhase::Arrange;
+        hold_xianmo(&mut m, 0, 10002);
+        push_xianmo(&mut m, 2, 31049, 31049);
+        let s = &mut m.seats[0];
+        s.level = 5;
+        s.talents = vec![183, 184, 186, 185, 30008];
+        s.physique_noheal = body;
+        s.exp = 34;
+        s.life = 60;
+        let (hp, chance, count) = (s.extra_max_hp, s.chance, s.hand.len());
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 10002 }).unwrap();
+        m.phase = GamePhase::TalentSelect;
+        m.seats[0].talent_candidates = vec![187];
+        assert!(m.step(0, GlobalAction::SelectTalent { choice_index: 1 }).is_err());
+        assert!(m.seats[0].xian_mo.scroll_repick_pending);
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        let s = &m.seats[0];
+        assert_eq!((s.level, s.exp, s.life, s.chance), (5, 32, 50, chance));
+        assert_eq!(s.extra_max_hp, hp + bonus);
+        assert_eq!(s.hand.len(), count + 1, "only the selected talent's card");
+        assert!(!s.xian_mo.scroll_repick_pending);
     }
 }
 

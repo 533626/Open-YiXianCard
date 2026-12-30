@@ -137,13 +137,14 @@ impl MatchState {
         }
         Ok(())
     }
-    pub(super) fn generate_strategy_cards(
+    pub(super) fn prepare_strategy_cards(
         &mut self,
         seat: usize,
         held: &[i64],
         tables: &crate::xian_mo::XianMoTables,
-    ) -> GlobalResult<()> {
+    ) -> GlobalResult<Option<i64>> {
         let round = self.round;
+        let mut growth = None;
         if held.contains(&30018)
             && self.seats[seat].xian_mo.growth30018_round != round
             && tables
@@ -171,12 +172,7 @@ impl MatchState {
                 round,
                 "growth30018",
             ));
-            let card = choices[rng.below(choices.len())] + 10_000;
-            let s = &mut self.seats[seat];
-            s.exp -= 1;
-            s.hand.push(card);
-            s.xian_mo.note_card(card);
-            s.xian_mo.growth30018_round = round;
+            growth = Some(choices[rng.below(choices.len())] + 10_000);
         }
         if held.contains(&31036) && self.seats[seat].xian_mo.bottle31036_round != round {
             let old = self.seats[seat].bottle_cards[1];
@@ -206,6 +202,6 @@ impl MatchState {
             }
             self.seats[seat].xian_mo.bottle31036_round = round;
         }
-        Ok(())
+        Ok(growth)
     }
 }

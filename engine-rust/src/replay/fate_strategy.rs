@@ -400,7 +400,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let mut remaining = spent * other_param(card, 3).max(0);
                 while remaining > 0 {
                     remaining -= 1;
-                    let Some(status) = self.consume_optional_negative_status_decision() else {
+                    let Some(status) = self.optional_status_or_synthetic(actor_side, 10_000_092, None) else {
                         continue;
                     };
                     self.modify_actor_negative_status(actor_side, status, -1);

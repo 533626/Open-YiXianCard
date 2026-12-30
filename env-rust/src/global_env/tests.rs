@@ -45,6 +45,10 @@ fn puppet_overlay_replaces_board_and_keeps_life() {
     let mut pool = m.pools[1].clone().unwrap();
     let mut snaps = vec![None; SEAT_COUNT];
     snaps[1] = Some(PuppetSnap {
+        talent_card_params: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
+        innate_element: None,
+        fzjx_careers: Default::default(),
         level: 2,
         exp: -1,
         extra_max_hp: 4,
@@ -109,6 +113,10 @@ fn puppet_overlay_applies_season_ten_perms_and_xianmo_strategies() {
     let mut xm_temps = std::collections::BTreeMap::new();
     xm_temps.insert(2009, 3);
     snaps[2] = Some(PuppetSnap {
+        talent_card_params: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
+        innate_element: None,
+        fzjx_careers: Default::default(),
         level: 5,
         exp: 75,
         extra_max_hp: 30,
@@ -138,6 +146,60 @@ fn puppet_overlay_applies_season_ten_perms_and_xianmo_strategies() {
     assert_eq!(fixture.players.p1.permanent_buff_temp_datas["10024"], 80);
     assert_eq!(m.seats[2].xian_mo.held(), vec![2009, 24003]);
     assert_eq!(m.seats[2].xian_mo.temp_datas.get(&2009), Some(&3));
+}
+
+#[test]
+fn recorded_private_effects_replace_local_ones_for_one_battle() {
+    let mut m = MatchState::new(config(2)).unwrap();
+    let s = &mut m.seats[1];
+    s.innate_element = Some("metal".into());
+    s.bottle_cards = [7_000_003, 0, 0];
+    s.wujian_cards = [1_000_026, 0, 0];
+    s.xian_mo.wujian_learned = vec![1_000_026];
+    s.xian_mo.temp_arr_datas.insert(30005, vec![1]);
+    s.xian_mo.armed_3013 = true;
+    s.xian_mo.charges_3013 = 2;
+    let snap = serde_json::from_value(serde_json::json!({
+        "characterId": 1000006, "level": 5, "exp": 54, "extraMaxHp": 0,
+        "grid": [1000042], "talents": [109, 189, 192, 199, 105, 154, 188],
+        "innateElement": "wood", "fzjxCareers": {"2": 4, "3": 4},
+        "talentCardParams": {"189": [1010042], "199": [0, 7000023, 0]},
+        "talentTempDatas": {"105": 0, "154": 1}, "talentResonanceId": 131,
+        "resonanceTalentFlags": {"131": 1}, "perms": {"10060": 10, "20078": 1},
+        "xianMoStrategies": [30005, 3013], "xianMoTempArrDatas": {"30005": [3, 0, 8]}
+    })).unwrap();
+    m.puppet_overlay = vec![None, Some(snap)];
+    m.apply_puppet_overlay();
+    let build = |m: &MatchState| m.build_battle_fixture(1, 0, yixian_engine::PlayerSide::P1)
+        .unwrap().players.p1;
+    let p = build(&m);
+    assert!(p.talents.contains(&30109));
+    assert_eq!(p.talent_card_params["189"], [1_000_042]);
+    assert_eq!(p.talent_card_params["199"], [0, 7_000_023, 0]);
+    assert_eq!(p.xian_mo_temp_arr_datas["30005"], [3]);
+    assert_eq!(p.permanent_buff_temp_datas["10060"], 10);
+    assert_eq!(p.permanent_buff_temp_datas["20078"], 1);
+    assert_eq!(p.resonance_talent_flags["131"], 1);
+    assert_eq!(m.seats[1].remaining_life_lock(154), 1);
+    assert!(m.seats[1].jiangsha_used);
+    assert_eq!(m.seats[1].fzjx_careers.len(), 2);
+    assert_eq!(m.seats[1].wujian_cards, [0; 3]);
+    m.restore_puppet_seats();
+    assert_eq!(m.seats[1].bottle_cards, [7_000_003, 0, 0]);
+    assert_eq!(m.seats[1].xian_mo.wujian_learned, [1_000_026]);
+    assert_eq!(m.seats[1].xian_mo.temp_arr_datas[&30005], [1]);
+    // Legacy snapshots without private fields use an empty bottle and no
+    // simulated selectors, even when the original seat had both.
+    m.puppet_overlay = vec![None, Some(serde_json::from_value(serde_json::json!({
+        "characterId": 3000006, "level": 5, "exp": 54, "extraMaxHp": 0,
+        "grid": [7000023], "talents": [199]
+    })).unwrap())];
+    m.apply_puppet_overlay();
+    let p = build(&m);
+    assert_eq!(p.talent_card_params["199"], [0; 3]);
+    assert!(!p.permanent_buff_temp_datas.contains_key("10060"));
+    assert!(p.xian_mo_temp_arr_datas.is_empty());
+    assert!(!p.talent_card_params.contains_key("189"));
 }
 
 #[test]
@@ -199,6 +261,10 @@ fn physical_grid_preserves_empty_slots_own_puppet_and_all_empty() {
     let mut m = MatchState::new(config(42)).unwrap();
     let mut snaps = vec![None; SEAT_COUNT];
     snaps[1] = Some(PuppetSnap {
+        talent_card_params: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
+        innate_element: None,
+        fzjx_careers: Default::default(),
         level: 2,
         exp: 12,
         extra_max_hp: 0,
@@ -236,6 +302,10 @@ fn physical_grid_preserves_empty_slots_own_puppet_and_all_empty() {
     m.seats[1].grid = vec![a, 0, 0];
     let mut snaps = vec![None; SEAT_COUNT];
     snaps[1] = Some(PuppetSnap {
+        talent_card_params: Default::default(),
+        xian_mo_temp_arr_datas: Default::default(),
+        innate_element: None,
+        fzjx_careers: Default::default(),
         level: 2,
         exp: 12,
         extra_max_hp: 0,

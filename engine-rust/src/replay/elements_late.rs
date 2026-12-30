@@ -138,8 +138,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                                 if !is_formation {
                                     return None;
                                 }
-                                let rarity = ((id / 10_000) % 100).clamp(0, max_rarity);
-                                Some(base + rarity * 10_000)
+                                // Dream variants encode realm, not upgrade rarity, in the ID.
+                                let rarity = super::original_config::original_config_rarity(id);
+                                Some(id - (rarity - max_rarity).max(0) * 10_000)
                             });
                             Some(found.unwrap_or(-1))
                         },

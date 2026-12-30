@@ -294,10 +294,14 @@ impl CardPool {
     }
 
     fn top_entry(&mut self, side: usize, max: i64, job: Option<i64>) -> Option<usize> {
+        self.top_entry_from(side, 0, max, job)
+    }
+
+    fn top_entry_from(&mut self, side: usize, min: i64, max: i64, job: Option<i64>) -> Option<usize> {
         let eligible = |i: usize| {
             let e = &self.entries[i];
             self.exclude_realm != Some(e.min_realm)
-                && e.min_realm <= max
+                && (min..=max).contains(&e.min_realm)
                 && self.available(i) > 0
                 && (job.is_none() || e.career == job)
         };
@@ -337,6 +341,18 @@ impl CardPool {
 
     pub(super) fn top(&mut self, side: usize, max: i64, job: Option<i64>) -> Option<i64> {
         self.top_entry(side, max, job).map(|i| self.entries[i].card_id)
+    }
+
+    /// Higher-tier sect and career talent draws skip Qi Refining copies in place.
+    pub(crate) fn draw_from_foundation(
+        &mut self, sect: i64, job: Option<i64>, level: i64,
+    ) -> Option<i64> {
+        self.start_if_needed(Some(sect), job, level);
+        if self.order.sect != sect {
+            return None;
+        }
+        self.top_entry_from(usize::from(job.is_some()), 2, level, job)
+            .map(|i| self.entries[i].card_id)
     }
 
     pub(super) fn mixed(&mut self, max: i64) -> Option<i64> {

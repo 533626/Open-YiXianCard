@@ -382,7 +382,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let amount = param0(card);
                 self.modify_actor_max_hp(actor_side, amount);
                 self.modify_actor_hp(actor_side, amount, false, false);
-                self.execute_dream_mirage_selected_temporary_card(actor_side, slot);
+                self.execute_dream_mirage_selected_temporary_card(actor_side, slot, card);
                 Some(false)
             }
             350 => Some(false),
@@ -821,8 +821,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 let attacked = self.attack_by_config(actor_side, card, 0, slot);
                 let rear_move = self.check_rear_move(actor_side, was_used_before_effect);
                 let repeats = param0(card) + if rear_move { param1(card) } else { 0 };
+                let pool: &[i64] = if realm >= 4 { &[100, 101, 105, 103] } else { &[100, 101, 105] };
                 for _ in 0..repeats {
-                    if let Some(status) = self.consume_optional_negative_status_decision() {
+                    if let Some(status) = self.optional_status_or_synthetic(actor_side, 4_000_085, Some(pool)) {
                         self.add_actor_negative_status(target_side, status, 1);
                     }
                 }
@@ -890,7 +891,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             7_000_075 => {
                 self.apply_configured_anima(actor_side, card);
                 if realm >= 5 {
-                    self.execute_dream_mirage_selected_temporary_card(actor_side, slot);
+                    self.execute_dream_mirage_selected_temporary_card(actor_side, slot, card);
                 } else {
                     self.dream_mirage_direct_damage(actor_side, target_side, param0(card));
                 }
@@ -949,7 +950,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         self.activate_dream_mirage_elements_from_name(actor_side, &name);
                     }
                 }
-                self.execute_dream_mirage_selected_temporary_card(actor_side, slot);
+                self.execute_dream_mirage_selected_temporary_card(actor_side, slot, card);
                 Some(false)
             }
             7_000_079 => {
@@ -1413,7 +1414,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             395 => {
                 self.modify_actor_hp(actor_side, param0(card), false, false);
                 self.gain_agility(actor_side, param1(card));
-                self.execute_dream_mirage_selected_temporary_card(actor_side, slot);
+                self.execute_dream_mirage_selected_temporary_card(actor_side, slot, card);
                 Some(false)
             }
             26 => {
@@ -1544,11 +1545,44 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         &mut self,
         actor_side: PlayerSide,
         outer_slot: usize,
+        card: &CardDefinition,
     ) {
-        if self.decision_tape.is_empty() {
+        let selected_id = if !self.decision_tape.is_empty() {
+            self.consume_optional_decision()
+        } else if self.synthetic_seed_for(actor_side).is_some() {
+            let base = super::support::normalized_base_id(card);
+            let options = match base {
+                // Keep duplicate hand slots as distinct choices.
+                349 => self.opening_hand(actor_side).iter().copied().filter(|&id| {
+                    super::original_config::catalog_card(id)
+                        .and_then(|c| c.definition.card_type.as_ref())
+                        .is_some_and(|ty| matches!(ty.value, 1 | 3))
+                }).collect(),
+                7_000_075 | 7_000_078 => {
+                    let index = if base == 7_000_075 {
+                        self.dream_mirage_previous_grid(actor_side, outer_slot)
+                    } else {
+                        self.dream_mirage_next_grid(actor_side, outer_slot)
+                    };
+                    let Some(neighbor) = self.actor(actor_side).deck.slots.get(index) else {
+                        return;
+                    };
+                    let (suffix, rarity) = if base == 7_000_075 {
+                        (None, super::original_config::original_config_rarity(neighbor.card.id))
+                    } else {
+                        let suffix = if dream_mirage_realm(card) >= 4 { "阵" } else { "印" };
+                        (Some(suffix), (param0(card) - 1).max(0))
+                    };
+                    super::original_config::matching_element_cards(neighbor.card.definition(), suffix, rarity)
+                }
+                _ => return,
+            };
+            self.consume_required_decision_or_synthetic(actor_side, base, options, |state, ids| {
+                Some(state.synthetic_pick(actor_side, base, ids).unwrap_or(-1))
+            }).unwrap_or(-1)
+        } else {
             return;
-        }
-        let selected_id = self.consume_optional_decision();
+        };
         if selected_id < 0 {
             return;
         }

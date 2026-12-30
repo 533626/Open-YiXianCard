@@ -570,9 +570,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     if slot.permanent_id > 0
                         && super::support::normalize_base_id(slot.permanent_id)
                             == super::support::normalized_base_id(&drawn.card)
-                        && can_upgrade_original_battle_deck_card(slot.permanent_id)
                     {
-                        slot.permanent_id += 10_000;
+                        if let Some(perm_upgraded) =
+                            super::original_config::upgrade_original_battle_deck_card(
+                                slot.permanent_id,
+                            )
+                        {
+                            slot.permanent_id = perm_upgraded.id;
+                        }
                     }
                 }
                 self.replace_ronghui_drawn_card(actor_side, drawn, upgraded);

@@ -390,7 +390,7 @@ impl MatchState {
                 }
                 // 199 reads slot one, plus slot two with 309/23058.
                 // Empty slots must not shift later elements to the left.
-                if s.bottle_cards.iter().any(|&c| c != 0) {
+                if s.bottle_cards.iter().any(|&c| c != 0) || s.talents.contains(&199) {
                     tcp.insert("199".to_string(), s.bottle_cards.to_vec());
                 }
                 tcp
@@ -527,16 +527,31 @@ impl MatchState {
             s.exp = snap.exp;
             s.extra_max_hp = snap.extra_max_hp;
             s.talents = snap.talents;
+            s.innate_element = snap.innate_element;
+            s.fzjx_careers = snap.fzjx_careers;
+            s.wujian_cards = [0; 3];
+            s.xian_mo.wujian_learned = snap.talent_card_params.get("189")
+                .into_iter().flatten().copied().filter(|&id| id > 0)
+                .map(crate::cards::base_id).collect();
+            s.bottle_cards = [0; 3];
+            if let Some(slots) = snap.talent_card_params.get("199") {
+                for (slot, &id) in s.bottle_cards.iter_mut().zip(slots) {
+                    *slot = id.max(0);
+                }
+            }
             s.fate_strategies = snap.fate_strategies;
             s.talent_resonance_id = snap.talent_resonance_id;
             s.resonance_flags = snap.resonance_talent_flags;
             if let Some(temp) = snap.talent_temp_datas {
-                if let (Some(131), Some(&left)) = (s.talent_resonance_id, temp.get("154")) {
-                    s.survival_used.retain(|&id| id != 154);
-                    for _ in left.clamp(0, 2)..2 {
-                        s.survival_used.push(154);
-                    }
+                for id in [7, 65, 83, 154] {
+                    let Some(&left) = temp.get(&id.to_string()) else { continue };
+                    s.survival_used.retain(|&used| used != id);
+                    let max = s.remaining_life_lock(id);
+                    s.survival_used.extend((left.clamp(0, max)..max).map(|_| id));
                     s.life_lock_used = !s.survival_used.is_empty();
+                }
+                if let Some(&left) = temp.get("105") {
+                    s.jiangsha_used = left == 0;
                 }
                 if let Some(&v) = temp.get("18").or_else(|| temp.get("141")) {
                     s.first_replace_free = v == 1;
@@ -569,7 +584,9 @@ impl MatchState {
             s.physique_noheal = snap.perms.get(PHYSIQUE).copied().unwrap_or(0);
             s.xian_mo.physique_cap_bonus = 0;
             s.perms = snap.perms.into_iter().collect();
-            if !snap.xian_mo_strategies.is_empty() {
+            // Empty recorded selections must not inherit the displaced player's
+            // enchantments or armed dragon soul. Recorded buffs already include it.
+            {
                 self.recorded_board_round[seat] = Some(self.round);
                 s.xian_mo.strategies = snap
                     .xian_mo_strategies
@@ -594,6 +611,13 @@ impl MatchState {
                 // A recorded board carries no payment from the simulated seat.
                 s.xian_mo.transformed_34001 = false;
                 s.xian_mo.temp_arr_datas.remove(&30005);
+                if held.contains(&30005) {
+                    if let Some(&choice) = snap.xian_mo_temp_arr_datas.get("30005")
+                        .and_then(|v| v.first()).filter(|&&id| (1..=6).contains(&id))
+                    {
+                        s.xian_mo.temp_arr_datas.insert(30005, vec![choice]);
+                    }
+                }
             }
             let mut g = grid;
             if g.len() < s.grid.len() {

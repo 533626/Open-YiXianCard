@@ -424,10 +424,18 @@ fn hexagram_formats_preserve_subsequent_rolls_and_distinguish_conversion() {
 }
 
 #[test]
-fn card_4000063_checks_pre_roll_hexagram_only_for_ranked_server() {
-    let cast = |ranked, xianmo_31014: bool, zm_stars: i64, hexagram: i64, anima: i64| {
+fn card_4000063_defaults_to_current_and_supports_explicit_legacy_protocol() {
+    use crate::fixture::RankedHexagramProtocol::Legacy;
+    let cast = |ranked,
+                protocol: Option<crate::fixture::RankedHexagramProtocol>,
+                xianmo_31014: bool,
+                zm_stars: i64,
+                hexagram: i64,
+                anima: i64| {
         let mut battle = fixture(ranked);
-        battle.source.as_mut().unwrap().round = Some(10);
+        let source = battle.source.as_mut().unwrap();
+        source.round = Some(10);
+        source.ranked_hexagram_protocol = protocol;
         battle.decision_tape = vec![13, 13];
         battle.players.p1.cards[0] = original_card(4_010_063);
         battle.players.p1.initial_anima = anima;
@@ -449,20 +457,23 @@ fn card_4000063_checks_pre_roll_hexagram_only_for_ranked_server() {
         )
     };
 
-    // Under 31014 with no hexagram: client (Build 27685464) refunds +1 anima per
-    // hit via ConsumeGuaXiangForRandom(); ranked server (Build 27644787) checks
-    // pre-roll HasBuff(GuaXiang) and spends both anima without refund.
-    assert_eq!(cast(false, true, 0, 0, 2), (2, 0, 0));
-    assert_eq!(cast(true, true, 0, 0, 2), (0, 0, 0));
+    // Both client and current ranked server (Build 27685464) use
+    // ConsumeGuaXiangForRandom() by default; historical pre-roll replays
+    // opt into Legacy explicitly via rankedHexagramProtocol.
+    assert_eq!(cast(false, None, true, 0, 0, 2), (2, 0, 0));
+    assert_eq!(cast(true, None, true, 0, 0, 2), (2, 0, 0));
+    assert_eq!(cast(true, Some(Legacy), true, 0, 0, 2), (0, 0, 0));
 
-    // Under ZiMangXingBao with star power and hexagram: client returns false
-    // without refunding anima; ranked server saw pre-roll hexagram and refunds.
-    assert_eq!(cast(false, false, 2, 1, 0), (0, 1, 0));
-    assert_eq!(cast(true, false, 2, 1, 0), (2, 1, 0));
+    // Under ZiMangXingBao with star power and hexagram: default returns false
+    // without refunding anima; explicit Legacy saw pre-roll hexagram and refunds.
+    assert_eq!(cast(false, None, false, 2, 1, 0), (0, 1, 0));
+    assert_eq!(cast(true, None, false, 2, 1, 0), (0, 1, 0));
+    assert_eq!(cast(true, Some(Legacy), false, 2, 1, 0), (2, 1, 0));
 
-    // With ordinary hexagram stacks, both modes refund +1 anima per hit.
-    assert_eq!(cast(false, false, 0, 2, 0), (2, 0, 0));
-    assert_eq!(cast(true, false, 0, 2, 0), (2, 0, 0));
+    // With ordinary hexagram stacks, all modes refund +1 anima per hit.
+    assert_eq!(cast(false, None, false, 0, 2, 0), (2, 0, 0));
+    assert_eq!(cast(true, None, false, 0, 2, 0), (2, 0, 0));
+    assert_eq!(cast(true, Some(Legacy), false, 0, 2, 0), (2, 0, 0));
 }
 
 #[test]

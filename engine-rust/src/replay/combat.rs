@@ -142,7 +142,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         count: i64,
     ) {
         for _ in 0..count.max(0) {
-            let Some(status) = self.consume_optional_negative_status_decision() else {
+            let Some(status) = self.optional_status_or_synthetic(actor_side, 10_000_024, None) else {
                 continue;
             };
             // Card_10000024 and CardActionBase's BengQuanJieMai hook issue two

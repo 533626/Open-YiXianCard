@@ -19,6 +19,25 @@ fn push_xianmo(m: &mut MatchState, id: i64, strategy_id: i64, selected: i64) {
     });
 }
 
+#[test]
+fn batch3_7106_follows_scheduled_cards_and_drains_only_due_gifts() {
+    let mut m = audit_s10(7106, Some(7_000_001));
+    push_xianmo(&mut m, 3, 25008, 25008);
+    m.round = 13;
+    m.seats[0].hand = vec![7_000_115];
+    m.seats[0].xian_mo.pending_grants = vec![(1, 13), (1, 14)];
+    let exp = m.seats[0].exp;
+    m.xianmo_round_start().unwrap();
+    m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[0].hand, vec![7_000_115, 46, 46, 1]);
+    assert_eq!(m.seats[0].exp, exp - 2);
+    assert_eq!(m.seats[0].xian_mo.pending_grants, vec![(1, 14)]);
+    m.round = 14;
+    m.xianmo_round_start().unwrap();
+    assert_eq!(m.seats[0].hand, vec![7_000_115, 46, 46, 1, 1]);
+    assert!(m.seats[0].xian_mo.pending_grants.is_empty());
+}
+
 fn audit_find_card(
     m: &MatchState,
     pred: impl Fn(i64, &crate::cards::CardInfo) -> bool,

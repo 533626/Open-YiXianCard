@@ -262,7 +262,16 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             262 => {
                 // Card_262.cs: 幻·引气剑把决策牌作为 isTempCard 完整执行。
                 // 随后读取临时牌结算后的灵气，按所选牌境界追加自身攻击。
-                let selected_id = self.consume_optional_decision();
+                let selected_id = if self.decision_tape.is_empty() && self.synthetic_seed_for(actor_side).is_some() {
+                    let limit = (param0(card) - 1).max(0);
+                    let choice = self.opening_hand(actor_side).iter().rev().find_map(|&id| {
+                        super::original_config::regular_anima_card(id, limit)
+                    }).unwrap_or(-1);
+                    self.consume_required_decision_or_synthetic(actor_side, 262, vec![choice], |_, _| Some(choice))
+                        .unwrap_or(-1)
+                } else {
+                    self.consume_optional_decision()
+                };
                 if selected_id < 0 {
                     return Some(false);
                 }

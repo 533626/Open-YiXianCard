@@ -36,7 +36,8 @@ cargo run --release --locked --manifest-path engine-rust/Cargo.toml --bin replay
 3. **7149（开战体魄）**：客户端读上轮体魄；排位服务端对非镜像读开战天赋生效后的体魄。
 4. **31001**：客户端扫描当前前 2/4 格（临时牌覆盖时可能匹配自身）；排位模式按实际装备牌判断。
 5. **27023 与转势**：客户端在非李㵘（`4000005`）处空引用跳过崩拳加成清理；排位模式照常清理。
-6. **轰雷掣电（4000063、4000091）** 在 `001.0008.0012` 的录像中出现过三种规则。未指定 `--ranked-hexagram` 时，`--ranked-server`（`gameMode=3`）默认与历史排位一致按 `legacy`（随机前 `HasBuff(GuaXiang)`）判断，普通客户端模式按 `current`（`ConsumeGuaXiangForRandom()` 返回值，含 `31014` 耗灵气转卦象）判断；可显式传入 `--ranked-hexagram current|legacy|flagged` 覆盖（`flagged` 逐段读取 `[伤害, 0/1]` 并按标志返灵，适用于 `gameMode=1/2/3` 含标志录像）。仅凭版本号无法区分这些录像。
+
+现行客户端与排位服务端在轰雷掣电（`4000063`、`4000091`）上均按 `ConsumeGuaXiangForRandom()` 返回值（`current`，默认）结算；如需复演 `001.0008.0012` 早期过渡录像，可显式传入 `--ranked-hexagram legacy|flagged`（`legacy` 按随机前 `HasBuff(GuaXiang)`，`flagged` 逐段读取 `[伤害, 0/1]`）。
 
 ### 指定共鸣的离线对局
 

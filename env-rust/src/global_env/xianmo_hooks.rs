@@ -1057,7 +1057,7 @@ impl MatchState {
     }
 
     /// 19001..=19004 逍遥修行 next-round grants: at the round after a
-    /// 19xxx selection, every alive seat holding any 19xxx receives
+    /// 19xxx selection, each surviving non-replay-AI holder receives
     /// each newly activated effect (`+op[0]` life / chance /
     /// extra_max_hp, or `-1 exp` + one `5020003`) once per alive seat
     /// that newly selected it on `round - 1` (proved across all 4 IDs
@@ -1086,7 +1086,8 @@ impl MatchState {
             return Ok(());
         }
         for seat in &mut self.seats {
-            if seat.eliminated || seat.life <= 0 {
+            // Native replay AI picks still contribute to the counts above.
+            if seat.eliminated || seat.life <= 0 || seat.replay_ai {
                 continue;
             }
             let holder = seat
@@ -1182,8 +1183,18 @@ impl MatchState {
         self.seats[seat].exp -= exp_cost;
         self.pay_life_cost(seat, life_cost);
         let s = &mut self.seats[seat];
-        s.talents.pop();
+        if let (Some(removed), Some(t)) = (s.talents.pop(), self.talents.as_deref()) {
+            match t.get(removed).map(|info| info.talent_id) {
+                Some(28) => s.extra_draw_per_round = t.lamp_draws(&s.talents),
+                Some(84) if !t.held_has_talent_id(&s.talents, 84) => s.talent_84_ready = false,
+                // Only the unclaimed prompt belongs to this realm. Already chosen
+                // careers and their remaining cards survive loss of 188.
+                Some(188) => s.pending_fzjx_levels.retain(|&realm| realm != level),
+                _ => {}
+            }
+        }
         s.level -= 1;
+        s.xian_mo.scroll_repick_pending = true;
         s.talent_candidates = candidates;
         s.xian_mo.counters.insert(strategy_id, used + 1);
         self.apply_mandatory_talents(seat);
@@ -1361,7 +1372,7 @@ impl MatchState {
                 }
                 s.xian_mo.counters.insert(23053, 1);
             }
-            self.generate_strategy_cards(seat, &held, &tables)?;
+            let growth = self.prepare_strategy_cards(seat, &held, &tables)?;
             if held.contains(&7137) && self.seats[seat].xian_mo.bottle7137_round != round {
                 let from = tables
                     .strategy(7137)
@@ -1445,26 +1456,13 @@ impl MatchState {
                 }
                 self.seats[seat].xian_mo.bottle7086_round = round;
             }
-            for (sid, wait, exact) in [(26005, 2i64, false), (7075, 1i64, true)] {
-                if !held.contains(&sid) {
-                    continue;
-                }
+            if held.contains(&7075) {
                 let s = &mut self.seats[seat];
-                let last = s.xian_mo.counters.get(&sid).copied().unwrap_or(0);
-                let stored = s.xian_mo.temp_datas.get(&sid).copied().unwrap_or(0);
-                let due = if exact {
-                    round == (last + wait) as u32
-                } else {
-                    i64::from(round) - last >= wait
-                };
-                if last != 0 && stored != 0 && due {
-                    // 7075 stores the upgraded receipt. 26005 stores the source.
-                    let upgrade = sid == 26005 && self.cards.as_ref().is_some_and(|cards| {
-                        cards.contains(stored + 10_000)
-                            && cards.get(stored).is_some_and(|info| !info.no_upgrade)
-                    });
-                    s.hand.push(if upgrade { stored + 10_000 } else { stored });
-                    s.xian_mo.temp_datas.insert(sid, 0);
+                let last = s.xian_mo.counters.get(&7075).copied().unwrap_or(0);
+                let stored = s.xian_mo.temp_datas.get(&7075).copied().unwrap_or(0);
+                if last != 0 && stored != 0 && i64::from(round) == last + 1 {
+                    s.hand.push(stored); // 7075 already stores the upgraded face.
+                    s.xian_mo.temp_datas.insert(7075, 0);
                 }
             }
             if round == 13 && !self.seats[seat].xian_mo.refresh_talent_converted {
@@ -1511,9 +1509,29 @@ impl MatchState {
                 shared_single,
                 &mut rng,
             )?;
+            // S10 r-28cdd6182b515b98: 16006 and 25008 precede the growth card.
+            if let Some(card) = growth {
+                s.exp -= 1;
+                s.hand.push(card);
+                s.xian_mo.note_card(card);
+                s.xian_mo.growth30018_round = round;
+            }
             // A defaulted SuanNi pick also grants charges.
             if prior != (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining) {
                 s.sync_daoyun_charges();
+            }
+            // The jade pot returns after scheduled cards (e.g. 7041, 15016, 25008).
+            if held.contains(&26005) {
+                let last = s.xian_mo.counters.get(&26005).copied().unwrap_or(0);
+                let stored = s.xian_mo.temp_datas.get(&26005).copied().unwrap_or(0);
+                if last != 0 && stored != 0 && i64::from(round) - last >= 2 {
+                    let upgrade = cards.is_some_and(|cards| {
+                        cards.contains(stored + 10_000)
+                            && cards.get(stored).is_some_and(|info| !info.no_upgrade)
+                    });
+                    s.hand.push(if upgrade { stored + 10_000 } else { stored });
+                    s.xian_mo.temp_datas.insert(26005, 0);
+                }
             }
             if let Some(picked) = s.xian_mo.strategies.iter()
                 .map(|entry| entry.selected).find(|id| *id >= 1000 && !held.contains(id))

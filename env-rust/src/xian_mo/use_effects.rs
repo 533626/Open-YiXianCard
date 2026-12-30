@@ -1185,6 +1185,11 @@ pub(crate) fn apply_new_cooldown(
                 c != 0 && (unrestricted || is_normal_keyword_card(table, c))
             });
             let Some(slot) = slot else {
+                // S10 r-6dbbfff1c8c7f91c, step 59: only 飞鸿踏雪 in hand.
+                // The caller starts the cooldown, but no card is stored or removed.
+                if !unrestricted && hand.iter().any(|&c| c > 0 && table.get(c).is_some()) {
+                    return Ok(());
+                }
                 return Err(GlobalError::IllegalAction(format!(
                     "xianmo 26005 needs a {} card in hand",
                     if unrestricted { "card" } else { "normal" }

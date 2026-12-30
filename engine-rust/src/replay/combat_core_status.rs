@@ -874,6 +874,27 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
+    // Keep the optional replay parser (including -1 and non-status lookahead)
+    // intact. Only derive a value when a synthetic battle has no tape left.
+    pub(super) fn optional_status_or_synthetic(
+        &mut self,
+        side: PlayerSide,
+        source: i64,
+        pool: Option<&[i64]>,
+    ) -> Option<i64> {
+        if !self.decision_tape.is_empty() || self.synthetic_seed_for(side).is_none() {
+            return self.consume_optional_negative_status_decision();
+        }
+        let options = match pool {
+            Some(ids) => ids.to_vec(),
+            None => self.negative_status_types_present(side),
+        };
+        self.consume_required_decision_or_synthetic(side, source, options, |state, ids| {
+            Some(state.synthetic_pick(side, source, ids).unwrap_or(-1))
+        })
+        .filter(|&id| id >= 0)
+    }
+
     pub(super) fn consume_optional_negative_status_decision(&mut self) -> Option<i64> {
         let next = *self.decision_tape.first()?;
         match next {

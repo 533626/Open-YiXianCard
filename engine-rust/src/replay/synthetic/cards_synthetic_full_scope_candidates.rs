@@ -184,7 +184,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 false
             }
             9_000_026 => {
-                if let Some(status) = self.consume_optional_negative_status_decision() {
+                if let Some(status) = self.optional_status_or_synthetic(actor_side, 9_000_026, None) {
                     self.remove_actor_negative_status(actor_side, status, other_param(card, 0));
                 }
                 false
