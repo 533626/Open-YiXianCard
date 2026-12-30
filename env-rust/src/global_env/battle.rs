@@ -336,7 +336,7 @@ impl MatchState {
             character_id: Some(s.profile.character_id),
             talents: crate::talents::battle_talents(&s.talents, mark),
             talent_resonance_id: s.talent_resonance_id,
-            fate_strategies: Vec::new(),
+            fate_strategies: s.fate_strategies.clone(),
             fate_strategy_temp_datas: Default::default(),
             // XianMo pass-through: public selections + tempDatas; codeless
             // battle-claims fail closed (season 0 holds nothing).
@@ -527,6 +527,7 @@ impl MatchState {
             s.exp = snap.exp;
             s.extra_max_hp = snap.extra_max_hp;
             s.talents = snap.talents;
+            s.fate_strategies = snap.fate_strategies;
             s.talent_resonance_id = snap.talent_resonance_id;
             s.resonance_flags = snap.resonance_talent_flags;
             if let Some(temp) = snap.talent_temp_datas {
@@ -1279,9 +1280,19 @@ impl MatchState {
             Some(137) if self.round >= 9 && side.end_anima >= 4 => s.exp += 1,
             _ => {}
         }
-        if s.talent_resonance_id != Some(122) && s.xian_mo.held().contains(&7024) {
-            let cap = self.xianmo.as_ref().and_then(|t| t.strategy(7024))
-                .and_then(|row| row.other_params.first()).copied().unwrap_or(6);
+        // 122 above owns the same saved hexagram counter as both strategies.
+        // Only settle an explicit holder, and never add their caps together.
+        let strategy_cap = if s.talent_resonance_id == Some(122) {
+            None
+        } else if s.xian_mo.held().contains(&7024) {
+            Some(self.xianmo.as_ref().and_then(|t| t.strategy(7024))
+                .and_then(|row| row.other_params.first()).copied().unwrap_or(6))
+        } else if s.fate_strategies.contains(&126) {
+            Some(4) // FateStrategyConfig 126 (天衍-卜卦), otherParams[0].
+        } else {
+            None
+        };
+        if let Some(cap) = strategy_cap {
             let saved = side.end_hexagram.clamp(0, cap);
             if saved > 0 {
                 s.perms.insert("10037".into(), saved);

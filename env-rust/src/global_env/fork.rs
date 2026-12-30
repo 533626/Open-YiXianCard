@@ -237,6 +237,7 @@ impl MatchState {
                 daoyun_owed: Vec::new(),
                 extra_max_hp: 2 * (i64::from(round) - 1),
                 physique_noheal: 0,
+                fate_strategies: Vec::new(),
                 talent_resonance_id: None,
                 resonance_flags: Default::default(),
                 resonance_cards: Vec::new(),

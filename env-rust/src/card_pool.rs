@@ -667,4 +667,104 @@ mod tests {
         assert_eq!(after, (before - 2).max(0));
         assert_eq!(p.remaining_total(), total_before - (before - after));
     }
+
+    #[test]
+    fn prop_multigrade_scroll_pool_preserves_ledger_conservation_and_grade_preference() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../shared/data/original-card-configs.json");
+        let table = crate::cards::CardTable::load(&path).unwrap();
+        let mut seed = 0xCA4D_9001_0008u64;
+        let mut next = || {
+            seed = splitmix64(seed);
+            seed
+        };
+
+        for trial in 0..80 {
+            let mut p = CardPool::from_card_configs_for_season(&path, 2_000_004, next(), 10)
+                .unwrap();
+            let career = Some((trial % 7) as i64 + 1);
+            let mut level = 1i64;
+            p.unlock(2, career, level);
+
+            let check_ledger = |pool: &CardPool, career: Option<i64>| {
+                let ledger = pool.remaining_for_seat(2, career);
+                // Invariant 1: public ledger keys are always base IDs (never 4020119).
+                assert!(
+                    ledger.keys().all(|&k| k == crate::cards::base_id(k)),
+                    "trial {trial}: non-base key in remaining_for_seat"
+                );
+                // Invariant 2: ledger value equals exact sum of accessible copies across grades.
+                let mut expected: BTreeMap<i64, i64> = BTreeMap::new();
+                for (i, e) in pool.entries.iter().enumerate() {
+                    let stock = if let Some(&n) = pool.foreign_copies.get(&i) {
+                        n.min(e.remaining)
+                    } else if e.belongs_to(2, career) {
+                        e.remaining
+                    } else {
+                        continue;
+                    };
+                    *expected.entry(crate::cards::base_id(e.card_id)).or_default() += stock;
+                }
+                assert_eq!(ledger, expected, "trial {trial}: ledger drift");
+            };
+
+            check_ledger(&p, career);
+            for _step in 0..24 {
+                match next() % 6 {
+                    0 => {
+                        level = (level + 1).min(5);
+                        p.unlock(2, career, level);
+                    }
+                    1 => {
+                        let k = (next() % 4) as i64 + 1;
+                        let before = p.remaining_for_seat(2, career).get(&4_000_119).copied().unwrap_or(0);
+                        p.add_scroll_copies(4_020_119, k, Some(&table)).unwrap();
+                        let after = p.remaining_for_seat(2, career)[&4_000_119];
+                        assert_eq!(after, before + k);
+                    }
+                    2 => {
+                        let k = (next() % 3) as i64 + 1;
+                        let before = p.remaining_for_seat(2, career).get(&4_000_119).copied().unwrap_or(0);
+                        p.add_copies(4_000_119, k, Some(&table)).unwrap();
+                        let after = p.remaining_for_seat(2, career)[&4_000_119];
+                        assert_eq!(after, before + k);
+                    }
+                    3 => {
+                        let target = if next() % 2 == 0 { 4_020_119 } else { 4_000_119 };
+                        let has_exact = p.entries.iter().any(|e| {
+                            e.card_id == target && e.remaining > 0 && e.min_realm <= level
+                        });
+                        let before = p.remaining_for_seat(2, career).get(&4_000_119).copied().unwrap_or(0);
+                        if let Some(drawn) = p.draw_by_card_id(target, level) {
+                            let after = p.remaining_for_seat(2, career)[&4_000_119];
+                            assert_eq!(after, before - 1);
+                            if has_exact {
+                                assert_eq!(drawn, target, "trial {trial}: exact grade draw preference");
+                            }
+                        }
+                    }
+                    4 => {
+                        let before_1 = p.entries.iter().find(|e| e.card_id == 4_000_119).map(|e| e.remaining).unwrap_or(0);
+                        let before_3 = p.entries.iter().find(|e| e.card_id == 4_020_119).map(|e| e.remaining).unwrap_or(0);
+                        if level == 5 && before_1 > 0 && before_3 > 0 {
+                            p.delete_by_card_id(4_020_119, 1);
+                            let after_1 = p.entries.iter().find(|e| e.card_id == 4_000_119).map(|e| e.remaining).unwrap_or(0);
+                            let after_3 = p.entries.iter().find(|e| e.card_id == 4_020_119).map(|e| e.remaining).unwrap_or(0);
+                            assert_eq!((after_1, after_3), (before_1, before_3 - 1));
+                        } else {
+                            p.delete_by_card_id(4_000_119, (next() % 3) as i64 + 1);
+                        }
+                    }
+                    _ => {
+                        let before_total = p.remaining_for_seat(2, career).values().sum::<i64>();
+                        if let Some(drawn) = p.draw_any(2, career, level) {
+                            let after_total = p.remaining_for_seat(2, career).values().sum::<i64>();
+                            assert_eq!(after_total, before_total - 1, "drawn {drawn}");
+                        }
+                    }
+                }
+                check_ledger(&p, career);
+            }
+        }
+    }
 }

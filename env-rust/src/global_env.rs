@@ -396,6 +396,10 @@ pub struct SeatState {
     pub daoyun_owed: Vec<i64>,
     pub extra_max_hp: i64,
     pub physique_noheal: i64,
+    /// Recorded FateStrategy picks, independent of XianMo and resonances.
+    /// No FateStrategy season is sampled by this environment.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fate_strategies: Vec<i64>,
     #[serde(default)]
     pub talent_resonance_id: Option<i64>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
@@ -628,6 +632,7 @@ impl SeatState {
             daoyun_owed: Vec::new(),
             extra_max_hp: 0,
             physique_noheal: 0,
+            fate_strategies: Vec::new(),
             talent_resonance_id: None,
             resonance_flags: Default::default(),
             resonance_cards: Vec::new(),
@@ -799,6 +804,8 @@ pub struct PuppetSnap {
     pub hand: Vec<i64>,
     #[serde(default)]
     pub perms: std::collections::BTreeMap<String, i64>,
+    #[serde(default)]
+    pub fate_strategies: Vec<i64>,
     #[serde(default)]
     pub xian_mo_strategies: Vec<i64>,
     #[serde(default)]
