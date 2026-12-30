@@ -49,6 +49,58 @@ fn baijia_character_talents_draw_the_qualified_cards_on_selection() {
 }
 
 #[test]
+fn breakthrough_strategy_draws_before_selected_and_innate_talents() {
+    let mut base = baijia_draw_match(2);
+    base.phase = GamePhase::TalentSelect;
+    base.seats[0].level = 2;
+    base.seats[0].talents = vec![37];
+    base.seats[0].talent_candidates = vec![10117];
+    base.seats[0].exp = 21;
+    for (id, count) in [(31049, 1), (37002, 1), (30012, 4)] {
+        let mut m = base.clone();
+        m.seats[0].xian_mo.strategies = vec![strategy_pick(id)];
+        // Same breakthrough with no other draw sources must take the same prefix.
+        let mut control = m.clone();
+        control.seats[0].talents.clear();
+        control.seats[0].talent_candidates = vec![10012];
+        control.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        let hand = &m.seats[0].hand;
+        let cards = m.cards.as_ref().unwrap();
+        assert_eq!(m.seats[0].exp, 21 - count as i64);
+        assert_eq!(hand.len(), count + 3);
+        assert_eq!(hand[..count], control.seats[0].hand, "strategy {id}");
+        for &card in &hand[count..count + 2] {
+            assert!(cards.get(card).unwrap().name.contains('雷'));
+        }
+        assert_eq!(cards.realm(hand[count + 2]), 3);
+    }
+}
+
+#[test]
+fn breakthrough_innate_element_follows_both_copies_of_the_realm_grant() {
+    let mut m = baijia_draw_match(3);
+    m.phase = GamePhase::TalentSelect;
+    let s = &mut m.seats[0];
+    s.level = 3;
+    s.exp = 36;
+    s.talents = vec![109, 110, 10077];
+    s.innate_element = Some("metal".into());
+    s.talent_candidates = vec![20127];
+    s.xian_mo.strategies = vec![strategy_pick(23016)];
+    s.xian_mo.temp_arr_datas.insert(23016, vec![7000060]);
+    s.daoyun_owed.push(7000066);
+    s.xian_mo.daoyun_pending.push(7000066);
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let s = &m.seats[0];
+    assert_eq!(s.exp, 37);
+    assert_eq!(s.hand.len(), 3);
+    assert_eq!(s.hand[..2], [7000066, 7000066]);
+    let card = m.cards.as_ref().unwrap().get(s.hand[2]).unwrap();
+    assert!(card.realm >= 3 && card.name.contains("金灵"));
+}
+
+#[test]
 fn baijia_natural_voucher_uses_only_the_career_slot() {
     let base = baijia_draw_match(1);
     let deal = |season, round, level, roll, career, count| {

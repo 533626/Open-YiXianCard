@@ -523,6 +523,23 @@ impl MatchState {
                             &tables, &s.xian_mo, new_level, pool, self.cards.as_deref(),
                             &mut s.hand, &mut s.exp, &mut rng,
                         )?;
+                        // Ordinary breakthrough draws consume the pile before the selected
+                        // talent and innate draws. The later hook still settles their cost.
+                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                            let held = s.xian_mo.held();
+                            let mut count = 0;
+                            if held.contains(&30012) {
+                                count += crate::xian_mo::op_param(&tables, 30012, 0, 4);
+                            }
+                            for id in [31049, 37002] {
+                                if held.contains(&id) {
+                                    count += tables.breakthrough_draw_reward(id).2;
+                                }
+                            }
+                            for _ in 0..count {
+                                s.hand.push(pool.ordinary(sect, s.career_id, new_level));
+                            }
+                        }
                     }
                 }
                 if let Some(table) = &self.talents {
@@ -845,25 +862,6 @@ impl MatchState {
                             }
                         }
                     }
-                    if let Some(element) = &self.seats[seat].innate_element {
-                        let tag = format!("element:{element}");
-                        let prev_realm = self.seats[seat].level - 1;
-                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            let traits = &self.card_traits;
-                            let drawn = pool.draw_talent(personal, |cid| {
-                                traits
-                                    .get(&crate::cards::base_id(cid))
-                                    .map(|ts| ts.contains(&tag))
-                                    .unwrap_or(false)
-                                    && self
-                                        .cards
-                                        .as_ref()
-                                        .map(|ct| ct.realm(cid) >= prev_realm)
-                                        .unwrap_or(false)
-                            });
-                            self.seats[seat].hand.push(drawn.unwrap_or(-1));
-                        }
-                    }
                     let bt = crate::talents::breakthrough_effects(
                         table,
                         &self.seats[seat].talents,
@@ -1041,30 +1039,6 @@ impl MatchState {
                 if self.xianmo.is_some() {
                     let tables = self.xianmo.clone().expect("breakthrough grant tables pre-validated");
                     let level = self.seats[seat].level;
-                    let hook_draws: Vec<i64> = {
-                        let held = self.seats[seat].xian_mo.held();
-                        let mut n_draws = 0i64;
-                        if held.contains(&30012) {
-                            n_draws += crate::xian_mo::op_param(&tables, 30012, 0, 4);
-                        }
-                        for id in [31049i64, 37002] {
-                            if held.contains(&id) {
-                                let (_, _, cards) = tables.breakthrough_draw_reward(id);
-                                n_draws += cards;
-                            }
-                        }
-                        let mut out = Vec::new();
-                        if n_draws > 0 {
-                            if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                let sect = self.seats[seat].profile.character_id / 1_000_000;
-                                let career = self.seats[seat].career_id;
-                                for _ in 0..n_draws {
-                                    out.push(pool.ordinary(sect, career, level));
-                                }
-                            }
-                        }
-                        out
-                    };
                     let cards_ref = self.cards.as_deref();
                     let character_id = self.seats[seat].profile.character_id;
                     let s = &mut self.seats[seat];
@@ -1094,7 +1068,7 @@ impl MatchState {
                         &mut s.extra_max_hp,
                         &mut s.hand,
                         hook_pool,
-                        hook_draws,
+                        Vec::new(),
                         &mut pick_rng,
                     );
                 }
@@ -1114,6 +1088,28 @@ impl MatchState {
                         &mut s.hand,
                         &mut s.exp,
                     )?;
+                }
+                // 先天五行 follows the selected inheritance, 道韵 and 道途 grants.
+                if self.talents.is_some() {
+                    if let Some(element) = &self.seats[seat].innate_element {
+                        let tag = format!("element:{element}");
+                        let prev_realm = self.seats[seat].level - 1;
+                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                            let traits = &self.card_traits;
+                            let drawn = pool.draw_talent(personal, |cid| {
+                                traits
+                                    .get(&crate::cards::base_id(cid))
+                                    .map(|ts| ts.contains(&tag))
+                                    .unwrap_or(false)
+                                    && self
+                                        .cards
+                                        .as_ref()
+                                        .map(|ct| ct.realm(cid) >= prev_realm)
+                                        .unwrap_or(false)
+                            });
+                            self.seats[seat].hand.push(drawn.unwrap_or(-1));
+                        }
+                    }
                 }
                 let parent = picked % 10_000;
                 if let Some(choice) = crate::offers::sword_effects(parent).iter().position(|&id| id == picked) {
