@@ -786,6 +786,16 @@ pub struct MatchState {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PuppetSnap {
+    /// Same card arrays as the battle fixture. 189 is the learned list (not
+    /// the three pending breakthrough awards), 199 preserves empty slots.
+    #[serde(default)]
+    pub talent_card_params: std::collections::BTreeMap<String, Vec<i64>>,
+    #[serde(default)]
+    pub xian_mo_temp_arr_datas: std::collections::BTreeMap<String, Vec<i64>>,
+    #[serde(default)]
+    pub innate_element: Option<String>,
+    #[serde(default)]
+    pub fzjx_careers: std::collections::BTreeMap<i64, i64>,
     pub level: i64,
     pub exp: i64,
     pub extra_max_hp: i64,
