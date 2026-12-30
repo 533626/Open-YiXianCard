@@ -375,6 +375,26 @@ fn active_stock_24012_distinguishes_capped_jindan_from_no_jindan() {
         assert_eq!(s.seats[0].xian_mo.counters, before.xian_mo.counters);
         assert_eq!(s.pools[0].as_ref().unwrap().remaining_for_seat(2, Some(1)), pool);
     }
+    for ticket in [true, false] {
+        let mut s = m.clone();
+        s.seats[0].exp = if ticket { 21 } else { 22 };
+        s.seats[0].hand.clear();
+        if ticket {
+            s.seats[0].hand.push(99_020_001);
+        } else {
+            s.seats[0].grid[0] = 4_020_072;
+        }
+        let before = s.seats[0].clone();
+        s.step(0, GlobalAction::UseXianMo { strategy_id: 24012 }).unwrap();
+        let seat = &s.seats[0];
+        assert_eq!(seat.exp, before.exp - 3);
+        assert_eq!(seat.grid, before.grid);
+        assert!(seat.hand.starts_with(&before.hand));
+        let draws = &seat.hand[before.hand.len()..];
+        assert_eq!(draws.len(), 3);
+        assert!(draws.iter().all(|&c| table.realm(c) == 3));
+        assert_eq!(seat.xian_mo.counters[&24012], 1);
+    }
     m.seats[0].hand = vec![capped, 4_010_032];
     m.step(0, GlobalAction::UseXianMo { strategy_id: 24012 }).unwrap();
     assert_eq!(m.seats[0].hand, [capped, capped]);

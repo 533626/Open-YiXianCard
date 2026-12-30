@@ -429,9 +429,13 @@ pub(crate) fn apply_new_active(
                 } else {
                     grid[i] += 10_000;
                 }
-            } else if hand.iter().chain(grid.iter()).any(|&c| c > 0 && table.realm(c) == 3) {
-                // A capped JinDan card is still owned. The draw fallback
-                // requires the absence of JinDan cards in both zones.
+            } else if hand.iter().chain(grid.iter()).any(|&c| {
+                // S10 vouchers and dreams carry a realm tag but don't block the draw.
+                c > 0 && table.get(c).is_some_and(|info| {
+                    info.realm == 3 && !(info.no_upgrade && matches!(info.subcategory, 1 | 14))
+                })
+            }) {
+                // Keep the existing guard for capped ordinary cards.
                 return Err(GlobalError::IllegalAction(
                     "xianmo 24012 has JinDan cards but none can be upgraded".into(),
                 ));

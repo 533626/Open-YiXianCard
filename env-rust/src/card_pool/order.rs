@@ -24,6 +24,11 @@ impl CardPool {
         (self.rng_state % bound as u64) as usize
     }
 
+    /// A generated reward advances the draw stream without removing a copy.
+    pub(crate) fn sample_gift(&mut self, candidates: &[i64]) -> Option<i64> {
+        (!candidates.is_empty()).then(|| candidates[self.below(candidates.len())])
+    }
+
     pub(super) fn start_if_needed(&mut self, sect: Option<i64>, job: Option<i64>, level: i64) {
         if self.order.level == 0 || self.order.sect == 0 {
             self.unlock(

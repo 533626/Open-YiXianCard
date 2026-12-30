@@ -945,6 +945,31 @@ fn final_wave_sword_forging_cap_and_exports() {
 }
 
 #[test]
+fn sword_7012_repick_after_fork_does_not_grant_another_huashen_reward() {
+    let mut cfg = config(12012);
+    cfg.season_mechanism = XIAN_MO_SEASON_MECHANISM;
+    cfg.roster[1] = ProfileId::new(1_000_005, 1).unwrap();
+    let mut m = attach_wave11(cfg);
+    m.phase = GamePhase::Arrange;
+    m.round = 13;
+    m.seats[1].level = 5;
+    m.seats[1].career_id = Some(1);
+    m.seats[1].talents = vec![92, 10_093, 20_094, 10_095, 30_096];
+    hold(&mut m, 1, 7012);
+    m.sanitize_clone_for_seat(0, 12013).unwrap();
+    let hand = m.seats[1].hand.clone();
+    let stock = m.pools[1].as_ref().unwrap().remaining_for_seat(1, Some(1));
+    m.step(1, GlobalAction::UseXianMo { strategy_id: 7012 }).unwrap();
+    m.step(1, GlobalAction::SelectSwordEffect { talent_id: 96, choice_index: 1 }).unwrap();
+    assert_eq!(m.seats[1].talents, [92, 10_093, 20_094, 10_095, 20_096]);
+    assert_eq!(m.seats[1].sword_embryo_choices, [(96, 1)]);
+    assert_eq!(m.seats[1].hand, hand);
+    assert_eq!(m.pools[1].as_ref().unwrap().remaining_for_seat(1, Some(1)), stock);
+    assert!(!m.seats[1].xian_mo.sword_repick_armed);
+    assert!(m.step(1, GlobalAction::SelectSwordEffect { talent_id: 95, choice_index: 1 }).is_err());
+}
+
+#[test]
 fn final_wave_7012_select_and_repick() {
     let mut m = attached(12010);
     m.phase = GamePhase::Arrange;

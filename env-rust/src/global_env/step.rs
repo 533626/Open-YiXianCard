@@ -1139,10 +1139,16 @@ impl MatchState {
                     .ok_or_else(|| GlobalError::IllegalAction(
                         "sword effect requires a held 93-96 talent".into(),
                     ))?;
-                if (*slot != talent_id || s.sword_embryo_choices.iter().any(|&(t, _)| t == talent_id))
-                    && !s.xian_mo.sword_repick_armed
-                {
+                let recorded = s.sword_embryo_choices.iter().any(|&(t, _)| t == talent_id);
+                if (*slot != talent_id || recorded) && !s.xian_mo.sword_repick_armed {
                     return Err(GlobalError::IllegalAction("sword effect already selected".into()));
+                }
+                // A sanitized fork keeps the visible variant but clears the choice log.
+                // Restore that entry so 7012 consumes one re-pick without a second 96 grant.
+                if !recorded {
+                    if let Some(previous) = options.iter().position(|&id| id == *slot) {
+                        s.sword_embryo_choices.push((talent_id, previous));
+                    }
                 }
                 *slot = variant;
                 self.record_sword_effect(seat, talent_id, choice_index);
