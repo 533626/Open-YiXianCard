@@ -646,17 +646,12 @@ pub fn apply_picker_use(
         }
         15024 => {
             let table = cards_required(cards, strategy_id)?;
-            let all: Vec<i64> = table_ids_sorted(table)
-                .into_iter()
-                .filter(|&c| {
-                    table.get(crate::cards::base_id(c)).is_some_and(is_public_s10_card)
-                        && table.get(c).is_some_and(|i| {
-                            i.owner.is_none()
-                                && (table.card_type(c) == crate::cards::CARD_TYPE_REFINE
-                                    || i.desc.contains("[炼化]"))
-                        })
-                })
-                .collect();
+            // S10 百宝箱: 112 recorded menus use these exact grades, including
+            // hidden herbs and cat items that ordinary public pools exclude.
+            let all: Vec<i64> = [
+                10_033, 20_035, 2_000_012, 2_000_015, 2_010_014, 2_020_009, 9_000_014, 9_000_024,
+                9_020_004, 9_020_008, 9_020_010, 9_020_012, 9_020_016, 9_020_021, 9_020_022,
+            ].into_iter().filter(|&c| table.contains(c)).collect();
             candidates = rng.sample_without_replacement(&all, 3);
         }
         16019 => {

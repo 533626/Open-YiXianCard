@@ -276,8 +276,13 @@ fn picker_table_strategies_exclude_hidden_owner_and_non_s10_cards() {
             assert!(!pick.candidates.is_empty(), "strategy {sid} produced candidates");
             for &cid in &pick.candidates {
                 let base = cards.get(crate::cards::base_id(cid)).unwrap();
-                assert!(!base.hidden, "strategy {sid} leaked hidden card {cid}");
-                assert!(base.owner.is_none(), "strategy {sid} leaked owner card {cid}");
+                // Only the six specific hidden rewards seen in S10 treasure chests.
+                if sid == 15024 && matches!(cid, 10_033 | 20_035 | 9_000_024 | 9_020_016 | 9_020_021 | 9_020_022) {
+                    assert!(base.hidden);
+                } else {
+                    assert!(!base.hidden, "strategy {sid} leaked hidden card {cid}");
+                    assert!(base.owner.is_none(), "strategy {sid} leaked owner card {cid}");
+                }
                 assert!(base.available_in_season(XIAN_MO_SEASON_MECHANISM), "strategy {sid} leaked out-of-season card {cid}");
             }
         }

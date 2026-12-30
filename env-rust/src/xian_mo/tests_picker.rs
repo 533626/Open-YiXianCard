@@ -493,6 +493,35 @@ fn open_pool_pickers_list_current_pool() {
 }
 
 #[test]
+fn treasure_chest_samples_fixed_grades_including_hidden_items() {
+    let t = tables();
+    let cards = card_table();
+    let mut seen = std::collections::BTreeSet::new();
+    let mut rng = crate::offers::OfferRng::new(24);
+    for _ in 0..128 {
+        let mut state = held_state(15024);
+        let mut hand = Vec::new();
+        let mut exp = 1;
+        use_with(&t, &mut state, 6, 15024, &mut 100, &mut hand, &mut exp, &mut [],
+            None, Some(&cards), None, 3, &mut rng).unwrap();
+        let pick = state.pending_card_pick.as_ref().unwrap();
+        assert!(!pick.remove_from_pool);
+        assert_eq!(exp, 0);
+        let menu: std::collections::BTreeSet<_> = pick.candidates.iter().copied().collect();
+        assert_eq!(menu.len(), 3);
+        seen.extend(menu);
+        let chosen = pick.candidates[0];
+        apply_card_pick(&mut state, 0, &mut hand, None).unwrap();
+        assert_eq!(hand, [chosen]);
+    }
+    assert_eq!(seen.len(), 15);
+    for id in [10_033, 20_035, 9_000_024, 9_020_016, 9_020_021, 9_020_022, 2_010_014] {
+        assert!(seen.contains(&id));
+    }
+    assert!(!seen.contains(&9_000_004) && !seen.contains(&2_020_015));
+}
+
+#[test]
 fn other_career_and_refine_pickers() {
     let t = tables();
     let cards = card_table();
