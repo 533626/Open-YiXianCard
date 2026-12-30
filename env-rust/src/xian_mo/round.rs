@@ -104,7 +104,7 @@ pub(crate) fn deliver_scrolls(
         for (card, sid) in due {
             if sid == 10001 {
                 let pool = pool.as_deref_mut().expect("10001 pool validated");
-                pool.add_copies(card, 5, cards)?;
+                pool.add_scroll_copies(card, 5, cards)?;
             }
             if (40001..=40020).contains(&sid) || sid == 10003 {
                 state.temp_datas.insert(sid, 0);

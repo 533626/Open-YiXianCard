@@ -112,30 +112,84 @@ fn is_public_s10_card(info: &crate::cards::CardInfo) -> bool {
         && info.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
 }
 
-fn npc40_trait_matches(id: i64, info: &crate::cards::CardInfo) -> bool {
+// Cards outside the regular sect catalog, including the previous rotation.
+// NPC 40 offers S10 choices even when 39001 has switched the actual pool.
+pub(crate) fn off_pool_card(info: &crate::cards::CardInfo, rotated: bool) -> bool {
+    matches!(info.subcategory, 4 | 6 | 12 | 16)
+        || (info.subcategory == 0
+            && !info.hidden
+            && info.season_mechanics.as_ref().is_some_and(|s| {
+                s.contains(&(if rotated { 10 } else { 9 }))
+            }))
+}
+
+/// S10 奇招之卷 choices observed for each sect. This is a distinct menu,
+/// not a global list of special cards. In particular 4020119 is three-star.
+pub(super) fn scroll_catalog(
+    table: &crate::cards::CardTable, sect: i64, rotated: bool,
+) -> Vec<i64> {
+    let observed: &[i64] = match sect {
+        1 => &[
+            47, 48, 49, 50, 260, 261, 262, 263, 264, 288, 309, 323,
+            1000050, 1000051, 1000053, 1000061, 1000062, 1000088, 1000090, 1000092,
+            1000094, 1000095, 1000096, 1000097, 1000098, 1000099, 1000100, 1000117, 1000118,
+        ],
+        2 => &[
+            51, 52, 53, 54, 265, 266, 268, 269, 289, 294, 298, 307, 320,
+            4000049, 4000051, 4000056, 4000065, 4000093, 4000094, 4000095, 4000096,
+            4000097, 4000098, 4000099, 4000100, 4000101, 4000118, 4020119,
+        ],
+        3 => &[
+            55, 56, 57, 58, 270, 271, 272, 273, 274, 292, 295, 317, 7000047, 7000051,
+            7000096, 7000097, 7000098, 7000099, 7000100, 7000101, 7000104, 7000105,
+            7000107, 7000108, 7000117, 7000126,
+        ],
+        4 => &[
+            275, 277, 278, 296, 297, 308, 310, 318, 319, 336, 337, 338, 10000060,
+            10000067, 10000091, 10000093, 10000094, 10000095, 10000098, 10000099,
+            10000100, 10000101, 10000110, 10000119,
+        ],
+        _ => return Vec::new(),
+    };
+    if !rotated {
+        return observed.iter().copied().filter(|&c| {
+            table.get(c).is_some_and(|i| i.sect == Some(sect) && off_pool_card(i, false))
+        }).collect();
+    }
+    // With 39001, never offer a restored S9 card as an off-pool choice.
+    table_ids_sorted(table).into_iter().filter(|&c| {
+        table.get(c).is_some_and(|i| {
+            i.sect == Some(sect) && i.owner.is_none() && off_pool_card(i, true)
+                && (matches!(c, 1000062 | 4020119)
+                    || (matches!(i.realm, 4 | 5) && i.rarity == 0 && crate::cards::card_star(c) == 1))
+        })
+    }).collect()
+}
+
+pub(super) fn npc40_trait_matches(id: i64, info: &crate::cards::CardInfo) -> bool {
+    let has = |s: &str| info.name.contains(s) || info.desc.contains(s);
     match id {
-        40001 => info.anima > 0.0 || info.desc.contains("[灵气]") || info.desc.contains("灵气+"),
-        40002 => info.defense > 0.0 || info.desc.contains("[防]") || info.desc.contains("防+"),
-        40003 => info.name.contains("云剑"),
-        40004 => info.name.contains("狂剑"),
-        40005 => info.name.contains("剑阵"),
-        40006 => info.desc.contains("剑意"),
-        40007 => info.name.contains("星弈") || info.desc.contains("星力"),
-        40008 => info.desc.contains("卦象"),
-        40009 => info.desc.contains("[后招]"),
-        40010 => info.desc.contains("生命"),
-        40011 => info.name.contains("金灵"),
-        40012 => info.name.contains("水灵"),
-        40013 => info.name.contains("木灵"),
-        40014 => info.name.contains("火灵"),
-        40015 => info.name.contains("土灵"),
-        40016 => info.name.contains("崩拳"),
-        40017 => info.physique > 0.0 || info.desc.contains("体魄"),
-        40018 => info.desc.contains("气势"),
-        40019 => ["[内伤]", "[破绽]", "[虚弱]", "[外伤]", "[缚]", "[毒]", "负面状态"]
-            .iter()
-            .any(|tok| info.desc.contains(tok)),
-        40020 => info.desc.contains("再次行动") || info.desc.contains("身法"),
+        40001 => has("灵气"),
+        40002 => has("防"),
+        40003 => has("云剑"),
+        40004 => has("狂剑"),
+        40005 => has("剑阵"),
+        40006 => has("剑意"),
+        40007 => has("星弈") || has("星力"),
+        40008 => has("卦象"),
+        40009 => has("后招"),
+        40010 => has("生命"),
+        40011 => has("金灵"),
+        40012 => has("水灵"),
+        40013 => has("木灵"),
+        40014 => has("火灵"),
+        40015 => has("土灵"),
+        40016 => has("崩拳"),
+        40017 => has("体魄"),
+        40018 => has("气势"),
+        40019 => ["负面状态", "[内伤]", "[外伤]", "[减攻]", "[虚弱]", "[破绽]", "[困缚]", "[灵气流失]"]
+            .into_iter().any(has),
+        40020 => has("再次行动") || has("身法"),
         _ => false,
     }
 }
@@ -273,6 +327,12 @@ fn gift_candidates(
     rng.sample_without_replacement(&all, n)
 }
 
+fn regular_career(info: &crate::cards::CardInfo) -> bool {
+    info.sect.is_none() && info.career.is_some_and(|c| (1..=7).contains(&c))
+        && info.rarity == 0 && matches!(info.subcategory, 0 | 5 | 7)
+        && is_public_s10_card(info)
+}
+
 fn career_candidates(
     table: &crate::cards::CardTable,
     career: i64,
@@ -283,7 +343,7 @@ fn career_candidates(
         .filter(|&c| {
             crate::cards::card_star(c) == 1
                 && table.realm(c) <= level
-                && table.get(c).and_then(|i| i.career) == Some(career)
+                && table.get(c).is_some_and(|i| i.career == Some(career) && regular_career(i))
         })
         .collect()
 }
@@ -444,6 +504,15 @@ pub fn apply_picker_use(
         }
     }
     let prev_realm = (level - 1).max(1);
+    // A template contains all jobs. After the initial unlock, live_entries
+    // already limits stock to this seat, including 188, 16002 and added cards
+    // with no printed sect or career.
+    let unlocked = pool.as_deref().is_some_and(|p| !p.needs_unlock(sect, None, 1));
+    let in_pool = |e: &crate::card_pool::PoolEntry| {
+        unlocked
+            || (e.sect == Some(sect) && (e.career.is_none() || e.career == _career))
+            || (e.sect.is_none() && e.career.is_some() && e.career == _career)
+    };
     let mut candidates: Vec<i64> = Vec::new();
     let mut remove_from_pool = false;
     let mut grant_star_override: Option<i64> = None;
@@ -489,8 +558,7 @@ pub fn apply_picker_use(
                 .into_iter()
                 .filter(|&c| {
                     crate::cards::card_star(c) == 1
-                        && table.get(c).and_then(|i| i.career).is_some()
-                        && table.get(c).and_then(|i| i.career) != Some(4)
+                    && table.get(c).is_some_and(|i| i.career != Some(4) && regular_career(i))
                 })
                 .collect();
             let preferred: Vec<i64> = other
@@ -516,8 +584,8 @@ pub fn apply_picker_use(
             let pool = pool_required(pool, strategy_id)?;
             candidates = sample_pool_pref(
                 pool,
-                |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
-                |e| !seen.contains(&e.card_id),
+                |e| e.min_realm <= level && in_pool(e),
+                |e| !seen.contains(&crate::cards::base_id(e.card_id)),
                 3,
                 rng,
             );
@@ -591,7 +659,10 @@ pub fn apply_picker_use(
         }
         16019 => {
             let pool = pool_required(pool, strategy_id)?;
-            candidates = sample_pool_ids(pool, |e| e.career.is_some() && e.sect.is_none() && _career.is_some_and(|c| e.career == Some(c)) && e.min_realm <= level, usize::MAX, rng);
+            candidates = sample_pool_ids(pool, |e| {
+                e.career.is_some_and(|c| c > 0) && e.sect.is_none()
+                    && e.min_realm <= level && in_pool(e)
+            }, usize::MAX, rng);
             remove_from_pool = true;
         }
         18005 => {
@@ -649,15 +720,15 @@ pub fn apply_picker_use(
         }
         25001 => {
             let pool = pool_required(pool, strategy_id)?;
-            candidates = sample_pool_ids(pool, |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)), usize::MAX, rng);
+            candidates = sample_pool_ids(pool, |e| e.min_realm <= level && in_pool(e), usize::MAX, rng);
             remove_from_pool = true;
         }
         25002 => {
             let pool = pool_required(pool, strategy_id)?;
             candidates = sample_pool_pref(
                 pool,
-                |e| e.min_realm <= level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
-                |e| e.min_realm >= 3 && !seen.contains(&e.card_id),
+                |e| e.min_realm <= level && in_pool(e),
+                |e| e.min_realm >= 3 && !seen.contains(&crate::cards::base_id(e.card_id)),
                 3,
                 rng,
             );
@@ -668,7 +739,7 @@ pub fn apply_picker_use(
             let table = cards_required(cards, strategy_id)?;
             candidates = sample_pool_ids(
                 pool,
-                |e| table.realm(e.card_id) == level && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
+                |e| table.realm(e.card_id) == level && in_pool(e),
                 usize::MAX,
                 rng,
             );
@@ -679,7 +750,7 @@ pub fn apply_picker_use(
             let n = row.other_params.first().copied().unwrap_or(3).max(1) as usize;
             candidates = sample_pool_ids(
                 pool,
-                |e| (e.min_realm == level || e.min_realm == prev_realm) && ((e.sect == Some(sect) && (e.career.is_none() || e.career == _career)) || (e.sect.is_none() && e.career.is_some() && e.career == _career)),
+                |e| (e.min_realm == level || e.min_realm == prev_realm) && in_pool(e),
                 n,
                 rng,
             );
@@ -730,15 +801,8 @@ pub fn apply_picker_use(
         10001 => {
             let table = cards_required(cards, strategy_id)?;
             let n = row.other_params.first().copied().unwrap_or(3).max(1) as usize;
-            candidates = sample_table_ids(
-                table,
-                |i| {
-                    i.sect == Some(sect)
-                        && i.subcategory == 6
-                        && i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
-                },
-                n,
-                rng,
+            candidates = rng.sample_without_replacement(
+                &scroll_catalog(table, sect, state.wanxiang_rotated), n,
             );
         }
         10003 => {
@@ -796,16 +860,18 @@ pub fn apply_picker_use(
             let _pool = pool_required(pool, strategy_id)?;
             let target_sect = row.sect.unwrap_or(sect);
             let n = row.other_params.first().copied().unwrap_or(2).max(1) as usize;
-            for want_hidden in [true, false] {
+            for special in [true, false] {
                 candidates.extend(sample_table_ids(
                     table,
                     |i| {
-                        i.hidden == want_hidden
-                            && i.owner.is_none()
-                            && i.sect == Some(target_sect)
+                        i.sect == Some(target_sect)
                             && matches!(i.realm, 4 | 5)
-                            && (want_hidden
-                                || i.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM))
+                            && i.rarity == 0 && i.owner.is_none()
+                            && (if special {
+                                off_pool_card(i, false)
+                            } else {
+                                i.subcategory == 0 && is_public_s10_card(i)
+                            })
                             && npc40_trait_matches(strategy_id, i)
                     },
                     n,

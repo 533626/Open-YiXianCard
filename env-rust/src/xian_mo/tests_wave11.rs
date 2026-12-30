@@ -337,8 +337,8 @@ fn scroll_picks_candidates_and_retry() {
         for c in &pick.candidates {
             let info = cards.get(*c).unwrap();
             assert_eq!(info.sect, Some(2));
-            assert_eq!(info.subcategory, 6, "special sect talent card");
-            assert_eq!(crate::cards::card_star(*c), 1);
+            assert!(picker::off_pool_card(info, false), "special sect card {c}");
+            assert_eq!(crate::cards::card_star(*c), if *c == 4020119 { 3 } else { 1 });
         }
         let granted = apply_card_pick(&mut state, 3, &mut hand, Some(&mut pool)).unwrap();
         assert_eq!(granted, 0);

@@ -425,6 +425,95 @@ fn active_scrolls_deliver_on_breakthrough_without_granting_twice() {
 }
 
 #[test]
+fn s10_picker_three_star_scroll_grant_and_draw_preserve_grade_but_count_one_family() {
+    let template = audit_s10(3002, Some(2_000_004));
+    for immediate in [true, false] {
+        let mut m = template.clone();
+        m.phase = GamePhase::Arrange;
+        m.round = 8;
+        audit_unlock(&mut m, 2, Some(1), if immediate { 5 } else { 3 });
+        m.seats[0].exp = 60;
+        m.seats[0].hand.clear();
+        hold_xianmo(&mut m, 0, 10001);
+        crate::xian_mo::picker::open_static_pick(&mut m.seats[0].xian_mo, 10001, vec![4_020_119]);
+        m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+        if !immediate {
+            assert_eq!(m.seats[0].exp, 60);
+            assert!(m.seats[0].hand.is_empty());
+            audit_unlock(&mut m, 2, Some(1), 5);
+            m.round += 1;
+            m.xianmo_round_start().unwrap();
+        }
+        assert_eq!(m.seats[0].xian_mo.temp_datas[&10001], if immediate { 0 } else { 4_020_119 });
+        assert_eq!(m.seats[0].hand, [4_020_119]);
+        assert_eq!(m.seats[0].exp, 59);
+        assert!(m.seats[0].xian_mo.scroll_pending_grants.is_empty());
+        let pool = m.pools[0].as_mut().unwrap();
+        assert_eq!(pool.remaining_for_seat(2, Some(1))[&4_000_119], 5);
+        assert!(!pool.remaining_for_seat(2, Some(1)).contains_key(&4_020_119));
+        assert_eq!(pool.draw_by_card_id(4_000_119, 5), Some(4_020_119));
+        pool.add_copies(4_000_119, 2, m.cards.as_deref()).unwrap();
+        assert_eq!(pool.remaining_for_seat(2, Some(1))[&4_000_119], 6);
+        assert_eq!(pool.draw_by_card_id(4_020_119, 5), Some(4_020_119));
+        assert_eq!(pool.draw_by_card_id(4_000_119, 5), Some(4_000_119));
+        pool.delete_by_card_id(4_000_119, i64::MAX);
+        assert_eq!(pool.remaining_for_seat(2, Some(1))[&4_000_119], 0);
+        assert_eq!(pool.draw_by_card_id(4_020_119, 5), None);
+    }
+}
+
+#[test]
+fn s10_picker_npc40_adds_five_more_even_if_s9_card_already_in_own_stock() {
+    let mut m = audit_s10(3004, Some(1_000_001));
+    m.phase = GamePhase::Arrange;
+    m.round = 12;
+    audit_unlock(&mut m, 1, Some(1), 5);
+    let card = 1_000_098;
+    m.pools[0].as_mut().unwrap().add_copies(card, 2, m.cards.as_deref()).unwrap();
+    assert_eq!(audit_pool_copies(&m, card), 2);
+    hold_xianmo(&mut m, 0, 40003);
+    crate::xian_mo::picker::open_static_pick(&mut m.seats[0].xian_mo, 40003, vec![card]);
+    m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+    assert_eq!(audit_pool_copies(&m, card), 7);
+    assert_eq!(m.seats[0].hand.last(), Some(&card));
+    assert_eq!(m.seats[0].xian_mo.temp_datas[&40003], 0);
+    assert_eq!(m.seats[0].xian_mo.temp_arr_datas[&40003], [card]);
+}
+
+#[test]
+fn s10_picker_npc40_injection_uses_live_rotation_not_hidden_flag() {
+    let template = audit_s10(3003, Some(2_000_004));
+    // 星弈•劫争 (S9), 星弈•连 (S10), 星弈•双飞燕 (special), and 星弈•飞 (common).
+    for (card, special) in [(4_000_094, true), (4_000_104, false), (53, true), (4_000_038, false)] {
+        for rotated in [false, true] {
+            let mut m = template.clone();
+            m.phase = GamePhase::Arrange;
+            m.round = 8;
+            m.seats[0].xian_mo.wanxiang_rotated = rotated;
+            m.seats[0].exp = 60;
+            m.seats[0].hand.clear();
+            hold_xianmo(&mut m, 0, 40007);
+            crate::xian_mo::picker::open_static_pick(&mut m.seats[0].xian_mo, 40007, vec![card]);
+            let stock = audit_pool_copies(&m, card);
+            m.step(0, GlobalAction::PickXianMoCard { choice_index: 0 }).unwrap();
+            assert_eq!(m.seats[0].xian_mo.temp_datas[&40007], card);
+            assert_eq!(m.seats[0].xian_mo.temp_arr_datas[&40007], [card]);
+            let add = special ^ (rotated && matches!(card, 4_000_094 | 4_000_104));
+            let expected = stock + if add { 5 } else { 0 };
+            assert_eq!(audit_pool_copies(&m, card), expected);
+            m.seats[0].level = 5;
+            m.round += 1;
+            m.xianmo_round_start().unwrap();
+            assert_eq!(m.seats[0].hand, [card]);
+            assert_eq!(m.seats[0].exp, 59);
+            assert_eq!(audit_pool_copies(&m, card), expected);
+            assert_eq!(m.seats[0].xian_mo.temp_datas[&40007], 0);
+            assert_eq!(m.seats[0].xian_mo.temp_arr_datas[&40007], [card]);
+        }
+    }
+}
+
+#[test]
 fn active_16023_generates_from_locked_realms_without_consuming_stock() {
     let mut m = audit_s10(9456, Some(1_000_001));
     m.phase = GamePhase::Arrange;

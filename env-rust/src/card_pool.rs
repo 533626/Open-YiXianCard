@@ -303,8 +303,16 @@ impl CardPool {
     /// Replace-side pool cleanup: remove up to `count` accessible copies.
     pub fn delete_by_card_id(&mut self, card_id: i64, count: i64) {
         let target = crate::cards::base_id(card_id);
-        if let Some(i) = self.entries.iter().position(|e| e.card_id == target) {
-            self.remove_first(i, count);
+        let mut left = count;
+        for i in 0..self.entries.len() {
+            if left <= 0 {
+                break;
+            }
+            if crate::cards::base_id(self.entries[i].card_id) == target {
+                let before = self.entries[i].remaining;
+                self.remove_first(i, left);
+                left -= before - self.entries[i].remaining;
+            }
         }
     }
 
@@ -357,14 +365,16 @@ impl CardPool {
         career: Option<i64>,
     ) -> std::collections::BTreeMap<i64, i64> {
         let mut out = std::collections::BTreeMap::new();
-        for e in &self.entries {
-            if e.belongs_to(sect, career) {
-                out.insert(e.card_id, e.remaining);
-            }
-        }
-        for (&i, &stock) in &self.foreign_copies {
-            let e = &self.entries[i];
-            out.insert(e.card_id, stock.min(e.remaining));
+        for (i, e) in self.entries.iter().enumerate() {
+            let stock = if let Some(&n) = self.foreign_copies.get(&i) {
+                n.min(e.remaining)
+            } else if e.belongs_to(sect, career) {
+                e.remaining
+            } else {
+                continue;
+            };
+            // The public ledger groups grades; a physical draw keeps its grade.
+            *out.entry(crate::cards::base_id(e.card_id)).or_default() += stock;
         }
         out
     }
@@ -473,11 +483,31 @@ impl CardPool {
         count: i64,
         table: Option<&crate::cards::CardTable>,
     ) -> GlobalResult<()> {
+        self.add_card_copies(card_id, count, table, crate::cards::base_id(card_id))
+    }
+
+    // 奇招之卷 can inject a three-star card (4020119). Keep a separate
+    // physical entry so it can coexist with one-star copies from NPC 40.
+    pub(crate) fn add_scroll_copies(
+        &mut self,
+        card_id: i64,
+        count: i64,
+        table: Option<&crate::cards::CardTable>,
+    ) -> GlobalResult<()> {
+        self.add_card_copies(card_id, count, table, card_id)
+    }
+
+    fn add_card_copies(
+        &mut self,
+        card_id: i64,
+        count: i64,
+        table: Option<&crate::cards::CardTable>,
+        stock_id: i64,
+    ) -> GlobalResult<()> {
         if count <= 0 || card_id <= 0 {
             return Ok(());
         }
-        let base = crate::cards::base_id(card_id);
-        if let Some(i) = self.entries.iter().position(|e| e.card_id == card_id || e.card_id == base) {
+        if let Some(i) = self.entries.iter().position(|e| e.card_id == stock_id) {
             self.add_stock(i, count);
             return Ok(());
         }
@@ -486,14 +516,14 @@ impl CardPool {
                 "pool add of unknown card {card_id} needs an attached card table"
             )));
         };
-        let Some(info) = table.get(card_id).or_else(|| table.get(base)) else {
+        let Some(info) = table.get(card_id).or_else(|| table.get(stock_id)) else {
             return Err(GlobalError::Unmodeled(format!(
                 "pool add of unknown card {card_id}"
             )));
         };
         self.entries.push(PoolEntry {
             name: info.name.clone(),
-            card_id: base,
+            card_id: stock_id,
             sect: info.sect,
             career: info.career,
             min_realm: info.realm,
