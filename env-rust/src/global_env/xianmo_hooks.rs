@@ -945,6 +945,7 @@ impl MatchState {
             .as_ref()
             .map(|p| (40001..=40020).contains(&p.strategy_id))
             .unwrap_or(false);
+        let mut add_copies = false;
         if is_scroll || is_npc40 {
             let pending = peeked.clone().expect("is_scroll or is_npc40 implies pending");
             if choice_index < pending.candidates.len() {
@@ -954,15 +955,16 @@ impl MatchState {
                         "xianmo scroll pick needs an attached card table".into(),
                     )
                 })?;
-                if table.get(chosen).is_none() {
+                let Some(info) = table.get(chosen) else {
                     return Err(GlobalError::Unmodeled(format!(
                         "xianmo scroll grant card {chosen} unknown"
                     )));
-                }
-                let needs_pool = (pending.strategy_id == 10001
-                    && self.seats[seat].level >= table.realm(chosen))
-                    || (is_npc40 && table.get(chosen).is_some_and(|c| c.hidden));
-                if needs_pool && self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
+                };
+                add_copies = (pending.strategy_id == 10001 && self.seats[seat].level >= info.realm)
+                    || (is_npc40 && crate::xian_mo::picker::off_pool_card(
+                        info, self.seats[seat].xian_mo.wanxiang_rotated,
+                    ));
+                if add_copies && self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
                     return Err(GlobalError::Unmodeled(format!(
                         "xianmo {} pool add needs an attached card pool",
                         pending.strategy_id
@@ -990,11 +992,7 @@ impl MatchState {
         if is_scroll || is_npc40 {
             let pending = peeked.clone().expect("is_scroll or is_npc40 implies pending");
             let sid = pending.strategy_id;
-            let (realm, is_special) = self
-                .cards
-                .as_ref()
-                .map(|t| (t.realm(granted), t.get(granted).is_some_and(|c| c.hidden)))
-                .unwrap_or((0, false));
+            let realm = self.cards.as_ref().expect("validated pick table").realm(granted);
             let s = &mut self.seats[seat];
             if is_npc40 {
                 s.xian_mo.temp_arr_datas.insert(sid, vec![granted]);
@@ -1007,8 +1005,6 @@ impl MatchState {
                 s.xian_mo.temp_datas.insert(sid, granted);
                 s.xian_mo.scroll_pending_grants.push((granted, sid));
             }
-            let add_copies = (sid == 10001 && self.seats[seat].level >= realm)
-                || (is_npc40 && is_special);
             if add_copies {
                 let n = if is_npc40 {
                     self.xianmo
@@ -1021,7 +1017,7 @@ impl MatchState {
                 };
                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                     let cards = self.cards.clone();
-                    pool.add_copies(granted, n, cards.as_deref())?;
+                    pool.add_scroll_copies(granted, n, cards.as_deref())?;
                 }
             }
             if is_scroll {

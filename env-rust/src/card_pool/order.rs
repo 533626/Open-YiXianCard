@@ -421,13 +421,16 @@ impl CardPool {
         let _ = self.draw_by_card_id(card, i64::MAX);
     }
 
-    /// A known family has one catalog entry. Take a random matching copy
-    /// without the front-of-pile bias used for exchange thinning.
+    /// Prefer the physical grade chosen from a picker; ordinary family
+    /// requests still resolve against the base catalog entry.
     pub(crate) fn draw_by_card_id(&mut self, card_id: i64, level: i64) -> Option<i64> {
         let base = crate::cards::base_id(card_id);
         let (i, count) = self
-            .matching_stock(|e| e.card_id == base && e.min_realm <= level)
-            .next()?;
+            .matching_stock(|e| e.card_id == card_id && e.min_realm <= level)
+            .next()
+            .or_else(|| self.matching_stock(|e| {
+                crate::cards::base_id(e.card_id) == base && e.min_realm <= level
+            }).next())?;
         let rank = self.below(count);
         self.take_copy(i, rank)
     }

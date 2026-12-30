@@ -63,6 +63,149 @@ fn use_with(
 }
 
 #[test]
+fn s10_picker_live_piles_include_added_jobs_and_exclude_locked_or_spent_cards() {
+    let t = tables();
+    let cards = card_table();
+    let mut stock = pool_season10();
+    stock.unlock(2, Some(1), 4);
+    stock.add_fzjx_career(2, 2, 4);
+    stock.add_copies(125, 1, Some(&cards)).unwrap();
+    let live: Vec<_> = stock.live_entries().map(|e| e.card_id).collect();
+    assert!(live.contains(&3_000_010));
+    assert!(live.contains(&125));
+    assert!(!live.contains(&3_000_013), "foreign job's L5 cards are still locked");
+    for card in live {
+        if !matches!(card, 3_000_010 | 125) {
+            stock.delete_by_card_id(card, i64::MAX);
+        }
+    }
+    for id in [15023, 16019, 23047, 25001, 25002, 26004] {
+        let mut pool = stock.clone();
+        let mut state = held_state(id);
+        let mut rng = crate::offers::OfferRng::new(1);
+        let mut hand = vec![];
+        use_with(&t, &mut state, 8, id, &mut 100, &mut hand, &mut 35, &mut [],
+            Some(&mut pool), Some(&cards), Some(1), 4, &mut rng).unwrap();
+        let menu = state.pending_card_pick.as_ref().unwrap();
+        assert!(menu.remove_from_pool);
+        let mut options = menu.candidates.clone();
+        options.sort_unstable();
+        if id == 16019 {
+            assert_eq!(options, [3_000_010], "added non-career cards aren't jobs");
+        } else {
+            assert_eq!(options, [125, 3_000_010], "strategy {id}");
+        }
+        let picked = options[0];
+        let index = menu.candidates.iter().position(|&c| c == picked).unwrap();
+        let before = pool.remaining_for_seat(2, Some(1))[&picked];
+        assert_eq!(apply_card_pick(&mut state, index, &mut hand, Some(&mut pool)).unwrap(), picked);
+        assert_eq!(hand, [picked]);
+        assert_eq!(pool.remaining_for_seat(2, Some(1)).get(&picked).copied().unwrap_or(0), before - 1);
+    }
+    stock.unlock(2, Some(1), 5);
+    assert!(stock.live_entries().any(|e| e.card_id == 3_000_013));
+}
+
+#[test]
+fn s10_picker_scroll_catalogs_include_rotated_out_cards_and_keep_recorded_grade() {
+    let cards = card_table();
+    for (sect, n) in [(1, 29), (2, 28), (3, 26), (4, 24)] {
+        let ids = picker::scroll_catalog(&cards, sect, false);
+        assert_eq!(ids.len(), n);
+        assert!(ids.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(ids.iter().all(|&id| cards.get(id).unwrap().sect == Some(sect)));
+        let rotated = picker::scroll_catalog(&cards, sect, true);
+        for id in ids {
+            let c = cards.get(id).unwrap();
+            if c.subcategory == 0 {
+                assert_eq!(c.season_mechanics.as_deref(), Some(&[9][..]));
+                assert!(!rotated.contains(&id));
+            } else {
+                assert!(matches!(c.subcategory, 4 | 6 | 12 | 16));
+            }
+        }
+    }
+    let ids = picker::scroll_catalog(&cards, 2, false);
+    assert!(ids.contains(&4_020_119) && !ids.contains(&4_000_119));
+    assert!(!ids.contains(&4_000_104));
+    let rot_sect2 = picker::scroll_catalog(&cards, 2, true);
+    assert!(rot_sect2.contains(&4_000_104));
+    assert!(rot_sect2.contains(&4_020_119) && !rot_sect2.contains(&4_000_119));
+}
+
+#[test]
+fn s10_picker_npc40_and_regular_scroll_open_fixed_s10_menus_before_and_after_rotation() {
+    let t = tables();
+    let cards = card_table();
+    let mut pool = pool_season10();
+    for id in (40001..=40020).chain([10003]) {
+        for sect in 1..=4 {
+            if t.strategy(id).unwrap().sect.is_some_and(|target| target != sect) {
+                continue;
+            }
+            let open = |rotated, pool: &mut crate::card_pool::CardPool| {
+                let mut state = held_state(id);
+                state.wanxiang_rotated = rotated;
+                let mut rng = crate::offers::OfferRng::new(8);
+                picker::apply_picker_use(&t, &mut state, 5, id, &mut 100, &mut vec![],
+                    &mut 20, &mut [], Some(pool), Some(&cards), Some(1), 1, sect, &mut rng, 0, &[]).unwrap();
+                state.pending_card_pick.unwrap().candidates
+            };
+            let menu = open(false, &mut pool);
+            assert_eq!(menu, open(true, &mut pool));
+            assert_eq!(menu.len(), if id == 10003 { 3 } else { 4 }, "{id} sect {sect}");
+            for (i, &card) in menu.iter().enumerate() {
+                assert!(!menu[..i].contains(&card));
+                assert_eq!(crate::cards::card_star(card), if id == 10003 { 2 } else { 1 });
+                let c = cards.get(crate::cards::base_id(card)).unwrap();
+                assert_eq!(c.sect, Some(sect));
+                assert!(matches!(c.realm, 4 | 5));
+                if id != 10003 && i < 2 {
+                    assert!(picker::off_pool_card(c, false));
+                } else {
+                    assert!(!c.hidden && c.subcategory == 0 && c.available_in_season(10));
+                }
+            }
+        }
+    }
+    // Card names alone miss e.g. 狂剑 on 50 and 崩拳 on 10000098.
+    for (id, card) in [
+        (40004, 50), (40012, 58), (40016, 10_000_098), (40015, 57), (40009, 4_000_066),
+        (40001, 1_000_118), (40003, 50), (40001, 4_000_098), (40014, 56), (40015, 270),
+    ] {
+        assert!(picker::npc40_trait_matches(id, cards.get(card).unwrap()), "{id}: {card}");
+    }
+}
+
+#[test]
+fn s10_picker_regular_career_menus_skip_hidden_and_nonseason_cards() {
+    let t = tables();
+    let cards = card_table();
+    for id in 21001..=21007 {
+        let mut state = held_state(id);
+        let mut rng = crate::offers::OfferRng::new(7);
+        use_with(&t, &mut state, 8, id, &mut 100, &mut vec![], &mut 30, &mut [],
+            None, Some(&cards), Some(1), 2, &mut rng).unwrap();
+        let menu = state.pending_card_pick.unwrap();
+        let job = t.strategy(id).unwrap().other_params[0];
+        let mut other_jobs = 0;
+        for card in menu.candidates {
+            let c = cards.get(card).unwrap();
+            assert!(!c.hidden && c.available_in_season(10) && c.rarity == 0);
+            assert!(matches!(c.subcategory, 0 | 5 | 7) && c.sect.is_none());
+            if c.career == Some(job) {
+                assert!(c.realm <= 2);
+            } else {
+                assert_eq!(id, 21004);
+                assert!(c.realm >= 4, "extra non-painter cards prefer high realms");
+                other_jobs += 1;
+            }
+        }
+        assert_eq!(other_jobs, if id == 21004 { 6 } else { 0 });
+    }
+}
+
+#[test]
 fn picker_id_lists_cover_all_evidenced_rows() {
     let mut all: Vec<i64> = Vec::new();
     all.extend(PICKER_COUNTABLE_IDS.iter().copied());

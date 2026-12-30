@@ -40,11 +40,7 @@ fn pool_can_add(
         return true;
     }
     let base = crate::cards::base_id(card_id);
-    if pool
-        .entries
-        .iter()
-        .any(|e| e.card_id == card_id || e.card_id == base)
-    {
+    if pool.entries.iter().any(|e| e.card_id == base) {
         return true;
     }
     match cards {
