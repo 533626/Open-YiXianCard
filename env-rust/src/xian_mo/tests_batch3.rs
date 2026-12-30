@@ -330,6 +330,13 @@ fn use_2005_transforms_every_hand_card() {
     assert_eq!(hand.len(), 2, "hand size unchanged");
     assert_eq!(hand, vec![1000048, 1000001], "each becomes the other");
     assert_eq!(s.counters.get(&2005), Some(&1));
+    s.note_seen(&hand, &[]);
+    assert!(s.seen_base_cards.contains(&1000001) && s.seen_base_cards.contains(&1000048));
+    for &card in &hand {
+        if !matches!(card, 1000001 | 1000048) {
+            assert!(!s.seen_base_cards.contains(&card));
+        }
+    }
     let mut s2 = held_state(2005);
     let mut hand2: Vec<i64> = Vec::new();
     let mut pool2 = pool_with(vec![entry(1000001, Some(1), None, 1, 4)]);
@@ -375,6 +382,11 @@ fn use_16020_and_16023_rightmost_career_transforms() {
         assert_eq!(hand[1], 1000001, "career slot transformed");
         assert_eq!(hand[0], 1000001);
         assert_eq!(s.counters.get(&16020), Some(&5));
+        s.note_seen(&hand, &[]);
+        assert!(s.seen_base_cards.contains(&2000003));
+        if hand[1] != 1000001 {
+            assert!(!s.seen_base_cards.contains(&hand[1]));
+        }
         let mut hand2 = hand.clone();
         let mut pool2 = pool_with(vec![entry(1000001, Some(1), None, 1, 4)]);
         assert!(matches!(

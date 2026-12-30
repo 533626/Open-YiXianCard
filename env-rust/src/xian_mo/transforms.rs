@@ -114,6 +114,16 @@ fn pick_pool_entry(
     pool.draw_matching(Some(rng), |e| table.get(e.card_id).is_some_and(|info| pred(e, info)))
 }
 
+/// Record results only after a successful use, independent of candidate generation.
+fn note_hand_changes(state: &mut XianMoState, before: &[i64], after: &[i64]) {
+    state.note_seen(before, &[]);
+    for (&old, &new) in before.iter().zip(after) {
+        if old != new {
+            state.note_derived(new);
+        }
+    }
+}
+
 /// Rightmost hand index whose card satisfies `pred` (`None` when no
 /// hand card matches).
 fn rightmost_hand_slot(hand: &[i64], pred: impl Fn(i64) -> bool) -> Option<usize> {
@@ -134,20 +144,20 @@ pub fn apply_transform_active(
 ) -> GlobalResult<()> {
     match strategy_id {
         2005 => {
+            let before = hand.to_vec();
             if hand.is_empty() {
                 return Err(GlobalError::IllegalAction(
                     "xianmo 2005 needs a non-empty hand".into(),
                 ));
             }
             let pool = pool_required(pool, 2005)?;
-            state.note_seen(hand, &[]);
             for slot in hand.iter_mut() {
                 if let Some(card) = pool.draw_matching(Some(rng), |e| e.card_id != *slot) {
-                    state.note_derived(card);
                     *slot = card;
                 }
             }
             state.counters.insert(strategy_id, used + 1);
+            note_hand_changes(state, &before, hand);
             Ok(())
         }
         _ => unreachable!("apply_transform_active is gated on is_transform_active_id"),
@@ -170,6 +180,7 @@ pub fn apply_transform_cooldown(
 ) -> GlobalResult<()> {
     match strategy_id {
         16020 => {
+            let before = hand.to_vec();
             let table = cards_required(cards, 16020)?;
             let pool = pool_required(pool, 16020)?;
             let Some(slot) = rightmost_hand_slot(hand, |c| {
@@ -185,11 +196,10 @@ pub fn apply_transform_cooldown(
                 table,
                 rng,
             ) {
-                state.note_seen(hand, &[]);
-                state.note_derived(picked);
                 hand[slot] = picked;
             }
             state.counters.insert(strategy_id, round as i64);
+            note_hand_changes(state, &before, hand);
             Ok(())
         }
         16023 => {
