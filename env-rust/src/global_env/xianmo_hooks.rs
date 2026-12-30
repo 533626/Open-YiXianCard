@@ -45,7 +45,7 @@ impl MatchState {
         &mut self,
         seat: usize,
         hand_index: usize,
-        map_reward: Option<i64>,
+        receipt: Option<(i64, ReplaceSource)>,
     ) -> GlobalResult<()> {
         let Some(table) = &self.cards else {
             return Err(GlobalError::Unmodeled(
@@ -82,14 +82,15 @@ impl MatchState {
             .filter(|&cap| s.curiosity_triggers < cap);
         // CardPanel.ApplyReplacement receives the new card from the server.
         // Validate before spending. Without a receipt keep the legacy fallback.
-        if let Some(id) = map_reward {
-            if family != 99_000_004 || !table.contains(card) || id <= 0 || !table.contains(id) {
-                return Err(GlobalError::IllegalAction("invalid treasure map or reward".into()));
-            }
+        let recorded_pool = if let Some((reward, source)) = receipt {
             if curiosity_cap.is_some() {
-                return Err(GlobalError::IllegalAction("curiosity overrides the treasure map".into()));
+                return Err(GlobalError::IllegalAction("curiosity overrides the replacement".into()));
             }
-        }
+            exchange_result::validate(
+                s, table, self.pools[seat].as_ref().unwrap(), self.config.season_mechanism,
+                card, pool_debit, reward, source,
+            )?
+        } else { None };
         let paid_last = matches!(payment, Replacement::Chance) && s.chance == 1;
         let has_141 = self.talents.as_ref().is_some_and(|t| t.held_has_talent_id(&s.talents, 141));
         let first_141 = s.first_replace_free && has_141;
@@ -149,15 +150,17 @@ impl MatchState {
         }
         let is_first_exchange = self.seats[seat].xian_mo.replaced_round != self.round;
         let pool = self.pools[seat].as_mut().unwrap();
-        if pool_debit > 0 {
+        if let Some(updated) = recorded_pool {
+            *pool = updated;
+        } else if pool_debit > 0 {
             let key = crate::cards::pool_key(table, card, self.config.season_mechanism);
             pool.delete_by_card_id(key, pool_debit);
         }
         let sect = self.seats[seat].profile.character_id / 1_000_000;
         let career = self.seats[seat].career_id;
         let level = self.seats[seat].level;
-        let generated: Option<i64> = if surprise.is_some() || map_reward.is_some() {
-            surprise.or(map_reward)
+        let generated: Option<i64> = if surprise.is_some() || receipt.is_some() {
+            surprise.or(receipt.map(|(id, _)| id))
         } else if let Some(next) = crate::cards::number_after_exchange(card) {
             Some(next)
         } else if self.seats[seat].xian_mo.armed_7081 {

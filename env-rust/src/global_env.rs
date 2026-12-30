@@ -154,6 +154,12 @@ pub enum GlobalAction {
         hand_index: usize,
         reward: i64,
     },
+    /// A recorded gift, with explicit stock provenance for 五行璞玉.
+    ReplaceWithResult {
+        hand_index: usize,
+        reward: i64,
+        source: ReplaceSource,
+    },
     Feed {
         hand_index: usize,
         grid_index: usize,
@@ -276,7 +282,8 @@ impl GlobalAction {
             Self::PutInBottle { .. } => ActionKind::PutInBottle,
             Self::TakeOutBottle { .. } => ActionKind::TakeOutBottle,
             Self::SelectSwordEffect { .. } => ActionKind::SelectSwordEffect,
-            Self::Replace { .. } | Self::ReplaceTreasureMap { .. } => ActionKind::Replace,
+            Self::Replace { .. } | Self::ReplaceTreasureMap { .. }
+            | Self::ReplaceWithResult { .. } => ActionKind::Replace,
             Self::Feed { .. } | Self::FuseLinked { .. } => ActionKind::Feed,
             Self::Upgrade { .. } => ActionKind::Upgrade,
             Self::MoveToGrid { .. } => ActionKind::MoveToGrid,
@@ -1470,6 +1477,8 @@ impl MatchState {
 
 mod step;
 mod special_refine;
+mod exchange_result;
+pub use exchange_result::ReplaceSource;
 pub use special_refine::RefineResult;
 mod battle;
 pub use battle::set_no_season_initiative;

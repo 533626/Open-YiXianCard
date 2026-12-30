@@ -1379,13 +1379,22 @@ impl MatchState {
                 }
             }
             GlobalAction::Replace { hand_index }
-            | GlobalAction::ReplaceTreasureMap { hand_index, .. } => {
-                let reward = match action {
-                    GlobalAction::ReplaceTreasureMap { reward, .. } => Some(reward),
+            | GlobalAction::ReplaceTreasureMap { hand_index, .. }
+            | GlobalAction::ReplaceWithResult { hand_index, .. } => {
+                let receipt = match action {
+                    GlobalAction::ReplaceTreasureMap { reward, .. } => {
+                        if !self.seats[seat].hand.get(hand_index)
+                            .is_some_and(|&id| crate::cards::base_id(id) == 99_000_004)
+                        {
+                            return Err(GlobalError::IllegalAction("not a treasure map".into()));
+                        }
+                        Some((reward, ReplaceSource::Generated))
+                    }
+                    GlobalAction::ReplaceWithResult { reward, source, .. } => Some((reward, source)),
                     _ => None,
                 };
                 let before = self.seats[seat].life;
-                self.step_replace(seat, hand_index, reward)?;
+                self.step_replace(seat, hand_index, receipt)?;
                 // Active 30019 can spend life instead of one chance.
                 self.trigger_life_loss_since(seat, before);
             }
