@@ -429,6 +429,12 @@ pub(crate) fn apply_new_active(
                 } else {
                     grid[i] += 10_000;
                 }
+            } else if hand.iter().chain(grid.iter()).any(|&c| c > 0 && table.realm(c) == 3) {
+                // A capped JinDan card is still owned. The draw fallback
+                // requires the absence of JinDan cards in both zones.
+                return Err(GlobalError::IllegalAction(
+                    "xianmo 24012 has JinDan cards but none can be upgraded".into(),
+                ));
             } else {
                 let pool = pool_required(pool, 24012)?;
                 let n = row.other_params.first().copied().unwrap_or(3);
@@ -459,7 +465,7 @@ pub(crate) fn apply_new_active(
                 ));
             };
             let pool = pool_required(pool, 25009)?;
-            pool.delete_by_card_id(rightmost, i64::MAX);
+            pool.remove_family(rightmost, cards);
         }
         25010 => {
             let threshold = row.other_params.first().copied().unwrap_or(50);
@@ -1182,7 +1188,7 @@ pub(crate) fn apply_new_cooldown(
             };
             let pool = pool_required(pool, 26005)?;
             let removed = hand.remove(slot);
-            pool.delete_by_card_id(removed, i64::MAX);
+            pool.remove_family(removed, Some(table));
             state.temp_datas.insert(26005, removed);
         }
         7075 => {

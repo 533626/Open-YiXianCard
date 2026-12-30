@@ -1359,7 +1359,7 @@ impl MatchState {
                             ));
                         }
                         if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            pool.delete_by_card_id(removed, i64::MAX);
+                            pool.remove_family(removed, self.cards.as_deref());
                         }
                         self.seats[seat].bottle_cards[2] = 0;
                     }
