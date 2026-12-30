@@ -312,6 +312,35 @@ fn active_gifts_include_secret_swords_and_starred_refine_cards() {
 }
 
 #[test]
+fn active_jade_pot_returns_after_scheduled_cards() {
+    let template = audit_s10(9460, Some(4_000_001));
+    for (id, source, scheduled) in [
+        (7041, 10_000_105, vec![82]),
+        (15016, 10_000_043, vec![46, 46]),
+        (25008, 7_000_066, vec![46, 46]),
+    ] {
+        let mut m = template.clone();
+        m.phase = GamePhase::Arrange;
+        m.round = 11;
+        m.seats[0].level = 5;
+        hold_xianmo(&mut m, 0, 26005);
+        push_xianmo(&mut m, 3, id, id);
+        m.seats[0].hand = vec![source];
+        m.step(0, GlobalAction::UseXianMo { strategy_id: 26005 }).unwrap();
+        m.round = 12;
+        m.xianmo_round_start().unwrap();
+        assert!(m.seats[0].hand.is_empty());
+        m.round = 13;
+        m.xianmo_round_start().unwrap();
+        m.xianmo_round_start().unwrap();
+        let mut expected = scheduled;
+        expected.push(source + 10_000);
+        assert_eq!(m.seats[0].hand, expected, "strategy {id}");
+        assert_eq!(m.seats[0].xian_mo.temp_datas[&26005], 0);
+    }
+}
+
+#[test]
 fn active_delayed_upgrades_use_the_recorded_return_card() {
     let template = audit_s10(9458, Some(2_000_001));
     for (id, source, stored, ret, delay) in [

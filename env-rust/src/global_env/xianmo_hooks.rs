@@ -1445,26 +1445,13 @@ impl MatchState {
                 }
                 self.seats[seat].xian_mo.bottle7086_round = round;
             }
-            for (sid, wait, exact) in [(26005, 2i64, false), (7075, 1i64, true)] {
-                if !held.contains(&sid) {
-                    continue;
-                }
+            if held.contains(&7075) {
                 let s = &mut self.seats[seat];
-                let last = s.xian_mo.counters.get(&sid).copied().unwrap_or(0);
-                let stored = s.xian_mo.temp_datas.get(&sid).copied().unwrap_or(0);
-                let due = if exact {
-                    round == (last + wait) as u32
-                } else {
-                    i64::from(round) - last >= wait
-                };
-                if last != 0 && stored != 0 && due {
-                    // 7075 stores the upgraded receipt. 26005 stores the source.
-                    let upgrade = sid == 26005 && self.cards.as_ref().is_some_and(|cards| {
-                        cards.contains(stored + 10_000)
-                            && cards.get(stored).is_some_and(|info| !info.no_upgrade)
-                    });
-                    s.hand.push(if upgrade { stored + 10_000 } else { stored });
-                    s.xian_mo.temp_datas.insert(sid, 0);
+                let last = s.xian_mo.counters.get(&7075).copied().unwrap_or(0);
+                let stored = s.xian_mo.temp_datas.get(&7075).copied().unwrap_or(0);
+                if last != 0 && stored != 0 && i64::from(round) == last + 1 {
+                    s.hand.push(stored); // 7075 already stores the upgraded face.
+                    s.xian_mo.temp_datas.insert(7075, 0);
                 }
             }
             if round == 13 && !self.seats[seat].xian_mo.refresh_talent_converted {
@@ -1514,6 +1501,19 @@ impl MatchState {
             // A defaulted SuanNi pick also grants charges.
             if prior != (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining) {
                 s.sync_daoyun_charges();
+            }
+            // The jade pot returns after scheduled cards (e.g. 7041, 15016, 25008).
+            if held.contains(&26005) {
+                let last = s.xian_mo.counters.get(&26005).copied().unwrap_or(0);
+                let stored = s.xian_mo.temp_datas.get(&26005).copied().unwrap_or(0);
+                if last != 0 && stored != 0 && i64::from(round) - last >= 2 {
+                    let upgrade = cards.is_some_and(|cards| {
+                        cards.contains(stored + 10_000)
+                            && cards.get(stored).is_some_and(|info| !info.no_upgrade)
+                    });
+                    s.hand.push(if upgrade { stored + 10_000 } else { stored });
+                    s.xian_mo.temp_datas.insert(26005, 0);
+                }
             }
             if let Some(picked) = s.xian_mo.strategies.iter()
                 .map(|entry| entry.selected).find(|id| *id >= 1000 && !held.contains(id))
