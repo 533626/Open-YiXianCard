@@ -1285,7 +1285,7 @@ impl MatchState {
                         self.config.seed, seat, self.round,
                         &format!("refine-daoyun:{}", s.extra_daoyun_picks),
                     ));
-                    Some(self.regular_daoyun_offer(seat, &mut rng).ok_or_else(|| {
+                    Some(self.daoyun_offer(seat, &mut rng, false).ok_or_else(|| {
                         GlobalError::Unmodeled("refined daoyun needs an attached card pool".into())
                     })?)
                 } else {

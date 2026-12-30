@@ -16,6 +16,48 @@ fn pick_daoyun_strategy(m: &mut MatchState, id: i64, auto: bool) {
 }
 
 #[test]
+fn round_15_first_daoyun_prioritizes_unseen_names_per_realm() {
+    let mut m = audit_s10(9526, Some(1_000_001));
+    m.round = 15;
+    m.phase = GamePhase::DaoyunSelect;
+    let stock = serde_json::to_value(&m.pools[0]).unwrap();
+    let mut baseline = m.clone();
+    baseline.ensure_windows_for([0].into_iter());
+    let original = &baseline.seats[0].daoyun_candidates;
+    let entries = &m.pools[0].as_ref().unwrap().entries;
+    let mut fresh = Vec::new();
+    for (realm, slots) in [(4, 2), (5, 1)] {
+        fresh.extend(entries.iter().filter(|e| {
+            e.sect == Some(1) && e.owner.is_none() && e.min_realm == realm
+                && !original.contains(&e.card_id)
+        }).map(|e| e.card_id).take(slots));
+    }
+    for e in entries {
+        if !fresh.contains(&e.card_id) {
+            m.seats[0].xian_mo.note_card(e.card_id);
+        }
+    }
+    assert_eq!(fresh.len(), 3);
+    m.ensure_windows_for([0].into_iter());
+    let menu = &m.seats[0].daoyun_candidates;
+    assert_eq!(menu.len(), 5);
+    assert_eq!(menu[0], 27);
+    assert!(fresh.iter().all(|c| menu.contains(c)), "{menu:?} vs {fresh:?}");
+    assert_eq!(menu.iter().collect::<std::collections::BTreeSet<_>>().len(), 5);
+    assert_eq!(serde_json::to_value(&m.pools[0]).unwrap(), stock);
+    // Same seed, different acquisition history. R4 and non-regular
+    // windows still sample the same unrestricted candidate group.
+    for (round, regular) in [(4, true), (15, false)] {
+        m.round = round;
+        baseline.round = round;
+        let offer = |state: &MatchState| {
+            state.daoyun_offer(0, &mut crate::offers::OfferRng::new(64), regular)
+        };
+        assert_eq!(offer(&m), offer(&baseline));
+    }
+}
+
+#[test]
 fn daoyun_pairs_in_all_21_offers_and_single_payment_at_the_configured_round() {
     let matches = [1_000_001, 2_000_001, 3_000_001, 4_000_001].map(|ch| audit_s10(9481, Some(ch)));
     for id in 4019..=4039 {

@@ -183,13 +183,15 @@ impl MatchState {
     }
 
     /// Materialize the menu before the policy receives its observation.
-    pub(in crate::global_env) fn regular_daoyun_offer(
-        &self, seat: usize, rng: &mut crate::offers::OfferRng,
+    pub(in crate::global_env) fn daoyun_offer(
+        &self, seat: usize, rng: &mut crate::offers::OfferRng, regular: bool,
     ) -> Option<Vec<i64>> {
         let pool = self.pools.get(seat)?.as_ref()?;
         let player = &self.seats[seat];
+        let seen = (regular && self.round == 15 && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM)
+            .then_some(&player.xian_mo.seen_base_cards);
         let mut menu = crate::offers::sample_daoyun_for_season(
-            pool, player.profile.character_id, player.career_id, self.config.season_mechanism, rng,
+            pool, player.profile.character_id, player.career_id, self.config.season_mechanism, seen, rng,
         );
         if let (Some(xm), Some(cards)) = (&self.xianmo, &self.cards) {
             let guaranteed = crate::xian_mo::foreseen_daoyun(&player.xian_mo.held(), xm);
@@ -246,7 +248,7 @@ impl MatchState {
                 let mut rng = crate::offers::OfferRng::new(stream_seed(
                     self.config.seed, seat, self.round, "daoyun",
                 ));
-                if let Some(menu) = self.regular_daoyun_offer(seat, &mut rng) {
+                if let Some(menu) = self.daoyun_offer(seat, &mut rng, true) {
                     self.seats[seat].daoyun_candidates = menu;
                 }
             }

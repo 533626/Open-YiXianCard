@@ -210,7 +210,7 @@ pub fn sample_daoyun(
     career_id: Option<i64>,
     rng: &mut OfferRng,
 ) -> Vec<i64> {
-    sample_daoyun_for_season(pool, character_id, career_id, 0, rng)
+    sample_daoyun_for_season(pool, character_id, career_id, 0, None, rng)
 }
 
 pub(crate) fn sample_daoyun_for_season(
@@ -218,6 +218,7 @@ pub(crate) fn sample_daoyun_for_season(
     character_id: i64,
     career_id: Option<i64>,
     season: i64,
+    seen: Option<&std::collections::BTreeSet<i64>>,
     rng: &mut OfferRng,
 ) -> Vec<i64> {
     let sect = character_id / 1_000_000;
@@ -234,7 +235,18 @@ pub(crate) fn sample_daoyun_for_season(
             })
             .map(|e| e.card_id)
             .collect();
-        out.extend(rng.sample_without_replacement(&names, k));
+        if let Some(seen) = seen {
+            // The first regular S10 round-15 offer favors new names within
+            // each realm. Fill any remaining slots from previously seen cards.
+            let (new, old): (Vec<_>, Vec<_>) = names.into_iter()
+                .partition(|&id| !seen.contains(&crate::cards::base_id(id)));
+            let fresh = rng.sample_without_replacement(&new, k);
+            let missing = k - fresh.len();
+            out.extend(fresh);
+            out.extend(rng.sample_without_replacement(&old, missing));
+        } else {
+            out.extend(rng.sample_without_replacement(&names, k));
+        }
     }
     out
 }
