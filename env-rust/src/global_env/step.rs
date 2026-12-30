@@ -653,6 +653,8 @@ impl MatchState {
                             Self::init_swords(&mut self.seats[seat], cards, self.config.seed, seat, pool);
                         }
                     }
+                    let from_foundation = table.get(picked)
+                        .is_some_and(|info| info.desc.contains("筑基期以上"));
                     if let Some(count) = crate::talents::sword_offer_count(table, picked) {
                         // 190 adds a lesson, not a random draw from the live deck.
                         self.offer_sword(seat, count);
@@ -684,14 +686,24 @@ impl MatchState {
                             crate::talents::DrawEffectOnSelect::Sect(count) => {
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     for _ in 0..count {
-                                        self.seats[seat].hand.push(pool.draw(Some(sect), None, level).unwrap_or(-1));
+                                        let card = if from_foundation {
+                                            pool.draw_from_foundation(sect, None, level)
+                                        } else {
+                                            pool.draw(Some(sect), None, level)
+                                        };
+                                        self.seats[seat].hand.push(card.unwrap_or(-1));
                                     }
                                 }
                             }
                             crate::talents::DrawEffectOnSelect::Career(count) => {
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     for _ in 0..count {
-                                        if let Some(c) = pool.draw(None, career, level) {
+                                        let card = if from_foundation {
+                                            career.and_then(|job| pool.draw_from_foundation(sect, Some(job), level))
+                                        } else {
+                                            pool.draw(None, career, level)
+                                        };
+                                        if let Some(c) = card {
                                             self.seats[seat].hand.push(c);
                                         }
                                     }

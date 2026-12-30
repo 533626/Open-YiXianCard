@@ -9,6 +9,50 @@ fn baijia_draw_match(sect: i64) -> MatchState {
 }
 
 #[test]
+fn common_talent_selection_respects_printed_realm_and_life_gain() {
+    let base = baijia_draw_match(1);
+    for (talent, realm, count) in [
+        (10_004, 3, 2), (10_005, 3, 2), (20_004, 4, 2),
+        (20_005, 4, 2), (30_004, 5, 3), (30_005, 5, 3),
+    ] {
+        let job = talent % 10_000 == 5;
+        let mut m = base.clone();
+        m.phase = GamePhase::TalentSelect;
+        m.seats[0].career_id = Some(1);
+        m.seats[0].level = realm - 1;
+        m.seats[0].talent_candidates = vec![talent];
+        m.seats[0].exp = 60;
+        let (low, high) = if job { (2_000_001, 2_000_006) } else { (1_000_001, 1_000_016) };
+        let mut entries = vec![];
+        for (card_id, min_realm) in [(low, 1), (high, 2)] {
+            entries.push(crate::card_pool::PoolEntry {
+                card_id, min_realm, name: card_id.to_string(), sect: (!job).then_some(1),
+                career: job.then_some(1), owner: None,
+                remaining: if min_realm == 1 { 20 } else if realm == 3 { 0 } else { count },
+            });
+        }
+        m.pools[0] = Some(crate::card_pool::CardPool::from_entries(entries, 1));
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        let expected = if realm == 3 { low } else { high };
+        assert_eq!(m.seats[0].hand, vec![expected; count as usize], "talent {talent}");
+        if realm >= 4 {
+            assert_eq!(m.pools[0].as_ref().unwrap().entries[0].remaining, 20);
+        }
+    }
+    for (talent, level, gain) in [(10_069, 2, 0), (20_069, 3, 6), (30_069, 4, 0)] {
+        let mut m = base.clone();
+        m.phase = GamePhase::TalentSelect;
+        let seat = &mut m.seats[0];
+        seat.level = level;
+        seat.talent_candidates = vec![talent];
+        seat.life = 40;
+        seat.exp = 60;
+        m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+        assert_eq!(m.seats[0].life, 40 + gain, "talent {talent}");
+    }
+}
+
+#[test]
 fn baijia_character_talents_draw_the_qualified_cards_on_selection() {
     for (id, sect, name, min, count) in [
         (14, 1, "云剑", 1, 1),

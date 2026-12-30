@@ -143,7 +143,8 @@ pub fn immediate_life_delta(table: &TalentTable, talent_id: i64) -> i64 {
     let Some(info) = table.get(talent_id) else {
         return 0;
     };
-    if info.desc.contains("每") {
+    // 云之道 (20069) grants life up front, then describes a recurring battle effect.
+    if info.desc.contains("每") && !info.desc.starts_with("命元+") {
         return 0;
     }
     let mut delta = 0;
