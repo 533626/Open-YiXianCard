@@ -1053,7 +1053,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             159 => {
                 for _ in 0..param0(card) {
-                    match self.consume_mirage_ronghui_optional_decision() {
+                    let branch = if self.decision_tape.is_empty()
+                        && self.synthetic_seed_for(actor_side).is_some()
+                    {
+                        self.consume_random_range_or_default_plain(actor_side, 0, 2, 0)
+                    } else {
+                        self.consume_mirage_ronghui_optional_decision()
+                    };
+                    match branch {
                         0 => {
                             self.modify_actor_hp(target_side, -6, false, false);
                             self.modify_actor_hp(actor_side, 6, false, false);
@@ -1418,6 +1425,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
     }
 
     fn consume_mirage_ronghui_optional_original_random(&mut self, actor_side: PlayerSide) -> i64 {
+        if self.decision_tape.is_empty() && self.synthetic_seed_for(actor_side).is_some() {
+            return self.consume_percent_roll(actor_side);
+        }
         self.consume_original_random_hexagram_side_effects(actor_side);
         self.consume_mirage_ronghui_optional_decision()
     }

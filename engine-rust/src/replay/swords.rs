@@ -87,7 +87,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // 空队列 +65、队列 [6] −41（实际 −41）。
                 let derive = self.decision_tape.is_empty()
                     && (!self.fail_on_missing_decision
-                        || self.synthetic_decision_fallback_seed.is_some());
+                        || self.synthetic_seed_for(actor_side).is_some());
                 let count = if derive {
                     let cap = other_param(card, 0).max(0);
                     let extra = if self.resonance_active(actor_side, 99, 0) {

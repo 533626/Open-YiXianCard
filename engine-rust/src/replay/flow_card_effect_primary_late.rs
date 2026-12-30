@@ -197,6 +197,32 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 // Card_10000089 only calls GetNextParam above JinDan. Lower
                 // realms must leave that replay decision for the next effect.
                 let reads_hand_count = original_card_realm_level(card.id).unwrap_or(0) > 3;
+                if reads_hand_count
+                    && self.decision_tape.is_empty()
+                    && self.synthetic_seed_for(actor_side).is_some()
+                {
+                    let cap = param1(card).max(0);
+                    let extra = (self
+                        .opening_hand(actor_side)
+                        .iter()
+                        .filter(|&&id| {
+                            original_card_definition(id)
+                                .is_some_and(|def| crate::replay::support::is_beng_quan_card(&def))
+                        })
+                        .count() as i64)
+                        .min(cap);
+                    let chosen = self
+                        .consume_required_decision_or_synthetic(
+                            actor_side,
+                            10_000_089,
+                            vec![extra],
+                            |_, _| Some(extra),
+                        )
+                        .unwrap_or(0);
+                    self.actor_mut(actor_side).beng.dream_beng_quan_chain +=
+                        param0(card) + chosen;
+                    return Some(attacked);
+                }
                 let queued_extra = if reads_hand_count {
                     self.consume_optional_decision()
                 } else {

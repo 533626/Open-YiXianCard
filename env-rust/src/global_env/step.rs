@@ -1008,7 +1008,7 @@ impl MatchState {
                         crate::talents::immediate_gains_with_physique_cap(table, picked);
                     let s = &mut self.seats[seat];
                     s.exp += de;
-                    s.chance += dc;
+                    s.chance = (s.chance + dc).max(0);
                     s.extra_max_hp += dh;
                     s.apply_physique_gain(dcap, dp);
                     if crate::talents::apply_conversion(table, &mut s.talents, picked) {

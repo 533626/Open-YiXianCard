@@ -362,6 +362,26 @@ pub(super) fn synthetic_sect_card_ids(sect_name: &str) -> Vec<i64> {
     ids
 }
 
+pub(super) fn regular_kuang_jian_cards(rarity: i64) -> Vec<i64> {
+    let mut ids: Vec<i64> = catalog()
+        .meta
+        .iter()
+        .filter(|(id, meta)| {
+            !meta.hidden
+                && !meta.seasonal
+                && meta.subcategory_name.is_none()
+                && meta.rarity == rarity
+                && catalog()
+                    .cards
+                    .get(*id)
+                    .is_some_and(|entry| entry.definition.name.contains("狂剑"))
+        })
+        .map(|(id, _)| *id)
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
 pub(super) fn synthetic_special_card_ids(min_realm: i64) -> Vec<i64> {
     let mut ids: Vec<i64> = catalog()
         .meta

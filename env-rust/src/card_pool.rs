@@ -34,7 +34,7 @@ pub struct PoolEntry {
 
 impl PoolEntry {
     pub(crate) fn belongs_to(&self, sect: i64, career: Option<i64>) -> bool {
-        self.sect == Some(sect) || (career.is_some() && self.career == career)
+        self.owner.is_none() && (self.sect == Some(sect) || (career.is_some() && self.career == career))
     }
 }
 
@@ -141,7 +141,7 @@ impl CardPool {
 
     fn template(
         path: &std::path::Path,
-        character_id: i64,
+        _character_id: i64,
         season_mechanism: i64,
     ) -> GlobalResult<Vec<PoolEntry>> {
         let raw = std::fs::read_to_string(path)
@@ -153,7 +153,7 @@ impl CardPool {
             if row.id <= 0 {
                 continue;
             }
-            if row.hidden && row.owner != Some(character_id) {
+            if row.hidden {
                 continue;
             }
             // DeckCardCountItem.MergeTransferCardKey (build 27685464):
@@ -611,8 +611,8 @@ mod tests {
             .join("../shared/data/original-card-configs.json");
         let p0 = CardPool::from_card_configs(&path, 2_000_004, 42).unwrap();
         // The five transfer families have two faces but only 8+8+8+8+6 copies.
-        assert_eq!(p0.entries.len(), 317);
-        assert_eq!(p0.remaining_total(), 2417);
+        assert_eq!(p0.entries.len(), 312);
+        assert_eq!(p0.remaining_total(), 2381);
         let stock = p0.remaining_for_seat(2, Some(7));
         for (front, copies) in [(3, 8), (7, 8), (11, 8), (25, 8), (19, 6)] {
             assert_eq!(stock.get(&(11_000_000 + front)), Some(&copies));
@@ -624,8 +624,12 @@ mod tests {
             assert_eq!(alch.get(&id), Some(&copies), "alchemist pill {id}");
         }
         let p10 = CardPool::from_card_configs_for_season(&path, 2_000_004, 42, 10).unwrap();
-        assert_eq!(p10.entries.len(), 349);
-        assert_eq!(p10.remaining_total(), 2639);
+        assert_eq!(p10.entries.len(), 344);
+        assert_eq!(p10.remaining_total(), 2603);
+        let longyao = CardPool::from_card_configs_for_season(&path, 1_000_003, 42, 10).unwrap();
+        assert!(!longyao.entries.iter().any(|e| e.card_id == 1_000_093));
+        let qiwangyou = CardPool::from_card_configs_for_season(&path, 3_000_006, 42, 10).unwrap();
+        assert!(!qiwangyou.entries.iter().any(|e| e.card_id == 7_000_106));
         let stock10 = p10.remaining_for_seat(2, Some(7));
         for (front, copies) in [(3, 8), (7, 8), (11, 8), (25, 8), (19, 6)] {
             assert_eq!(stock10.get(&(11_000_000 + front)), Some(&copies));

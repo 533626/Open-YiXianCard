@@ -188,10 +188,15 @@ fn recorded_private_effects_replace_local_ones_for_one_battle() {
     assert_eq!(m.seats[1].bottle_cards, [7_000_003, 0, 0]);
     assert_eq!(m.seats[1].xian_mo.wujian_learned, [1_000_026]);
     assert_eq!(m.seats[1].xian_mo.temp_arr_datas[&30005], [1]);
-    // Legacy snapshots without private fields use an empty bottle and no
-    // simulated selectors, even when the original seat had both.
+    assert!(!m.seats[1].jiangsha_used);
+    assert!(m.seats[1].survival_used.is_empty());
+    assert!(!m.seats[1].life_lock_used);
+    // Legacy snapshots without private fields use an empty bottle, no
+    // simulated selectors, and zero preparation/retrain counters.
+    m.seats[1].xian_mo.retrain_through_36004 = 5;
+    m.seats[1].sword_forging_attack = 12;
     m.puppet_overlay = vec![None, Some(serde_json::from_value(serde_json::json!({
-        "characterId": 3000006, "level": 5, "exp": 54, "extraMaxHp": 0,
+        "characterId": 3000006, "level": 2, "exp": 10, "extraMaxHp": 0,
         "grid": [7000023], "talents": [199]
     })).unwrap())];
     m.apply_puppet_overlay();
@@ -200,6 +205,33 @@ fn recorded_private_effects_replace_local_ones_for_one_battle() {
     assert!(!p.permanent_buff_temp_datas.contains_key("10060"));
     assert!(p.xian_mo_temp_arr_datas.is_empty());
     assert!(!p.talent_card_params.contains_key("189"));
+    assert!(!p.talent_temp_datas.contains_key("92"));
+    assert_eq!(m.seats[1].xian_mo.retrain_through_36004, 0);
+    m.restore_puppet_seats();
+    assert_eq!(m.seats[1].xian_mo.retrain_through_36004, 5);
+    assert_eq!(m.seats[1].sword_forging_attack, 12);
+}
+
+#[test]
+fn battle_bridge_sets_used_card_base_ids_and_guards_7038_no_upgrade() {
+    let mut m = MatchState::new(config(2)).unwrap();
+    m.seats[0].grid = vec![4_000_001, 4_010_002, 0, 0, 0, 0, 0, 0];
+    let p1 = m.build_battle_fixture(0, 1, yixian_engine::PlayerSide::P1).unwrap().players.p1;
+    assert_eq!(p1.last_round_used_card_base_ids, vec![4_000_001, 4_000_002, 0, 0, 0, 0, 0, 0]);
+
+    let tables = crate::tables::EnvTables::load_fixed(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(),
+    )
+    .unwrap();
+    let mut state = crate::xian_mo::XianMoState::default();
+    state.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 0,
+        pendings: vec![7038],
+        selected: 7038,
+    });
+    let mut grid = vec![10_000_079, 10_000_081, 0];
+    crate::xian_mo::apply_post_battle_7038(&state, Some(&tables.cards), &mut grid);
+    assert_eq!(grid, vec![10_000_079, 10_000_081, 0]);
 }
 
 #[test]

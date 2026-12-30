@@ -419,7 +419,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_configured_anima(actor_side, card);
                 let mut removed = 0;
                 for _ in 0..param0(card) {
-                    let status = if self.decision_tape.is_empty() {
+                    let status = if self.decision_tape.is_empty()
+                        && self.synthetic_seed_for(actor_side).is_some()
+                    {
+                        self.optional_status_or_synthetic(actor_side, 310, None)
+                    } else if self.decision_tape.is_empty() {
                         self.negative_status_types_present(actor_side)
                             .first()
                             .copied()

@@ -113,6 +113,7 @@ mod snapshot;
 mod machine_buffs;
 mod state_impl;
 mod support;
+pub(crate) use support::normalize_base_id;
 mod swords;
 #[cfg(test)]
 #[path = "replay/testkit/test_support.rs"]

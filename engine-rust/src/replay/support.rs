@@ -134,7 +134,7 @@ pub(super) fn card_rarity(card: &CardDefinition) -> i64 {
     card.rarity.unwrap_or((card.id % 1_000_000) / 10_000)
 }
 
-pub(super) fn normalize_base_id(card_id: i64) -> i64 {
+pub(crate) fn normalize_base_id(card_id: i64) -> i64 {
     if card_id == 0 || card_id == 10_000 || card_id == 20_000 {
         return 0;
     }

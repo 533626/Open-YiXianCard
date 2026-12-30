@@ -55,6 +55,8 @@ pub struct LifeSettleDetail {
     pub base_damage: i64,
     pub actual_dealt: i64,
     pub survival_talent: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub winner_survival_talent: Option<i64>,
     pub jiangsha_105: bool,
 }
 
@@ -211,14 +213,14 @@ pub fn settle_battle_life(inputs: &LifeSettleInputs<'_>) -> Option<LifeSettleOut
         return None;
     }
     let (dealt, loser_end, survival, jiangsha) = apply_death_damage(base, loser, round)?;
-    let winner_end = if winner.battle_end_temp_life <= 0
+    let (winner_end, winner_survival) = if winner.battle_end_temp_life <= 0
         && !winner.is_mirror
         && winner.pre_battle_life.is_some_and(|life| life > 0)
     {
-        let (_, end, _, _) = apply_death_damage(0, winner, round)?;
-        end
+        let (_, end, winner_survival, _) = apply_death_damage(0, winner, round)?;
+        (end, winner_survival)
     } else {
-        winner.battle_end_temp_life
+        (winner.battle_end_temp_life, None)
     };
     let (p1_end, p2_end) = match inputs.winner_side {
         PlayerSide::P1 => (winner_end, loser_end),
@@ -239,6 +241,7 @@ pub fn settle_battle_life(inputs: &LifeSettleInputs<'_>) -> Option<LifeSettleOut
             base_damage: base,
             actual_dealt,
             survival_talent: survival,
+            winner_survival_talent: winner_survival,
             jiangsha_105: jiangsha,
         },
     })
@@ -612,6 +615,7 @@ mod tests {
         let out = settle_battle_life(&inputs(15, 3, p1, p2.clone())).unwrap();
         assert_eq!(out.final_life, FinalLife { p1: 1, p2: 23 });
         assert_eq!(out.dealt_signed, 21);
+        assert_eq!(out.detail.winner_survival_talent, Some(65));
 
         let mut p1_plain = side(&[], &t, &[], &[], &t, &t);
         p1_plain.pre_battle_life = Some(44);
@@ -620,5 +624,6 @@ mod tests {
         let out_plain = settle_battle_life(&inputs(15, 3, p1_plain, p2)).unwrap();
         assert_eq!(out_plain.final_life, FinalLife { p1: -16, p2: 23 });
         assert_eq!(out_plain.dealt_signed, 21);
+        assert_eq!(out_plain.detail.winner_survival_talent, None);
     }
 }

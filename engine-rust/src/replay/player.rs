@@ -635,7 +635,7 @@ impl ReplayPlayer {
                 guaranteed_wound: 0,
                 next_card_anima_cost_reduction: 0,
                 jump_to_previous_card: 0,
-                last_round_used_card_base_ids: fixture.last_round_used_card_base_ids.clone(),
+                last_round_used_card_base_ids: fixture.effective_last_round_used_card_base_ids(),
             },
             deck: ReplayDeckState {
                 slots: fixture

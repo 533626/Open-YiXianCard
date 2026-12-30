@@ -517,7 +517,12 @@ impl MatchState {
         }
     }
 
-    pub(in crate::global_env) fn apply_win(&mut self, seat: usize, exact_end: Option<i64>) {
+    pub(in crate::global_env) fn apply_win(
+        &mut self,
+        seat: usize,
+        exact_end: Option<i64>,
+        winner_survival: Option<i64>,
+    ) {
         Self::take_red_guard(&mut self.seats[seat]);
         if self.seats[seat].xian_mo.held().contains(&30013) {
             let (gain, cap) = self
@@ -552,10 +557,28 @@ impl MatchState {
         if let Some(end) = exact_end {
             if !self.seats[seat].eliminated {
                 let spent = self.seats[seat].life - end;
+                let mut survived_reward = None;
+                if let Some(tid) = winner_survival {
+                    if tid != 354 && self.seats[seat].remaining_life_lock(tid) > 0 {
+                        self.seats[seat].survival_used.push(tid);
+                        self.seats[seat].life_lock_used = true;
+                        if !(self.seats[seat].replay_ai && matches!(tid, 65 | 83)) {
+                            survived_reward = Some(tid);
+                        }
+                    }
+                }
                 if spent > 0 {
                     self.trigger_blood_loss(seat, spent, true);
                 }
                 self.seats[seat].life = end;
+                if let Some(tid) = survived_reward {
+                    let reward = self.talents.as_ref().map(|t| {
+                        crate::talents::life_lock_reward_for(t, &self.seats[seat].talents, tid)
+                    });
+                    if let Some(reward) = reward {
+                        self.apply_life_lock_reward(seat, reward);
+                    }
+                }
                 self.eliminate_if_dead(seat);
                 self.settle_match_end();
             }

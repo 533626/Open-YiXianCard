@@ -223,7 +223,7 @@ pub fn fire_round_start_in_context(
             *extra_max_hp += 2;
             *exp += 2;
         } else {
-            *chance -= 3;
+            *chance = (*chance - 3).max(0);
             *extra_max_hp -= 2;
             *exp -= 2;
         }

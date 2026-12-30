@@ -610,3 +610,112 @@ fn card_7000111_synthetic_seed_uses_hand_formation_and_seal_while_real_replay_fa
         "synthetic 7000111 must resolve hand formation/seal without error"
     );
 }
+
+#[test]
+fn seeded_remaining_synthetic_card_and_strategy_decisions() {
+    let side = PlayerSide::P1;
+
+    // 31041: turn-end converts negative status instead of MissingDecision.
+    let (mut state, _) = seeded_card(1_000_001, &[], 0);
+    state.battle_round = Some(10);
+    state.p1.identity.xian_mo_strategies.push(31041);
+    let before_limit = state.p1.beng.momentum_limit;
+    state.add_actor_negative_status(side, 100, 1);
+    state.add_actor_negative_status(side, 367, 1);
+    state.apply_turn_end_phases(side);
+    assert_eq!(state.evaluation_error, None);
+    assert_eq!(state.p1.beng.momentum_limit, before_limit + 2);
+    assert_eq!(state.p1.core.anima, 1);
+
+    // 395: repeats rightmost sustain card in hand.
+    let (mut state, card) = seeded_card(395, &[7_000_016, 1_000_001], 0);
+    state.test_apply_card_effect(side, &card, 0);
+    assert_eq!(
+        state.decision_events.first().and_then(|e| e.selected_option),
+        Some(7_000_016)
+    );
+
+    // 129 / 164 / 168: consume percent roll instead of returning -1.
+    for id in [129, 164, 168] {
+        let (mut state, card) = seeded_card(id, &[], 0);
+        state.robust_decisions = false;
+        if id == 129 {
+            state.add_actor_negative_status(PlayerSide::P2, 100, 1);
+        }
+        state.test_apply_card_effect(side, &card, 0);
+        assert!(
+            state
+                .decision_events
+                .iter()
+                .any(|e| e.card_id == id && e.provider == ReplayDecisionProvider::SeededSynthetic),
+            "card {id} should emit seeded percent roll event"
+        );
+    }
+
+    // 159: picks 0..=2 branch instead of -1 no-op.
+    let (mut state, card) = seeded_card(159, &[], 0);
+    let p1_hp = state.p1.core.hp;
+    let p2_hp = state.p2.core.hp;
+    state.test_apply_card_effect(side, &card, 0);
+    assert!(
+        state.p1.core.hp > p1_hp
+            || state.p2.core.hp < p2_hp
+            || state.p2.status.weakness > 0
+            || state.p1.core.guard > 0
+    );
+
+    // 193: rolls count and applies negative statuses.
+    let (mut state, card) = seeded_card(193, &[], 0);
+    state.p1.astrology.hexagram = 1;
+    state.test_apply_card_effect(side, &card, 0);
+    assert!(state.negative_status_stack_count(PlayerSide::P2) > 0);
+
+    // 186: picks regular 狂剑 card at matching rarity.
+    let (mut state, card) = seeded_card(186, &[], 0);
+    state.test_apply_card_effect(side, &card, 0);
+    assert_eq!(
+        state.decision_events.first().map(|e| e.card_id),
+        Some(186)
+    );
+
+    // 10_000_089 (10030089): counts opening hand beng quan cards, not deck slots.
+    let (mut state, card) = seeded_card(10_030_089, &[10_000_001, 10_000_002], 0);
+    state.test_apply_card_effect(side, &card, 0);
+    assert_eq!(
+        state.decision_events.first().and_then(|e| e.selected_option),
+        Some(2)
+    );
+
+    // 310: removes negative status using synthetic seed.
+    let (mut state, card) = seeded_card(310, &[], 0);
+    state.add_actor_negative_status(side, 100, 1);
+    state.add_actor_negative_status(side, 101, 1);
+    state.test_apply_card_effect(side, &card, 0);
+    assert!(state.negative_status_stack_count(side) < 2);
+    assert!(!state.decision_events.is_empty());
+
+    // 9: derives attacks from synthetic_decision_seed + synthetic_decision_sides.
+    let (mut state, card) = seeded_card(9, &[1_000_001, 1_000_002], 0);
+    state.fail_on_missing_decision = true;
+    let p2_hp = state.p2.core.hp;
+    state.test_apply_card_effect(side, &card, 0);
+    assert!(state.p2.core.hp < p2_hp);
+    assert_eq!(state.evaluation_error, None);
+
+    // 10_000_065: uses synthetic_seed_for(actor_side).
+    let (mut state, card) = seeded_card(10_000_065, &[], 0);
+    state.fail_on_missing_decision = true;
+    state.test_apply_card_effect(side, &card, 0);
+    assert_eq!(state.evaluation_error, None);
+    assert!(!state.decision_events.is_empty());
+
+    // 82: P2 replaying from drifted tape still skips value 0 when only P1 is seeded.
+    let (mut state, card) = seeded_card(82, &[], 0);
+    state.synthetic_decision_seed = Some(17);
+    state.synthetic_decision_sides = vec![PlayerSide::P1];
+    state.decision_tape = vec![0];
+    state.p2.core.physique = 100;
+    state.test_apply_card_effect(PlayerSide::P2, &card, 0);
+    assert_eq!(state.evaluation_error, None);
+    assert!(state.decision_tape.is_empty());
+}

@@ -277,7 +277,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     // 镜像带错位时会读到非负面状态值（oracle pa_834a2de3 读到
                     // 7000029）：0 与卡牌 id 量级不是 BuffConfig 类型 → 只计数；3 为星力 → -1。
                     // 其余类型仍按非法决策 fail closed。
-                    if self.synthetic_decision_seed.is_none() {
+                    if self
+                        .synthetic_decision_seed
+                        .filter(|_| self.synthetic_decision_sides.contains(&actor_side))
+                        .is_none()
+                    {
                         if let Some(&value) = self.decision_tape.first() {
                             if value == 0 || value >= 100_000 || value == 3 {
                                 self.decision_tape.remove(0);

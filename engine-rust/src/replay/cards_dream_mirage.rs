@@ -1558,6 +1558,18 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         .and_then(|c| c.definition.card_type.as_ref())
                         .is_some_and(|ty| matches!(ty.value, 1 | 3))
                 }).collect(),
+                395 => self
+                    .opening_hand(actor_side)
+                    .iter()
+                    .rev()
+                    .copied()
+                    .find(|&id| {
+                        super::original_config::catalog_card(id)
+                            .and_then(|c| c.definition.card_type.as_ref())
+                            .is_some_and(|ty| ty.value == 3)
+                    })
+                    .into_iter()
+                    .collect(),
                 7_000_075 | 7_000_078 => {
                     let index = if base == 7_000_075 {
                         self.dream_mirage_previous_grid(actor_side, outer_slot)

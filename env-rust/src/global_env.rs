@@ -572,9 +572,13 @@ impl SeatState {
     }
 
     fn apply_physique_gain(&mut self, cap: i64, physique: i64) {
-        if cap != 0 {
+        if cap > 0 {
             let current = self.perms.entry(PHYSIQUE_LIMIT.into()).or_default();
             *current = (*current + cap).max(0);
+        } else if cap < 0 {
+            if let Some(current) = self.perms.get_mut(PHYSIQUE_LIMIT) {
+                *current = (*current + cap).max(0);
+            }
         }
         self.add_clamped_physique(physique);
     }
@@ -748,7 +752,7 @@ pub struct MatchState {
     pub puppet_overlay: Vec<Option<PuppetSnap>>,
     /// Real seats and their pools set aside while recorded boards fight.
     #[serde(skip)]
-    puppet_backups: Vec<(usize, SeatState, Option<crate::card_pool::CardPool>)>,
+    puppet_backups: Vec<(usize, SeatState, Option<crate::card_pool::CardPool>, bool)>,
     /// A recorded post-economy board replaces only this seat in this round.
     #[serde(skip)]
     recorded_board_round: [Option<u32>; SEAT_COUNT],

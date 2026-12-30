@@ -701,7 +701,7 @@ fn use_15014_25007_prefer_yuanying() {
         let mut pool = crate::card_pool::CardPool::from_entries(
             vec![
                 entry("low", 101, Some(2), None, 1, 8),
-                entry("high", 102, Some(2), None, 5, 8),
+                entry("high", 102, Some(2), None, 4, 8),
             ],
             7,
         );

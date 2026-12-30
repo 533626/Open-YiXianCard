@@ -229,7 +229,7 @@ pub(crate) fn sample_daoyun_for_season(
             .iter()
             .filter(|e| {
                 e.min_realm == realm
-                    && (e.owner.is_none() || e.owner == Some(character_id))
+                    && e.owner.is_none()
                     && (e.sect == Some(sect) || (career_id.is_some() && e.career == career_id))
             })
             .map(|e| e.card_id)

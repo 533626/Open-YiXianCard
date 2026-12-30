@@ -395,7 +395,10 @@ impl MatchState {
                 }
                 tcp
             },
-            last_round_used_card_base_ids: Vec::new(),
+            last_round_used_card_base_ids: cards
+                .iter()
+                .map(|c| crate::cards::base_id(c.id))
+                .collect(),
             last_round_life: Some(s.life),
             last_round_exp: s.exp,
             hand_cards: hand_override.unwrap_or(&s.hand).to_vec(),
@@ -522,7 +525,8 @@ impl MatchState {
             // Even battle-end hooks can draw. A recorded fighter must never
             // consume the simulated seat's stock or unlock a different sect.
             let pool = self.pools.get_mut(seat).and_then(Option::take);
-            self.puppet_backups.push((seat, s.clone(), pool));
+            let had_temp_datas = snap.talent_temp_datas.is_some();
+            self.puppet_backups.push((seat, s.clone(), pool, had_temp_datas));
             s.level = snap.level.max(1);
             s.exp = snap.exp;
             s.extra_max_hp = snap.extra_max_hp;
@@ -542,7 +546,24 @@ impl MatchState {
             s.fate_strategies = snap.fate_strategies;
             s.talent_resonance_id = snap.talent_resonance_id;
             s.resonance_flags = snap.resonance_talent_flags;
+            s.xian_mo.retrain_through_36004 = 0;
+            s.first_replace_free = false;
+            s.curiosity_triggers = 0;
+            s.xian_mo.curiosity_cap_bonus = 0;
+            s.talent_27_upgraded = false;
+            s.sword_forging_attack = 0;
+            s.nourish_accumulated_life = 0;
+            s.wood_body_extra_hp = 0;
+            s.refine_count = 0;
+            s.fanqu_skipped_exp = 0;
+            s.physique_cap_wins = 0;
+            s.blood_damage_counter = 0;
+            s.blood_loss_counter = 0;
+            s.loss_chance_counter = 0;
             if let Some(temp) = snap.talent_temp_datas {
+                s.survival_used.clear();
+                s.life_lock_used = false;
+                s.jiangsha_used = false;
                 for id in [7, 65, 83, 154] {
                     let Some(&left) = temp.get(&id.to_string()) else { continue };
                     s.survival_used.retain(|&used| used != id);
@@ -628,14 +649,17 @@ impl MatchState {
     }
 
     pub(super) fn restore_puppet_seats(&mut self) {
-        for (seat, original, pool) in self.puppet_backups.drain(..) {
+        for (seat, original, pool, had_temp_datas) in self.puppet_backups.drain(..) {
             let s = &mut self.seats[seat];
             let fighter = std::mem::replace(s, original);
-            // Keep the battle result, including spent one-shot protections.
+            // Keep the battle result, including spent one-shot protections
+            // when the snapshot did not override them with recorded state.
             s.life = fighter.life;
-            s.life_lock_used = fighter.life_lock_used;
-            s.survival_used = fighter.survival_used;
-            s.jiangsha_used = fighter.jiangsha_used;
+            if !had_temp_datas {
+                s.life_lock_used = fighter.life_lock_used;
+                s.survival_used = fighter.survival_used;
+                s.jiangsha_used = fighter.jiangsha_used;
+            }
             s.xian_mo.armed_3013 = fighter.xian_mo.armed_3013;
             s.xian_mo.charges_3013 = fighter.xian_mo.charges_3013;
             s.eliminated = fighter.eliminated;
@@ -805,7 +829,8 @@ impl MatchState {
                     } else {
                         yixian_engine::PlayerSide::P2
                     };
-                    let fixture = self.build_battle_fixture(pair.p1, pair.p2, first_side)?;
+                    let mut fixture = self.build_battle_fixture(pair.p1, pair.p2, first_side)?;
+                    fixture.players.p2.is_mirror = pair.is_mirror;
                     let summary = run_replay_fixture(&fixture)
                         .map_err(|e| GlobalError::Battle(e.to_string()))?;
                     let mut captured_public = vec![public_board_from_player(
@@ -960,7 +985,11 @@ impl MatchState {
         let mut dealt = 0;
         for &(seat, won, life, _) in real {
             if won {
-                self.apply_win(seat, life.map(|(end, _)| end));
+                self.apply_win(
+                    seat,
+                    life.map(|(end, _)| end),
+                    life.and_then(|(_, detail)| detail.winner_survival_talent),
+                );
             } else {
                 dealt = self.apply_loss(
                     seat,

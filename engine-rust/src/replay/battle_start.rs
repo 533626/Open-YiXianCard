@@ -564,10 +564,11 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.modify_actor_hp(actor_side, gain, false, false);
             }
             if player_fixture.fate_strategies.contains(&384) {
+                let used_ids = player_fixture.effective_last_round_used_card_base_ids();
                 let yun_jian_count = player_fixture
                     .hand_cards
                     .iter()
-                    .chain(player_fixture.last_round_used_card_base_ids.iter())
+                    .chain(used_ids.iter())
                     .filter_map(|card_id| original_card_definition(*card_id))
                     .filter(|card| is_cloud_sword(self.actor(actor_side), card))
                     .count() as i64;

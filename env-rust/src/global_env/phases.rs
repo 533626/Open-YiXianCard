@@ -141,6 +141,7 @@ impl MatchState {
                 let chance = self.seats[seat].chance;
                 self.seats[seat].chance += (chance / 10).min(cap);
             }
+            let had_zero_chance = self.seats[seat].chance <= 0;
             let cap = self.effective_chance_cap_for_seat(seat);
             let s = &mut self.seats[seat];
             let saved = s.chance.min(cap);
@@ -163,7 +164,7 @@ impl MatchState {
             if next_round % 2 == 1 {
                 self.seats[seat].chance += fx.odd_chance;
             }
-            if self.seats[seat].chance <= income
+            if had_zero_chance
                 && self
                     .talents
                     .as_ref()

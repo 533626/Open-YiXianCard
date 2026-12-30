@@ -191,12 +191,20 @@ impl MatchState {
                                 .names_by_id()
                                 .into_keys()
                                 .filter(|&c| {
-                                    table
-                                        .get(c)
-                                        .and_then(crate::xian_mo::wuxing_element_index)
-                                        == Some(next)
-                                        && table.realm(c) == realm
-                                        && crate::cards::card_star(c) == star
+                                    table.get(c).is_some_and(|info| {
+                                        !info.hidden
+                                            && info.owner.is_none()
+                                            && info.sect == Some(3)
+                                            && info.subcategory == 0
+                                            && info.card_type != crate::cards::CARD_TYPE_REFINE
+                                            && info.available_in_season(
+                                                crate::global_env::XIAN_MO_SEASON_MECHANISM,
+                                            )
+                                            && info.rarity == star - 1
+                                            && info.realm == realm
+                                            && crate::xian_mo::wuxing_element_index(info)
+                                                == Some(next)
+                                    })
                                 })
                                 .collect();
                             all.sort_unstable();

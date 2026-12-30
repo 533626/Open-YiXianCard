@@ -148,13 +148,13 @@ fn role_scales_apply_on_a_win_and_wait_for_an_eligible_card() {
     m.seats[0].talents.push(27);
     m.seats[0].life = 4;
     m.seats[0].grid = vec![10_015, 0, 0];
-    m.apply_win(0, Some(4));
+    m.apply_win(0, Some(4), None);
     assert_eq!(m.preparation_counters(&m.seats[0])["27"], 1);
     m.seats[0].grid = vec![1_000_001, 16, 10_015];
-    m.apply_win(0, Some(4));
+    m.apply_win(0, Some(4), None);
     assert_eq!(m.seats[0].grid, [1_000_001, 10_016, 10_015]);
     assert_eq!(m.preparation_counters(&m.seats[0])["27"], 0);
-    m.apply_win(0, Some(4));
+    m.apply_win(0, Some(4), None);
     assert_eq!(m.seats[0].grid[0], 1_000_001);
 }
 
@@ -1505,10 +1505,10 @@ fn blood_loss_counts_in_battle_debits_without_netting_heals() {
     assert_eq!(f.players.p1.talent_temp_datas["19"], 17);
     let hand = m.seats[0].hand.len();
     let mut winner = m.clone();
-    winner.apply_win(0, Some(99));
+    winner.apply_win(0, Some(99), None);
     assert_eq!(winner.seats[0].blood_loss_counter, 0);
     assert_eq!(winner.seats[0].hand.len(), hand + 1);
-    winner.apply_win(0, Some(105));
+    winner.apply_win(0, Some(105), None);
     assert_eq!(winner.seats[0].blood_loss_counter, 0);
     // A heal of 6 before a 26-point loss must not reduce the debit to 20.
     m.seats[0].life = 57;

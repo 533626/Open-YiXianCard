@@ -861,6 +861,7 @@ pub fn apply_picker_use(
                 .iter()
                 .filter(|e| {
                     e.remaining > 0
+                        && e.owner.is_none()
                         && e.sect == Some(grant_sect)
                         && e.min_realm >= prev_realm
                         && e.min_realm <= level

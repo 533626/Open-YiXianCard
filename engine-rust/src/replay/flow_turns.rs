@@ -505,7 +505,26 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             let mut removed = 0i64;
                             let mut anima_gain = 0i64;
                             for _ in 0..draws {
-                                let next = self.consume_card_param(actor_side);
+                                let next = if self.decision_tape.is_empty()
+                                    && self.synthetic_seed_for(actor_side).is_some()
+                                {
+                                    let options = self.negative_status_types_present(actor_side);
+                                    self.consume_required_decision_or_synthetic(
+                                        actor_side,
+                                        31041,
+                                        options,
+                                        |state, ids| {
+                                            Some(
+                                                state
+                                                    .synthetic_pick(actor_side, 31041, ids)
+                                                    .unwrap_or(-1),
+                                            )
+                                        },
+                                    )
+                                    .unwrap_or(-1)
+                                } else {
+                                    self.consume_card_param(actor_side)
+                                };
                                 if next == -1 {
                                     break;
                                 }

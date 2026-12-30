@@ -66,7 +66,12 @@ pub(crate) fn transform_34001(
     let sect = character / 1_000_000;
     let mut pools: [Vec<i64>; 6] = Default::default();
     for id in table.star1_ids_where(|c| {
-        c.sect == Some(sect) && !c.hidden && matches!(c.card_type, 0 | 3)
+        c.sect == Some(sect)
+            && !c.hidden
+            && c.owner.is_none()
+            && c.subcategory == 0
+            && c.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+            && matches!(c.card_type, 0 | 3)
             && (1..=5).contains(&c.realm)
     }) {
         pools[table.realm(id) as usize].push(id);
@@ -310,12 +315,20 @@ pub fn apply_transform_cooldown(
                     .filter(|&id| {
                         crate::cards::card_star(id) == 1
                             && id != source_base
-                            && table
-                                .get(id)
-                                .map(|i| i.sect == Some(sect) && i.realm == source_realm)
-                                .unwrap_or(false)
+                            && table.get(id).is_some_and(|i| {
+                                i.sect == Some(sect)
+                                    && i.realm == source_realm
+                                    && !i.hidden
+                                    && i.owner.is_none()
+                                    && i.subcategory == 0
+                                    && i.available_in_season(
+                                        crate::global_env::XIAN_MO_SEASON_MECHANISM,
+                                    )
+                            })
                             // Some dream variants change realm at the next grade.
-                            && table.get(id + star_off).is_some_and(|i| i.realm == source_realm)
+                            && table
+                                .get(id + star_off)
+                                .is_some_and(|u| u.realm == source_realm && u.rarity == star_off / 10_000)
                     })
                     .collect();
                 fallback.sort_unstable();
@@ -353,8 +366,8 @@ pub fn apply_post_battle_7038(
         }
         let is_palm = table
             .get(*slot)
-            .map(|i| i.name.contains("掌"))
-            .unwrap_or(false);
+            .is_some_and(|i| i.name.contains("掌") && !i.no_upgrade)
+            && table.contains(*slot + 10_000);
         if is_palm {
             *slot += 10_000;
         }

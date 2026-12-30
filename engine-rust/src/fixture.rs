@@ -58,6 +58,7 @@ pub(crate) struct FixturePlayerView<'a> {
     pub cards: &'a [CardDefinition],
     pub hand_cards: &'a [i64],
     pub active_slot_count: usize,
+    deck_overridden: bool,
 }
 
 impl<'a> From<&'a FixturePlayer> for FixturePlayerView<'a> {
@@ -67,6 +68,21 @@ impl<'a> From<&'a FixturePlayer> for FixturePlayerView<'a> {
             cards: &base.cards,
             hand_cards: &base.hand_cards,
             active_slot_count: base.active_slot_count,
+            deck_overridden: false,
+        }
+    }
+}
+
+impl FixturePlayerView<'_> {
+    pub(crate) fn effective_last_round_used_card_base_ids(&self) -> Vec<i64> {
+        if self.deck_overridden {
+            self.cards
+                .iter()
+                .take(self.active_slot_count)
+                .map(|card| crate::replay::normalize_base_id(card.id))
+                .collect()
+        } else {
+            self.base.last_round_used_card_base_ids.clone()
         }
     }
 }
@@ -120,6 +136,7 @@ impl<'a> BattleFixtureView<'a> {
             PlayerSide::P2 => &mut self.players.p2,
         };
         player.cards = cards;
+        player.deck_overridden = true;
         if let Some(hand) = hand {
             player.hand_cards = hand;
         }
@@ -155,12 +172,14 @@ impl<'a> BattleFixtureView<'a> {
                     cards: self.players.p1.cards,
                     hand_cards: self.players.p1.hand_cards,
                     active_slot_count: self.players.p1.active_slot_count,
+                    deck_overridden: self.players.p1.deck_overridden,
                 },
                 p2: FixturePlayerView {
                     base: self.players.p2.base,
                     cards: self.players.p2.cards,
                     hand_cards: self.players.p2.hand_cards,
                     active_slot_count: self.players.p2.active_slot_count,
+                    deck_overridden: self.players.p2.deck_overridden,
                 },
             },
             first_player_side: self.first_player_side,

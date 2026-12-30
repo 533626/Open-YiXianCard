@@ -58,8 +58,9 @@ impl CardPool {
 
     fn native(&self, i: usize) -> bool {
         let e = &self.entries[i];
-        e.sect == Some(self.order.sect)
-            || (e.career.is_some() && e.career == self.order.career && e.sect.is_none())
+        e.owner.is_none()
+            && (e.sect == Some(self.order.sect)
+                || (e.career.is_some() && e.career == self.order.career && e.sect.is_none()))
     }
 
     // Before seat assignment a standalone catalog can be queried as supplied.

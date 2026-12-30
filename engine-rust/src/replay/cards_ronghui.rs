@@ -137,7 +137,22 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_configured_defense(actor_side, card);
                 self.modify_actor_hp(actor_side, param1(card), false, false);
                 for _ in 0..param0(card) {
-                    let selected_id = self.consume_ronghui_optional_decision();
+                    let selected_id = if self.decision_tape.is_empty()
+                        && self.synthetic_seed_for(actor_side).is_some()
+                    {
+                        let rarity =
+                            super::original_config::original_config_rarity(card.id);
+                        let options = super::original_config::regular_kuang_jian_cards(rarity);
+                        self.consume_required_decision_or_synthetic(
+                            actor_side,
+                            186,
+                            options,
+                            |state, ids| state.synthetic_pick(actor_side, 186, ids),
+                        )
+                        .unwrap_or(-1)
+                    } else {
+                        self.consume_ronghui_optional_decision()
+                    };
                     if selected_id >= 0 {
                         self.execute_ronghui_temporary_card(
                             actor_side,
@@ -208,6 +223,21 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 Some(false)
             }
             193 => {
+                if self.decision_tape.is_empty()
+                    && self.synthetic_seed_for(actor_side).is_some()
+                {
+                    let count = self.consume_random_range(actor_side, param0(card), param1(card));
+                    for _ in 0..count.max(0) {
+                        if let Some(status) = self.optional_status_or_synthetic(
+                            actor_side,
+                            193,
+                            Some(&[100, 101, 102, 103, 104, 105]),
+                        ) {
+                            self.add_actor_negative_status(target_side, status, 1);
+                        }
+                    }
+                    return Some(false);
+                }
                 let count = self.consume_ronghui_optional_original_random(actor_side);
                 for _ in 0..count.max(0) {
                     let status = self.consume_ronghui_optional_decision();

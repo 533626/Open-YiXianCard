@@ -109,7 +109,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if !self.decision_tape.is_empty() {
             return Some(self.decision_tape.remove(0));
         }
-        let Some(seed) = self.synthetic_decision_fallback_seed else {
+        let Some(seed) = self.synthetic_seed_for(actor_side) else {
             self.missing_decision(&format!("card:10000065:temporaryBengQuan:{}", index + 1));
             return None;
         };

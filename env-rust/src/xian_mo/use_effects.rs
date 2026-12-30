@@ -148,7 +148,7 @@ fn draw_sect_prefer_yuanying(
     level: i64,
     rng: &mut crate::offers::OfferRng,
 ) -> Option<i64> {
-    pool.draw_matching(Some(rng), |e| e.sect == Some(sect) && e.min_realm >= 4)
+    pool.draw_matching(Some(rng), |e| e.sect == Some(sect) && e.min_realm == 4)
         .or_else(|| pool.draw(Some(sect), None, level))
 }
 
@@ -563,10 +563,11 @@ pub(crate) fn apply_new_active(
         }
         30028 => {
             let table = cards_required(cards, 30028)?;
+            let target_realm = level.min(2);
             let cand: Vec<i64> = table
                 .sect_mishu_ids(sect)
                 .into_iter()
-                .filter(|&c| level <= 2 && table.realm(c) == level)
+                .filter(|&c| table.realm(c) == target_realm)
                 .collect();
             if cand.is_empty() {
                 return Err(GlobalError::IllegalAction(

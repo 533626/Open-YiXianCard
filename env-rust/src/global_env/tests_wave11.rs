@@ -191,7 +191,7 @@ fn wave11_blood_guards_expire_and_do_not_spend_ordinary_locks() {
     m.seats[1].talent_resonance_id = Some(27);
     m.select_blood_resonance(1, 27);
     assert_eq!(m.seats[1].life, 110);
-    m.apply_win(1, None);
+    m.apply_win(1, None, None);
     assert_eq!(m.seats[1].resonance_flags["27"], 0);
     m.apply_life_damage(1, 7).unwrap();
     assert_eq!(m.seats[1].life, 103);
@@ -1178,7 +1178,7 @@ fn build_27644787_env_xianmo_30008_30013_30018_30019_31006_31010_31019() {
     hold(&mut m, 0, 30013);
     let c0 = m.seats[0].chance;
     for _ in 0..8 {
-        m.apply_win(0, None);
+        m.apply_win(0, None, None);
     }
     assert_eq!(m.seats[0].chance, c0 + 12);
     assert_eq!(m.seats[0].xian_mo.counters.get(&30013), Some(&12));
