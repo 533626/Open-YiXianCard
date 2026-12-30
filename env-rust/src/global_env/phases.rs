@@ -119,6 +119,7 @@ impl MatchState {
             if self.seats[seat].eliminated {
                 continue;
             }
+            let grants_from = self.seats[seat].hand.len();
             self.settle_sword_forging(seat);
             if let Some(base) = self.seats[seat].profile.natural_physique_limit(done_round) {
                 *self.seats[seat].perms.entry(super::PHYSIQUE_LIMIT.into()).or_insert(base)
@@ -316,6 +317,8 @@ impl MatchState {
                     }
                 }
             }
+            let s = &mut self.seats[seat];
+            s.xian_mo.note_grants(&s.hand, grants_from);
         }
         let breakthrough: Vec<bool> = self.seats.iter()
             .map(|s| !self.levels.is_empty() && self.breakthrough_shortfall(s, next_round) == Some(0))

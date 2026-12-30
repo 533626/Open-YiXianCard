@@ -1214,6 +1214,7 @@ impl MatchState {
             }
         }
         let planned = Self::plan_settle(self.cards.as_deref(), &s.grid, side);
+        let grants_from = s.hand.len();
         s.exp -= planned.exp_pay;
         if planned.draws > 0 {
             let limit = self.effective_hand_cap_for_seat(seat);
@@ -1258,7 +1259,9 @@ impl MatchState {
                 }
             }
         }
-        self.seats[seat].apply_physique_gain(side.physique_cap_gain, 0);
+        let s = &mut self.seats[seat];
+        s.xian_mo.note_grants(&s.hand, grants_from);
+        s.apply_physique_gain(side.physique_cap_gain, 0);
         if side.end_physique > 0 {
             let s = &mut self.seats[seat];
             let carried = s.carried_physique(side.end_physique);
@@ -1533,7 +1536,9 @@ impl MatchState {
                             let career = s.career_id;
                             let level = s.level;
                             for _ in 0..draws {
-                                s.hand.push(pool.ordinary(sect, career, level));
+                                let card = pool.ordinary(sect, career, level);
+                                s.hand.push(card);
+                                s.xian_mo.note_card(card);
                             }
                         }
                         if s.xian_mo.held().contains(&23047) {

@@ -319,7 +319,7 @@ fn use_2005_transforms_every_hand_card() {
         entry(1000001, Some(1), None, 1, 4),
         entry(1000048, Some(1), None, 2, 4),
     ]);
-    let mut hand = vec![1000001, 1000048];
+    let mut hand = vec![1010001, 1000048];
     let (mut chance, mut life, mut extra, mut exp) = (0, 100, 0, 0);
     let mut grid: Vec<i64> = vec![0; 3];
     use_with(
@@ -328,8 +328,25 @@ fn use_2005_transforms_every_hand_card() {
     )
     .unwrap();
     assert_eq!(hand.len(), 2, "hand size unchanged");
-    assert_eq!(hand, vec![1000048, 1000001], "each becomes the other");
+    assert_ne!(hand[0], 1000001, "exclude source even after a merge");
+    assert_ne!(hand[1], 1000048);
+    for &card in &hand {
+        assert_eq!(cards.realm(card), 1);
+        assert_eq!(cards.get(card).unwrap().sect, Some(1));
+        assert_eq!(crate::cards::card_star(card), 1);
+    }
+    assert!(pool.entries.iter().all(|e| e.remaining == 4));
+    let faces = super::transforms::hand_faces(&cards, 2, Some(7), 4, false);
+    assert!(faces.contains(&11000011) && faces.contains(&11000008));
+    assert!(faces.iter().all(|&c| cards.realm(c) <= 4));
     assert_eq!(s.counters.get(&2005), Some(&1));
+    s.note_seen(&hand, &[]);
+    assert!(s.seen_base_cards.contains(&1000001) && s.seen_base_cards.contains(&1000048));
+    for &card in &hand {
+        if !matches!(card, 1000001 | 1000048) {
+            assert!(!s.seen_base_cards.contains(&card));
+        }
+    }
     let mut s2 = held_state(2005);
     let mut hand2: Vec<i64> = Vec::new();
     let mut pool2 = pool_with(vec![entry(1000001, Some(1), None, 1, 4)]);
@@ -372,9 +389,19 @@ fn use_16020_and_16023_rightmost_career_transforms() {
             Some(&mut pool), Some(&cards), None, 1, 1, &mut crate::offers::OfferRng::new(1),
         )
         .unwrap();
-        assert_eq!(hand[1], 1000001, "career slot transformed");
+        assert_eq!(cards.get(hand[1]).unwrap().sect, Some(1));
+        assert_eq!(cards.realm(hand[1]), 1);
+        assert_eq!(crate::cards::card_star(hand[1]), 1);
+        assert_eq!(pool.entries[0].remaining, 4);
+        let exact = super::transforms::hand_faces(&cards, 2, None, 5, true);
+        assert!(exact.contains(&4000108), "S10 风雷涌动 even with 39001");
         assert_eq!(hand[0], 1000001);
         assert_eq!(s.counters.get(&16020), Some(&5));
+        s.note_seen(&hand, &[]);
+        assert!(s.seen_base_cards.contains(&2000003));
+        if hand[1] != 1000001 {
+            assert!(!s.seen_base_cards.contains(&hand[1]));
+        }
         let mut hand2 = hand.clone();
         let mut pool2 = pool_with(vec![entry(1000001, Some(1), None, 1, 4)]);
         assert!(matches!(
@@ -436,7 +463,22 @@ fn use_23074_and_26003_transforms() {
         )
         .unwrap();
         assert_eq!(hand.len(), 3);
-        assert_eq!(hand.iter().filter(|&&c| c == 7000009).count(), 1);
+        assert_eq!(hand.iter().filter(|&&c| matches!(c, 7000009 | 7000010)).count(), 1);
+        assert_eq!(pool.entries[0].remaining, 4);
+        for (source, realm) in [(7010068, 1), (2000013, 5)] {
+            let mut state = held_state(23074);
+            let mut empty = pool_with(vec![]);
+            let mut h = vec![source];
+            use_with(
+                &t, &mut state, 12, 23074, &mut chance, &mut life, &mut extra, &mut h,
+                &mut exp, &mut grid, Some(&mut empty), Some(&cards), None, 5, 3,
+                &mut crate::offers::OfferRng::new(2),
+            ).unwrap();
+            assert_eq!(cards.realm(h[0]), realm);
+            assert_eq!(crate::cards::card_star(h[0]), 1);
+            assert!(cards.get(h[0]).unwrap().name.contains("火灵"));
+            assert_eq!(state.counters[&23074], 12);
+        }
         let mut s2 = held_state(23074);
         let mut hand2: Vec<i64> = Vec::new();
         let mut pool2 = pool_with(vec![entry(7000009, Some(3), None, 1, 4)]);
@@ -522,6 +564,9 @@ fn use_26003_preserves_source_star_with_ranked_scroll_stock() {
             &mut crate::offers::OfferRng::new(1),
         ).unwrap();
 
+        state.note_seen(&hand, &[]);
+        assert!(state.seen_base_cards.contains(&crate::cards::base_id(source)));
+        assert!(!state.seen_base_cards.contains(&crate::cards::base_id(hand[0])));
         assert_eq!(cards.realm(hand[0]), cards.realm(source));
         assert_eq!(crate::cards::card_star(hand[0]), crate::cards::card_star(source));
         assert_eq!(serde_json::to_value(&pool).unwrap(), before, "stock, pile order and RNG");

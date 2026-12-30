@@ -526,6 +526,7 @@ fn active_16023_prefers_unlocked_high_realms_without_consuming_stock() {
         m.seats[0].level = level;
         m.seats[0].hand = vec![2_000_001, 2_000_003];
         hold_xianmo(&mut m, 0, 16023);
+        m.seats[0].xian_mo.seen_base_cards.clear();
         let before = m.pools[0].as_ref().unwrap().remaining_total();
         m.step(0, GlobalAction::UseXianMo { strategy_id: 16023 })
             .unwrap();
@@ -534,6 +535,10 @@ fn active_16023_prefers_unlocked_high_realms_without_consuming_stock() {
         assert_eq!(crate::cards::card_star(granted), 2);
         let realm = m.cards.as_ref().unwrap().realm(granted);
         assert!(realm <= level && (level < 3 || realm >= 3));
+        let s = &mut m.seats[0];
+        s.xian_mo.note_seen(&s.hand, &s.grid);
+        assert!(s.xian_mo.seen_base_cards.contains(&2_000_003));
+        assert!(!s.xian_mo.seen_base_cards.contains(&crate::cards::base_id(granted)));
         assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), before);
     }
 }

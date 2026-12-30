@@ -419,6 +419,37 @@ fn role_breakthrough_draw_slots_survive_exhausted_stock() {
 }
 
 #[test]
+fn role_23051_prioritizes_every_draw_and_updates_seen_after_each_one() {
+    let mut m = role_match(2_000_006);
+    let s = &mut m.seats[0];
+    s.level = 1;
+    s.exp = 9;
+    s.hand.clear();
+    s.grid.clear();
+    s.xian_mo.strategies.push(strategy_pick(23051));
+    s.xian_mo.seen_base_cards.clear();
+    s.xian_mo.note_card(4_010_008);
+    s.talent_candidates = vec![66];
+    let fresh = [4_000_001, 4_000_002, 4_000_006, 4_000_018, 4_000_023, 4_000_027];
+    let cards = m.cards.as_ref().unwrap();
+    let entries = fresh.into_iter().chain([4_000_008, 2_000_001, 4_000_029]).map(|id| {
+        let info = cards.get(id).unwrap();
+        crate::card_pool::PoolEntry {
+            card_id: id, remaining: 4, min_realm: info.realm, sect: info.sect,
+            career: info.career, owner: None, name: info.name.clone(),
+        }
+    }).collect();
+    m.pools[0] = Some(crate::card_pool::CardPool::from_entries(entries, 16));
+    m.phase = GamePhase::TalentSelect;
+    m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
+    let mut got = m.seats[0].hand.clone();
+    got.sort_unstable();
+    assert_eq!(got, fresh);
+    assert_eq!(m.seats[0].exp, 3);
+    assert_eq!(m.pools[0].as_ref().unwrap().remaining_total(), 30);
+}
+
+#[test]
 fn role_23051_remembers_a_card_exchanged_and_refined_in_the_same_round() {
     let mut m = role_match(2_000_006);
     let s = &mut m.seats[0];

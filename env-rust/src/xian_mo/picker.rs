@@ -28,7 +28,7 @@
 //! - Draws sample distinct names from the active piles. Generated
 //!   offers can include other sects and jobs in the season catalog.
 //!   Trait-pair picks (`23056` and siblings) filter the representative card
-//!   by the name/description predicate and by
+//!   by the strategy's sect, the name/description predicate and
 //!   the previous and current realms, as for sect gifts (11001..=11004).
 //!   Career "all cards at or below the current realm" picks
 //!   enumerate the `CardTable` (1-star, that career,
@@ -281,13 +281,13 @@ fn sample_pool_pref(
 }
 
 fn trait_picker_candidates(
-    strategy_id: i64,
+    strategy: &XianMoStrategy,
     pool: &crate::card_pool::CardPool,
     table: &crate::cards::CardTable,
     level: i64,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
-    let token = |info: &crate::cards::CardInfo| match strategy_id {
+    let token = |info: &crate::cards::CardInfo| match strategy.id {
         23056 => info.name.contains("土灵") || info.name.contains("金灵"),
         23073 => info.name.contains("云剑") || info.name.contains("狂剑"),
         23081 => info.name.contains("崩拳") || info.physique > 0.0,
@@ -296,7 +296,12 @@ fn trait_picker_candidates(
         23084 => info.desc.contains("灵气") || info.desc.contains("生命"),
         _ => false,
     };
-    gift_candidates(pool, table, &token, level, 3, rng)
+    // S10 training gifts stay in the configured sect even when a different
+    // sect or career contains the same keyword (notably 灵气 and 生命).
+    gift_candidates(pool, table, &|info| {
+        info.sect.is_some() && info.sect == strategy.sect && info.rarity == 0
+            && is_public_s10_card(info) && token(info)
+    }, level, 3, rng)
 }
 
 fn gift_candidates(
@@ -511,11 +516,7 @@ pub fn apply_picker_use(
 ) -> GlobalResult<()> {
     let row = tables.strategy(strategy_id).expect("picker caller validated the row");
     let mut seen = state.seen_base_cards.clone();
-    for &c in hand.iter().chain(grid.iter()) {
-        if c != 0 {
-            seen.insert(crate::cards::base_id(c));
-        }
-    }
+    seen.extend(hand.iter().chain(grid.iter()).filter_map(|&card| state.held_receipt(card)));
     let prev_realm = (level - 1).max(1);
     // A template contains all jobs. After the initial unlock, live_entries
     // already limits stock to this seat, including 188, 16002 and added cards
@@ -557,7 +558,7 @@ pub fn apply_picker_use(
         23056 | 23073 | 23081 | 23082 | 23083 | 23084 => {
             let table = cards_required(cards, strategy_id)?;
             let pool = pool_required(pool, strategy_id)?;
-            candidates = trait_picker_candidates(strategy_id, pool, table, level, rng);
+            candidates = trait_picker_candidates(row, pool, table, level, rng);
         }
         21001 | 21002 | 21003 | 21005 | 21006 | 21007 => {
             let table = cards_required(cards, strategy_id)?;

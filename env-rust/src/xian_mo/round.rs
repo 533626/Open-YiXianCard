@@ -166,6 +166,7 @@ pub fn fire_round_start_in_context(
     rng: &mut crate::offers::OfferRng,
 ) -> GlobalResult<()> {
     state.note_seen(hand, grid);
+    let mut grants_from = hand.len();
     if let Some(id) = state.scroll_retry_strategy.take() {
         state.counters.remove(&id);
     }
@@ -283,7 +284,9 @@ pub fn fire_round_start_in_context(
             })?;
             if let Some(row) = tables.strategy(picked) {
                 if picked == 34001 {
+                    state.note_grants(hand, grants_from);
                     super::transform_34001(tables, state, character_id, cards, hand, grid, rng)?;
+                    grants_from = hand.len();
                 } else {
                     check_selectable(tables, row)?;
                 }
@@ -708,6 +711,7 @@ pub fn fire_round_start_in_context(
             state.temp_datas.entry(skip).or_insert(0);
         }
     }
+    state.note_grants(hand, grants_from);
     Ok(())
 }
 

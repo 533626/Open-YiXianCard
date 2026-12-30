@@ -210,11 +210,11 @@ pub fn sample_daoyun(
     career_id: Option<i64>,
     rng: &mut OfferRng,
 ) -> Vec<i64> {
-    sample_daoyun_for_season(pool, character_id, career_id, 0, None, rng)
+    sample_daoyun_for_season(&pool.entries, character_id, career_id, 0, None, rng)
 }
 
 pub(crate) fn sample_daoyun_for_season(
-    pool: &CardPool,
+    entries: &[crate::card_pool::PoolEntry],
     character_id: i64,
     career_id: Option<i64>,
     season: i64,
@@ -225,8 +225,7 @@ pub(crate) fn sample_daoyun_for_season(
     let huashen = if season == crate::global_env::XIAN_MO_SEASON_MECHANISM { 2 } else { 1 };
     let mut out = vec![27];
     for (realm, k) in [(4, 2), (5, huashen)] {
-        let names: Vec<i64> = pool
-            .entries
+        let names: Vec<i64> = entries
             .iter()
             .filter(|e| {
                 e.min_realm == realm

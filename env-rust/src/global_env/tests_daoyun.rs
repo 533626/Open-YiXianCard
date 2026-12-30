@@ -16,6 +16,29 @@ fn pick_daoyun_strategy(m: &mut MatchState, id: i64, auto: bool) {
 }
 
 #[test]
+fn wanxiang_rotates_draws_but_not_the_regular_daoyun_catalog() {
+    let mut m = audit_s10(39001, Some(4_000_004));
+    m.seats[0].chance = 3;
+    let mut baseline = m.clone();
+    pick_daoyun_strategy(&mut m, 39001, false);
+    assert!(m.seats[0].xian_mo.wanxiang_rotated);
+    let mut seasonal = false;
+    for round in [4, 15] {
+        m.round = round;
+        baseline.round = round;
+        for seed in 0..32 {
+            let offer = |state: &MatchState| {
+                state.daoyun_offer(0, &mut crate::offers::OfferRng::new(seed), true).unwrap()
+            };
+            let menu = offer(&m);
+            assert_eq!(menu, offer(&baseline));
+            seasonal |= menu.iter().any(|id| (10_000_102..=10_000_109).contains(id));
+        }
+    }
+    assert!(seasonal);
+}
+
+#[test]
 fn round_15_first_daoyun_prioritizes_unseen_names_per_realm() {
     let mut m = audit_s10(9526, Some(1_000_001));
     m.round = 15;
@@ -38,6 +61,15 @@ fn round_15_first_daoyun_prioritizes_unseen_names_per_realm() {
         }
     }
     assert_eq!(fresh.len(), 3);
+    // Neither a transformed card moved into the grid nor a fused card in
+    // hand is a receipt. Both remain preferred at the next regular window.
+    let s = &mut m.seats[0];
+    s.xian_mo.note_derived(fresh[0]);
+    s.xian_mo.note_derived(fresh[1]);
+    s.grid[0] = fresh[0];
+    s.hand.push(fresh[1] + 10_000);
+    s.xian_mo.note_seen(&s.hand, &s.grid);
+    assert!(fresh.iter().all(|id| !s.xian_mo.seen_base_cards.contains(id)));
     m.ensure_windows_for([0].into_iter());
     let menu = &m.seats[0].daoyun_candidates;
     assert_eq!(menu.len(), 5);

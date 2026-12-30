@@ -196,6 +196,16 @@ fn xianmo_34001_transforms_slots_preserves_rank_and_then_upgrades_four_times() {
     check(&[4020017, 4000002, 4000010, 4000062, 4020009, 4000041,
             4000063, 4000038, 4000041, 4010015, 4020025, 4020032, 4000062, 4020003]);
     check(&[s.hand.as_slice(), s.grid.as_slice()].concat());
+    let mut history = before.seats[0].xian_mo.clone();
+    history.note_seen(&before.seats[0].hand, &before.seats[0].grid);
+    let mut after = s.xian_mo.clone();
+    after.note_seen(&s.hand, &s.grid);
+    assert_eq!(after.seen_base_cards, history.seen_base_cards);
+    assert!(!after.derived_only.is_empty());
+    let family = *after.derived_only.iter().next().unwrap();
+    after.note_grants(&[family + 10_000], 0);
+    assert!(after.seen_base_cards.contains(&family));
+    assert!(!after.derived_only.contains(&family));
     assert!(crate::xian_mo::fixture_strategies(&s.xian_mo).is_ok());
     let mut repeat = before.clone();
     select(&mut repeat, 0).unwrap();

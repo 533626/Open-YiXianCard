@@ -190,8 +190,14 @@ impl MatchState {
         let player = &self.seats[seat];
         let seen = (regular && self.round == 15 && self.config.season_mechanism == XIAN_MO_SEASON_MECHANISM)
             .then_some(&player.xian_mo.seen_base_cards);
+        // 39001 rotates the physical pile, not the seasonal DaoYun catalog.
+        let entries = if player.xian_mo.wanxiang_rotated {
+            self.pool_templates.get(seat).and_then(Option::as_deref).unwrap_or(&pool.entries)
+        } else {
+            &pool.entries
+        };
         let mut menu = crate::offers::sample_daoyun_for_season(
-            pool, player.profile.character_id, player.career_id, self.config.season_mechanism, seen, rng,
+            entries, player.profile.character_id, player.career_id, self.config.season_mechanism, seen, rng,
         );
         if let (Some(xm), Some(cards)) = (&self.xianmo, &self.cards) {
             let guaranteed = crate::xian_mo::foreseen_daoyun(&player.xian_mo.held(), xm);
