@@ -5,9 +5,9 @@
 //! upgrade), `7038` / `7011` (post-battle hooks, called from
 //! `global_env/battle.rs`), and the `8006` 灵宠之力 round-start
 //! transform + `effectRound` Lv2 upgrade (called from
-//! `round.rs`). Hand size is unchanged. 16023 generates a second-star
-//! card, and 26003 can spend its cooldown with only career cards in
-//! hand. Neither operation consumes stock.
+//! `round.rs`). Hand size is unchanged. 2005 and 16020 generate first-star
+//! faces, 16023 generates a second-star card. None debits physical copies.
+//! 26003 can spend its cooldown with only career cards in hand.
 //!
 //! Evidence: `XianMoStrategyConfig` + `localization.json`
 //! `XianMoStrategyDesc_*` and `UseXianMoStrategyPanel.CanUseXianMoStrategy`
@@ -118,14 +118,33 @@ fn rightmost_hand_slot(hand: &[i64], pred: impl Fn(i64) -> bool) -> Option<usize
         .rposition(|&c| c != 0 && pred(c))
 }
 
-/// `ActiveCountable` transform arms (called from `apply_use` after
-/// the held / `countParam` checks). Pool/table presence is validated
-/// before any mutation.
+// S10: 2005 can produce either transfer face (r-9087a308d75868f2 step 190).
+// Keep the stock key only for excluding the source, including upgrades.
+pub(super) fn hand_faces(
+    table: &crate::cards::CardTable,
+    sect: i64,
+    career: Option<i64>,
+    level: i64,
+    exact: bool,
+) -> Vec<i64> {
+    table.star1_ids_where(|c| {
+        !c.hidden && c.rarity == 0 && c.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
+            && (1..=level).contains(&c.realm) && (!exact || c.realm == level)
+            && ((c.sect == Some(sect) && c.subcategory == 0)
+                || (career.is_some() && c.career == career && c.sect.is_none()
+                    && matches!(c.subcategory, 0 | 5 | crate::cards::TRANSFER)))
+    })
+}
+
+/// `ActiveCountable` transform arms after the held / `countParam` checks.
 pub fn apply_transform_active(
     state: &mut XianMoState,
     strategy_id: i64,
     hand: &mut [i64],
-    pool: Option<&mut crate::card_pool::CardPool>,
+    cards: Option<&crate::cards::CardTable>,
+    career: Option<i64>,
+    level: i64,
+    sect: i64,
     rng: &mut crate::offers::OfferRng,
     used: i64,
 ) -> GlobalResult<()> {
@@ -136,12 +155,19 @@ pub fn apply_transform_active(
                     "xianmo 2005 needs a non-empty hand".into(),
                 ));
             }
-            let pool = pool_required(pool, 2005)?;
-            for slot in hand.iter_mut() {
-                if let Some(card) = pool.draw_matching(Some(rng), |e| e.card_id != *slot) {
-                    *slot = card;
+            let table = cards_required(cards, 2005)?;
+            let faces = hand_faces(table, sect, career, level, false);
+            let family = |id| crate::cards::pool_key(table, id, crate::global_env::XIAN_MO_SEASON_MECHANISM);
+            let mut replacements = Vec::with_capacity(hand.len());
+            for &old in hand.iter() {
+                let source = family(old);
+                let choices: Vec<_> = faces.iter().copied().filter(|&c| family(c) != source).collect();
+                if choices.is_empty() {
+                    return Err(GlobalError::IllegalAction("xianmo 2005 has no other family".into()));
                 }
+                replacements.push(choices[rng.below(choices.len())]);
             }
+            hand.copy_from_slice(&replacements);
             state.counters.insert(strategy_id, used + 1);
             Ok(())
         }
@@ -166,7 +192,6 @@ pub fn apply_transform_cooldown(
     match strategy_id {
         16020 => {
             let table = cards_required(cards, 16020)?;
-            let pool = pool_required(pool, 16020)?;
             let Some(slot) = rightmost_hand_slot(hand, |c| {
                 table.get(c).map(|i| i.career.is_some()).unwrap_or(false)
             }) else {
@@ -174,14 +199,11 @@ pub fn apply_transform_cooldown(
                     "xianmo 16020 needs a career card in hand".into(),
                 ));
             };
-            if let Some(picked) = pick_pool_entry(
-                pool,
-                |e, _| e.sect == Some(sect) && e.min_realm == level,
-                table,
-                rng,
-            ) {
-                hand[slot] = picked;
+            let choices = hand_faces(table, sect, None, level, true);
+            if choices.is_empty() {
+                return Err(GlobalError::IllegalAction("xianmo 16020 has no same-realm sect card".into()));
             }
+            hand[slot] = choices[rng.below(choices.len())];
             state.counters.insert(strategy_id, round as i64);
             Ok(())
         }

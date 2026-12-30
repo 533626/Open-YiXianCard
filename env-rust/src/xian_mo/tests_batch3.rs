@@ -319,7 +319,7 @@ fn use_2005_transforms_every_hand_card() {
         entry(1000001, Some(1), None, 1, 4),
         entry(1000048, Some(1), None, 2, 4),
     ]);
-    let mut hand = vec![1000001, 1000048];
+    let mut hand = vec![1010001, 1000048];
     let (mut chance, mut life, mut extra, mut exp) = (0, 100, 0, 0);
     let mut grid: Vec<i64> = vec![0; 3];
     use_with(
@@ -328,7 +328,17 @@ fn use_2005_transforms_every_hand_card() {
     )
     .unwrap();
     assert_eq!(hand.len(), 2, "hand size unchanged");
-    assert_eq!(hand, vec![1000048, 1000001], "each becomes the other");
+    assert_ne!(hand[0], 1000001, "exclude source even after a merge");
+    assert_ne!(hand[1], 1000048);
+    for &card in &hand {
+        assert_eq!(cards.realm(card), 1);
+        assert_eq!(cards.get(card).unwrap().sect, Some(1));
+        assert_eq!(crate::cards::card_star(card), 1);
+    }
+    assert!(pool.entries.iter().all(|e| e.remaining == 4));
+    let faces = super::transforms::hand_faces(&cards, 2, Some(7), 4, false);
+    assert!(faces.contains(&11000011) && faces.contains(&11000008));
+    assert!(faces.iter().all(|&c| cards.realm(c) <= 4));
     assert_eq!(s.counters.get(&2005), Some(&1));
     let mut s2 = held_state(2005);
     let mut hand2: Vec<i64> = Vec::new();
@@ -372,7 +382,12 @@ fn use_16020_and_16023_rightmost_career_transforms() {
             Some(&mut pool), Some(&cards), None, 1, 1, &mut crate::offers::OfferRng::new(1),
         )
         .unwrap();
-        assert_eq!(hand[1], 1000001, "career slot transformed");
+        assert_eq!(cards.get(hand[1]).unwrap().sect, Some(1));
+        assert_eq!(cards.realm(hand[1]), 1);
+        assert_eq!(crate::cards::card_star(hand[1]), 1);
+        assert_eq!(pool.entries[0].remaining, 4);
+        let exact = super::transforms::hand_faces(&cards, 2, None, 5, true);
+        assert!(exact.contains(&4000108), "S10 风雷涌动 even with 39001");
         assert_eq!(hand[0], 1000001);
         assert_eq!(s.counters.get(&16020), Some(&5));
         let mut hand2 = hand.clone();

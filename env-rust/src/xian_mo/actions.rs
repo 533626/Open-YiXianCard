@@ -999,7 +999,7 @@ pub fn apply_use(
             }
             if super::transforms::is_transform_active_id(strategy_id) {
                 return super::transforms::apply_transform_active(
-                    state, strategy_id, hand, pool, rng, used,
+                    state, strategy_id, hand, cards, career, level, sect, rng, used,
                 );
             }
             if strategy_id == 31019 {
