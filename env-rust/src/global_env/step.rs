@@ -756,37 +756,37 @@ impl MatchState {
                     if table.held_has_talent_id(&self.seats[seat].talents.clone(), 194) {
                         if let Some(info) = table.find_by_talent_id(&self.seats[seat].talents, 194)
                         {
-                            let n = info.other_params.first().copied().unwrap_or(4);
-                            self.seats[seat].exp -= n;
-                            if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                                let sect = self.seats[seat].profile.character_id / 1_000_000;
-                                let career = self.seats[seat].career_id;
-                                let level = self.seats[seat].level;
-                                for _ in 0..n {
-                                    self.seats[seat].hand.push(pool.ordinary(sect, career, level));
-                                }
-                            }
+                            let n = info.other_params.get(1).copied().unwrap_or(4);
+                            self.seats[seat].exp -= info.other_params.first().copied().unwrap_or(4);
                             if self.seats[seat].xian_mo.held().contains(&23051) {
                                 self.seats[seat].exp -= 2;
                                 let s = &mut self.seats[seat];
                                 s.xian_mo.note_seen(&s.hand, &s.grid);
                                 if let Some(Some(pool)) = self.pools.get_mut(seat) {
                                     let sect = s.profile.character_id / 1_000_000;
-                                    let prev_realm = s.level - 1;
+                                    let realms = (s.level - 1).max(1)..=s.level;
                                     let eligible = |cid| self.cards.as_ref()
-                                        .is_some_and(|ct| ct.realm(cid) >= prev_realm);
-                                    for _ in 0..2 {
-                                        // 23051 gives two draws. Unseen, high-realm
-                                        // cards have priority, not an exclusive filter.
-                                        let c = pool.draw_talent(personal, |cid| {
+                                        .is_some_and(|ct| realms.contains(&ct.realm(cid)));
+                                    // 23051 prioritizes the whole breakthrough batch.
+                                    // Prefer fresh sect cards, then relax as stock runs out.
+                                    for _ in 0..n + 2 {
+                                        let fresh = |cid| {
                                             eligible(cid) && !s.xian_mo.seen_base_cards
                                                 .contains(&crate::cards::base_id(cid))
-                                        })
-                                        .or_else(|| pool.draw_talent(personal, eligible))
-                                        .unwrap_or_else(|| pool.ordinary(sect, s.career_id, s.level));
+                                        };
+                                        let c = pool.draw_talent(Some((sect, None)), fresh)
+                                            .or_else(|| pool.draw_talent(personal, fresh))
+                                            .or_else(|| pool.draw_talent(personal, eligible))
+                                            .unwrap_or_else(|| pool.ordinary(sect, s.career_id, s.level));
                                         s.hand.push(c);
                                         s.xian_mo.note_card(c);
                                     }
+                                }
+                            } else if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                                let s = &mut self.seats[seat];
+                                let sect = s.profile.character_id / 1_000_000;
+                                for _ in 0..n {
+                                    s.hand.push(pool.ordinary(sect, s.career_id, s.level));
                                 }
                             }
                         }
