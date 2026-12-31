@@ -117,7 +117,7 @@ impl ReplayPlayer {
                 }
             }
             // KeYin 99000214 (nameless white deer) while (:1932-1936), before MengEJie.
-            // Decompiled order restored (was last, after 7116); no oracle yet hits
+            // Reference order restored (was last, after 7116); no oracle yet hits
             // KeYin+other overlap, faithful order is fail-closed for future.
             while nameless_white_deer_skip_limit > 0
                 && (current as i64) < nameless_white_deer_skip_limit

@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use serde::Deserialize;
 
+pub use crate::cards_query::{CardFlags, CardPoolQuery, StockMode};
 use crate::global_env::{GlobalError, GlobalResult};
 
 pub const HEART_BLOOD_SWORD_ID: i64 = 19;
@@ -53,11 +54,23 @@ pub struct CardInfo {
     pub owner: Option<i64>,
     /// Seasonal rotation gate (`seasonMechanics` in CardConfig); `None` = all seasons.
     pub season_mechanics: Option<Vec<i64>>,
+    /// Precompiled O(1) bitflags for card classification.
+    pub flags: CardFlags,
+    /// Precompiled season bitmask (`u32::MAX` = all seasons).
+    pub season_mask: u32,
+    /// Precompiled `[置换]` replace-chance gain from `desc` + `otherParams`.
+    pub replace_chance_gain_cached: i64,
+    /// Precompiled `[炼化]` replace-chance gain from `desc` + `otherParams`.
+    pub refine_chance_gain_cached: i64,
 }
 
 impl CardInfo {
     /// Whether this card is active in `season` (matches `CardPool::template`).
+    #[inline(always)]
     pub fn available_in_season(&self, season: i64) -> bool {
+        if (0..32).contains(&season) {
+            return (self.season_mask & (1u32 << (season as u32))) != 0;
+        }
         match &self.season_mechanics {
             None => true,
             Some(seasons) => seasons.contains(&season),
@@ -117,6 +130,10 @@ struct EnumValue {
 #[derive(Debug, Clone, Default)]
 pub struct CardTable {
     by_id: HashMap<i64, CardInfo>,
+    /// Pre-sorted 1-star card IDs so catalog queries never scan 2★/3★ cards or re-sort.
+    star1_ids: Vec<i64>,
+    /// Pre-sorted list of all card IDs (1★/2★/3★) for zero-allocation catalog scans.
+    all_ids: Vec<i64>,
 }
 
 impl CardTable {
@@ -129,18 +146,77 @@ impl CardTable {
     pub(crate) fn parse(raw: &str) -> GlobalResult<Self> {
         let rows: Vec<CardRow> = serde_json::from_str(raw)
             .map_err(|e| GlobalError::InvalidConfig(format!("parse card configs: {e}")))?;
-        let by_id = rows
+        let mut by_id: HashMap<i64, CardInfo> = rows
             .into_iter()
             .map(|r| {
+                let subcategory = r.subcategory.as_ref().map(|v| v.value).unwrap_or(0);
+                let card_type = r.card_type.map(|c| c.value).unwrap_or(0);
+                let family = base_id(r.id);
+                let mut f = 0u64;
+                if r.hidden { f |= CardFlags::HIDDEN.0; }
+                if r.no_upgrade { f |= CardFlags::NO_UPGRADE.0; }
+                if r.owner.is_some() { f |= CardFlags::HAS_OWNER.0; }
+                if !r.hidden && r.owner.is_none() { f |= CardFlags::PUBLIC_NON_HIDDEN.0; }
+                if matches!(card_type, CARD_TYPE_CONSUME | CARD_TYPE_SUSTAIN) { f |= CardFlags::LIMITED.0; }
+                if card_type == CARD_TYPE_REFINE { f |= CardFlags::REFINE_TYPE.0; }
+                if card_type == CARD_TYPE_CHANGE { f |= CardFlags::CHANGE_TYPE.0; }
+                if subcategory == TRANSFER { f |= CardFlags::TRANSFER.0; }
+                if subcategory == SUBCAT_GROWTH { f |= CardFlags::GROWTH.0; }
+                if subcategory == SUBCAT_JIYUAN { f |= CardFlags::JIYUAN.0; }
+                if subcategory == SUBCAT_ARTIFACT { f |= CardFlags::ARTIFACT.0; }
+                if subcategory == SUBCAT_PET { f |= CardFlags::PET.0; }
+                if subcategory == SUBCAT_MISHU { f |= CardFlags::MISHU.0; }
+                if BASIC_ATTACK_IDS.contains(&r.id) { f |= CardFlags::BASIC_ATTACK.0; }
+                if r.id == HEART_BLOOD_SWORD_ID { f |= CardFlags::HEART_BLOOD_SWORD.0; }
+                if r.id == 1 || matches!(family, 59 | 299) { f |= CardFlags::UPGRADE_MATERIAL.0; }
+                if matches!(family, 6_000_002 | 6_000_009 | 6_000_010 | 6_000_015 | 421 | 99_000_000..=99_000_005) {
+                    f |= CardFlags::VOUCHER_NO_THIN.0;
+                }
+                if family == 7_000_109 { f |= CardFlags::FIVE_ELEMENTS_JADE.0; }
+                if r.name.contains("鲛珠") { f |= CardFlags::JIAOZHU.0; }
+                if card_type != CARD_TYPE_REFINE && r.id != HEART_BLOOD_SWORD_ID {
+                    f |= CardFlags::REFINABLE_NORMAL.0;
+                }
+                if !r.hidden && card_type != CARD_TYPE_CHANGE {
+                    f |= CardFlags::CLEANS_POOL.0;
+                }
+                let season_mask = match &r.season_mechanics {
+                    None => u32::MAX,
+                    Some(seasons) => {
+                        let mut mask = 0u32;
+                        for &s in seasons {
+                            if (0..32).contains(&s) {
+                                mask |= 1u32 << (s as u32);
+                            }
+                        }
+                        mask
+                    }
+                };
+                let replace_chance_gain_cached = r
+                    .desc
+                    .find("[置换]")
+                    .and_then(|rpos| {
+                        desc_param_in(&r.desc[rpos..], &r.other_params, "换牌机会+{otherParams[")
+                    })
+                    .unwrap_or(0);
+                let refine_chance_gain_cached = r
+                    .desc
+                    .find("[炼化]")
+                    .and_then(|rpos| {
+                        let tail = &r.desc[rpos..];
+                        let seg = tail.find("[置换]").map_or(tail, |end| &tail[..end]);
+                        desc_param_in(seg, &r.other_params, "换牌机会+{otherParams[")
+                    })
+                    .unwrap_or(0);
                 (
                     r.id,
                     CardInfo {
-                        subcategory: r.subcategory.as_ref().map(|v| v.value).unwrap_or(0),
+                        subcategory,
                         linkage_id: r.linkage_id,
                         sect: r.sect.as_ref().map(|v| v.value),
                         realm: r.level.as_ref().map(|l| l.value).unwrap_or(0),
                         rarity: r.rarity,
-                        card_type: r.card_type.map(|c| c.value).unwrap_or(0),
+                        card_type,
                         no_upgrade: r.no_upgrade,
                         hidden: r.hidden,
                         desc: r.desc,
@@ -155,11 +231,39 @@ impl CardTable {
                         career: r.career.as_ref().map(|c| c.value),
                         owner: r.owner,
                         season_mechanics: r.season_mechanics,
+                        flags: CardFlags(f),
+                        season_mask,
+                        replace_chance_gain_cached,
+                        refine_chance_gain_cached,
                     },
                 )
             })
             .collect();
-        Ok(Self { by_id })
+        let mut all_ids: Vec<i64> = by_id.keys().copied().collect();
+        all_ids.sort_unstable();
+        let mut star1_ids = Vec::with_capacity(all_ids.len() / 2);
+        for &id in &all_ids {
+            if card_star(id) == 1 {
+                star1_ids.push(id);
+            }
+            let has_next = by_id.contains_key(&(id + 10_000));
+            if let Some(info) = by_id.get_mut(&id) {
+                if has_next {
+                    info.flags.0 |= CardFlags::HAS_NEXT_STAR.0;
+                    if !info.flags.intersects(
+                        CardFlags::BASIC_ATTACK
+                            .union(CardFlags::HEART_BLOOD_SWORD)
+                            .union(CardFlags::NO_UPGRADE),
+                    ) {
+                        info.flags.0 |= CardFlags::HAND_FUSE_VALID.0;
+                        if !info.flags.contains(CardFlags::REFINE_TYPE) {
+                            info.flags.0 |= CardFlags::FUSE_GAME_VALID.0;
+                        }
+                    }
+                }
+            }
+        }
+        Ok(Self { by_id, star1_ids, all_ids })
     }
 
     pub fn get(&self, card_id: i64) -> Option<&CardInfo> {
@@ -174,11 +278,10 @@ impl CardTable {
         self.get(card_id).map(|c| c.card_type).unwrap_or(0)
     }
 
+    #[inline(always)]
     pub fn is_limited(&self, card_id: i64) -> bool {
-        matches!(
-            self.card_type(card_id),
-            CARD_TYPE_CONSUME | CARD_TYPE_SUSTAIN
-        )
+        self.get(card_id)
+            .is_some_and(|c| c.flags.contains(CardFlags::LIMITED))
     }
 
     pub fn realm(&self, card_id: i64) -> i64 {
@@ -203,10 +306,11 @@ pub fn refine_exp_gain(card_id: i64) -> i64 {
     refine_base_exp_gain(card_id) + refine_product_bonus_exp(card_id)
 }
 
+#[inline(always)]
 pub fn is_refinable_normal(table: &CardTable, card_id: i64) -> bool {
-    table.contains(card_id)
-        && table.card_type(card_id) != CARD_TYPE_REFINE
-        && card_id != HEART_BLOOD_SWORD_ID
+    table
+        .get(card_id)
+        .is_some_and(|c| c.flags.contains(CardFlags::REFINABLE_NORMAL))
 }
 
 pub fn is_replaceable(card_id: i64) -> bool {
@@ -240,12 +344,11 @@ pub(crate) fn pill_fusion(table: &CardTable, held: &[i64], a: i64, b: i64) -> Op
     table.contains(output).then_some(output)
 }
 
+#[inline(always)]
 pub fn hand_fuse_valid(table: &CardTable, card_id: i64) -> bool {
-    table.contains(card_id)
-        && !BASIC_ATTACK_IDS.contains(&card_id)
-        && card_id != HEART_BLOOD_SWORD_ID
-        && !table.get(card_id).map(|c| c.no_upgrade).unwrap_or(true)
-        && table.contains(card_id + 10_000)
+    table
+        .get(card_id)
+        .is_some_and(|c| c.flags.contains(CardFlags::HAND_FUSE_VALID))
 }
 
 /// 27321790 CardItem.TryDropOnHandCard and CardPanel.MoveToGrid.
@@ -259,7 +362,7 @@ pub fn material_pair(table: &CardTable, source: i64, target: i64) -> bool {
     };
     match base_id(source) {
         1 => dst.rarity == 0,
-        59 => dst.rarity == src.rarity && dst.name.contains("鲛珠"),
+        59 => dst.rarity == src.rarity && dst.flags.contains(CardFlags::JIAOZHU),
         299 => dst.rarity == src.rarity && matches!(dst.subcategory, 8 | 9),
         _ => false,
     }
@@ -294,31 +397,28 @@ pub fn kunlun_fusion(table: &CardTable, relic_type: Option<i64>, a: i64, b: i64)
     table.get(output).filter(|c| c.no_upgrade).map(|_| output)
 }
 
+#[inline(always)]
 pub fn fuse_game_valid(table: &CardTable, card_id: i64) -> bool {
-    hand_fuse_valid(table, card_id) && table.card_type(card_id) != CARD_TYPE_REFINE
+    table
+        .get(card_id)
+        .is_some_and(|c| c.flags.contains(CardFlags::FUSE_GAME_VALID))
 }
 
+#[inline(always)]
 pub fn replace_chance_gain(table: &CardTable, card_id: i64) -> i64 {
-    let Some(info) = table.get(card_id) else { return 0 };
-    info.desc
-        .find("[置换]")
-        .and_then(|rpos| desc_param_in(&info.desc[rpos..], &info.other_params, "换牌机会+{otherParams["))
-        .unwrap_or(0)
+    table.get(card_id).map_or(0, |info| info.replace_chance_gain_cached)
 }
 
+#[inline(always)]
 pub fn refine_chance_gain(table: &CardTable, card_id: i64) -> i64 {
-    let Some(info) = table.get(card_id) else { return 0 };
-    let Some(rpos) = info.desc.find("[炼化]") else { return 0 };
-    let tail = &info.desc[rpos..];
-    let seg = tail.find("[置换]").map_or(tail, |end| &tail[..end]);
-    desc_param_in(seg, &info.other_params, "换牌机会+{otherParams[").unwrap_or(0)
+    table.get(card_id).map_or(0, |info| info.refine_chance_gain_cached)
 }
 
+#[inline(always)]
 pub fn cleans_pool(table: &CardTable, card_id: i64) -> bool {
-    match table.get(card_id) {
-        Some(info) => !info.hidden && info.card_type != CARD_TYPE_CHANGE,
-        None => false,
-    }
+    table
+        .get(card_id)
+        .is_some_and(|info| info.flags.contains(CardFlags::CLEANS_POOL))
 }
 
 /// DeckCardCountItem.GetReplaceDeleteCount: rotation pools remove one extra
@@ -679,15 +779,30 @@ pub const SUBCAT_MISHU: i64 = 4;
 pub const SUBCAT_GROWTH: i64 = 5;
 
 impl CardTable {
-    pub(crate) fn star1_ids_where(&self, pred: impl Fn(&CardInfo) -> bool) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .by_id
+    #[inline]
+    pub fn star1_ids(&self) -> &[i64] {
+        &self.star1_ids
+    }
+
+    #[inline]
+    pub fn all_ids(&self) -> &[i64] {
+        &self.all_ids
+    }
+
+    pub fn query_star1(&self, query: &CardPoolQuery) -> Vec<i64> {
+        self.star1_ids
             .iter()
-            .filter(|(id, c)| card_star(**id) == 1 && pred(c))
-            .map(|(id, _)| *id)
-            .collect();
-        ids.sort_unstable();
-        ids
+            .copied()
+            .filter(|id| self.by_id.get(id).is_some_and(|c| query.matches(c)))
+            .collect()
+    }
+
+    pub(crate) fn star1_ids_where(&self, pred: impl Fn(&CardInfo) -> bool) -> Vec<i64> {
+        self.star1_ids
+            .iter()
+            .copied()
+            .filter(|id| self.by_id.get(id).is_some_and(&pred))
+            .collect()
     }
 
     /// 机缘牌 voucher family gifted by 机缘造化 (99000000 has no
@@ -702,16 +817,16 @@ impl CardTable {
     }
 
     pub fn artifact_ids(&self) -> Vec<i64> {
-        self.star1_ids_where(|c| c.subcategory == SUBCAT_ARTIFACT)
+        self.query_star1(&CardPoolQuery::new().require(CardFlags::ARTIFACT))
     }
 
     pub fn pet_ids(&self) -> Vec<i64> {
-        self.star1_ids_where(|c| c.subcategory == SUBCAT_PET)
+        self.query_star1(&CardPoolQuery::new().require(CardFlags::PET))
     }
 
     /// 门派秘术牌 for one sect (秘术传承 gift).
     pub fn sect_mishu_ids(&self, sect: i64) -> Vec<i64> {
-        self.star1_ids_where(|c| c.subcategory == SUBCAT_MISHU && c.sect == Some(sect))
+        self.query_star1(&CardPoolQuery::new().require(CardFlags::MISHU).with_sect(sect))
     }
 
     /// Configured JiYuan vouchers in the printed realm, excluding 机缘造化 itself.
@@ -739,12 +854,12 @@ impl CardTable {
 
     /// Non-hidden 1★ career cards at an exact realm (灵光一现 gift).
     pub fn career_realm_ids(&self, career: i64, realm: i64) -> Vec<i64> {
-        self.star1_ids_where(|c| {
-            !c.hidden
-                && c.career == Some(career)
-                && c.realm == realm
-                && c.card_type != CARD_TYPE_CHANGE
-        })
+        self.query_star1(
+            &CardPoolQuery::new()
+                .require(CardFlags::CLEANS_POOL)
+                .with_career(career)
+                .at_realm(realm),
+        )
     }
 }
 

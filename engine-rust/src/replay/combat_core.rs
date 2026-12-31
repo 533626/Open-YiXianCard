@@ -616,7 +616,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             self.modify_actor_max_hp(target_side, -2);
         }
         // 原版每段攻击管道顺序（BattleCharacter-11775。
-        // decompiled build-24646245）：万魔噬心曲（幽绪乱心曲 5010013）
+        // build-24646245）：万魔噬心曲（幽绪乱心曲 5010013）
         // 自伤先于木刺/吸血/木灵回血 —— 先自伤让出 maxHp 余量，木刺等量
         // 回血才不会被上限截断。oracle 锚点：mirror-32299000
         // pa_d5cfbea3 cp4（p1.hp 91 → 87：乱心曲 -5×2 +
@@ -907,7 +907,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // 见 apply_attack_with_options 内 segment 前置钩子），原版顺序
         // BattleCharacter-11759 在 CalculateAttack 阶段、ApplyDamage
         // 之前。此处不再重复结算。build 24610558 与旧 build 24466094
-        // 反编译顺序一致（历史行为）。反震（FanZhenXinFa，:10998-11005）
+        // 规则顺序一致（历史行为）。反震（FanZhenXinFa，:10998-11005）
         // 仍在吸血之后、本钩子链末尾。
         if hp_lost > 0
             && self.actor(actor_side).sword.frenzy_sword_zero > 0

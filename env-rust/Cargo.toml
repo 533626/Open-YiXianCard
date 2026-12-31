@@ -17,6 +17,7 @@ path = "src/bin/global_env.rs"
 name = "yixian_env"
 path = "src/lib.rs"
 
+
 [dependencies]
 yixian-engine-rust = { path = "../engine-rust" }
 serde = { version = "1", features = ["derive", "rc"] }

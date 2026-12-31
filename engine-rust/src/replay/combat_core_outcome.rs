@@ -44,6 +44,32 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
     }
 
+    fn end_7011_neighbor_mask(actor: &super::ReplayPlayer) -> i64 {
+        if !actor.identity.xian_mo_strategies.contains(&7011) {
+            return 0;
+        }
+        let active = actor.deck.active_slot_count.min(actor.deck.slots.len());
+        let mut has_cloud = false;
+        let mut has_crazy = false;
+        for i in 0..active {
+            if super::support::normalized_base_id(actor.deck.slots[i].card.definition()) != 19 {
+                continue;
+            }
+            for neighbor in [(i + 7) % 8, (i + 1) % 8] {
+                if neighbor >= active {
+                    continue;
+                }
+                let def = actor.deck.slots[neighbor].card.definition();
+                if def.id == 0 {
+                    continue;
+                }
+                has_cloud |= super::support::is_cloud_sword(actor, def);
+                has_crazy |= super::support::is_frenzy_sword(actor, def);
+            }
+        }
+        4 | i64::from(has_cloud) | (i64::from(has_crazy) << 1)
+    }
+
     fn side_end_intents(
         &self,
         side: PlayerSide,
@@ -84,10 +110,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             end_anima: actor.core.anima,
             end_hexagram: actor.astrology.hexagram,
             end_7110_upgrades: i64::from(actor.fate.xian_mo_7110_upgrades),
-            end_7011_frenzy: i64::from(
-                actor.identity.xian_mo_strategies.contains(&7011)
-                    && super::support::has_temporary_frenzy_sword_identity(actor),
-            ),
+            end_7011_neighbor_mask: Self::end_7011_neighbor_mask(actor),
             end_physique: actor.core.physique,
             physique_cap_gain: actor.core.physique_limit - initial_physique_cap,
             permanent_changes: if initial.is_mirror {

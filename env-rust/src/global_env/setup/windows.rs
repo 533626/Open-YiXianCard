@@ -296,10 +296,11 @@ impl MatchState {
         }
     }
 
-    pub(in crate::global_env) fn apply_mandatory_talents(&mut self, seat: usize) {
-        let s = &mut self.seats[seat];
-        if s.talent_candidates.is_empty() {
-            return;
+    pub(in crate::global_env) fn resolved_mandatory_talents(&self, seat: usize) -> Vec<i64> {
+        let s = &self.seats[seat];
+        let mut candidates = s.talent_candidates.clone();
+        if candidates.is_empty() {
+            return candidates;
         }
         let resonance = s.resonance_talent();
         let native = self.offers.as_ref()
@@ -309,7 +310,7 @@ impl MatchState {
         if let Some(tables) = &self.xianmo {
             let level_to = s.level + 1;
             crate::xian_mo::ensure_talent_candidates_with_resonance(
-                &mut s.talent_candidates,
+                &mut candidates,
                 &s.xian_mo.held(),
                 &s.talents,
                 tables,
@@ -320,13 +321,20 @@ impl MatchState {
                 native,
             );
         } else if let Some(target) = resonance {
-            if !s.talent_candidates.contains(&target) {
-                if let Some(slot) = s.talent_candidates.iter_mut().rev().find(|t| {
+            if !candidates.contains(&target) {
+                if let Some(slot) = candidates.iter_mut().rev().find(|t| {
                     Some(**t) != native && !crate::offers::sword_effects(**t % 10_000).contains(*t)
                 }) {
                     *slot = target;
                 }
             }
+        }
+        candidates
+    }
+
+    pub(in crate::global_env) fn apply_mandatory_talents(&mut self, seat: usize) {
+        if !self.seats[seat].talent_candidates.is_empty() {
+            self.seats[seat].talent_candidates = self.resolved_mandatory_talents(seat);
         }
     }
 

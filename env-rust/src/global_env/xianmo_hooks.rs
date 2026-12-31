@@ -187,13 +187,13 @@ impl MatchState {
                     let pick = match from_pool {
                         Some(c) => Some(c),
                         None => {
-                            let mut all: Vec<i64> = table
-                                .names_by_id()
-                                .into_keys()
+                            let all: Vec<i64> = table
+                                .all_ids()
+                                .iter()
+                                .copied()
                                 .filter(|&c| {
                                     table.get(c).is_some_and(|info| {
-                                        !info.hidden
-                                            && info.owner.is_none()
+                                        info.flags.contains(crate::cards::CardFlags::PUBLIC_NON_HIDDEN)
                                             && info.sect == Some(3)
                                             && info.subcategory == 0
                                             && info.card_type != crate::cards::CARD_TYPE_REFINE
@@ -207,7 +207,6 @@ impl MatchState {
                                     })
                                 })
                                 .collect();
-                            all.sort_unstable();
                             if all.is_empty() {
                                 None
                             } else {
@@ -1309,6 +1308,16 @@ impl MatchState {
     /// Season-10 round-start fire for every live seat (offers with full
     /// table/seat `exprs` context and room-wide `isSinglePendingNpc`, suanNi
     /// default, effectRound arms, counter keys). No-op for season 0.
+    /// Explicit S10 round-start execution order (verified against live/HF replays):
+    /// 1. `xianmo_round_pre_offer`: per-seat pre-offer hooks (`chance_zero_at_battle`,
+    ///    `7134`, `23053`, `prepare_strategy_cards`, `7137`, `7107`, `7086`, `7075`,
+    ///    R13 refresh-talent conversion, `449` retry life cost).
+    /// 2. `fire_round_start_in_context`: NPC offers, SuanNi default, scheduled round grants.
+    /// 3. `xianmo_round_post_scheduled`: grants that MUST follow scheduled round cards
+    ///    (`30018` growth after `16006`/`25008`, defaulted SuanNi DaoYun charge sync,
+    ///    `26005` jade pot return after `7041`/`15016`/`25008`).
+    /// 4. `apply_strategy_selection`: apply any strategy defaulted by SuanNi in step 2.
+    /// 5. `fire_1900_grants`: table-wide post-seat grants.
     pub(crate) fn xianmo_round_start(&mut self) -> GlobalResult<()> {
         if self.config.season_mechanism != XIAN_MO_SEASON_MECHANISM {
             return Ok(());
@@ -1359,132 +1368,8 @@ impl MatchState {
             let level = self.seats[seat].level;
             let career = self.seats[seat].career_id;
             let held = self.seats[seat].xian_mo.held();
-            if held.contains(&7134) && self.seats[seat].xian_mo.bonus7134_round != round {
-                let gain = tables
-                    .strategy(7134)
-                    .and_then(|r| r.other_params.first().copied())
-                    .unwrap_or(1);
-                self.seats[seat].sword_forging_attack += gain;
-                self.seats[seat].xian_mo.bonus7134_round = round;
-            }
-            if held.contains(&23053)
-                && tables.strategy(23053).and_then(|r| r.effect_round) == Some(round)
-                && self.seats[seat].xian_mo.counters.get(&23053) != Some(&1)
-            {
-                let s = &mut self.seats[seat];
-                if let Some(element) = s.innate_element.as_deref() {
-                    if let Some(base) = crate::xian_mo::innate_lingzhen_card(element) {
-                        s.exp -= 1;
-                        s.hand.push(base + 10_000);
-                    }
-                }
-                s.xian_mo.counters.insert(23053, 1);
-            }
-            let growth = self.prepare_strategy_cards(seat, &held, &tables)?;
-            if held.contains(&7137) && self.seats[seat].xian_mo.bottle7137_round != round {
-                let from = tables
-                    .strategy(7137)
-                    .and_then(|r| r.effect_round)
-                    .unwrap_or(10);
-                if round >= from {
-                    let removed = self.seats[seat].bottle_cards[2];
-                    if removed != 0 {
-                        if self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
-                            return Err(GlobalError::Unmodeled(
-                                "xianmo 7137 pool removal needs an attached card pool".into(),
-                            ));
-                        }
-                        if let Some(Some(pool)) = self.pools.get_mut(seat) {
-                            pool.remove_family(removed, self.cards.as_deref());
-                        }
-                        self.seats[seat].bottle_cards[2] = 0;
-                    }
-                }
-                self.seats[seat].xian_mo.bottle7137_round = round;
-            }
-            if held.contains(&7107) && self.seats[seat].xian_mo.bonus7107_round != round {
-                let Some(talents) = &self.talents else {
-                    return Err(GlobalError::Unmodeled(
-                        "xianmo 7107 needs an attached talent table".into(),
-                    ));
-                };
-                if talents.held_has_talent_id(&self.seats[seat].talents, 28) {
-                    self.seats[seat].exp -= 1;
-                    self.seats[seat].hand.push(46);
-                }
-                self.seats[seat].xian_mo.bonus7107_round = round;
-            }
-            if held.contains(&7086) && !self.seats[seat].bottle_cards.contains(&0) {
-                // A full bottle cannot be refilled later in the same preparation.
-                self.seats[seat].xian_mo.bottle7086_round = round;
-            }
-            if held.contains(&7086)
-                && self.seats[seat].xian_mo.bottle7086_round != round
-                && self.seats[seat].bottle_cards.contains(&0)
-            {
-                let Some(talents) = &self.talents else {
-                    return Err(GlobalError::Unmodeled(
-                        "xianmo 7086 needs an attached talent table".into(),
-                    ));
-                };
-                let Some(table) = &self.cards else {
-                    return Err(GlobalError::Unmodeled(
-                        "xianmo 7086 needs an attached card table".into(),
-                    ));
-                };
-                if talents.held_has_talent_id(&self.seats[seat].talents, 199) {
-                    let mut candidates: Vec<i64> = table
-                        .names_by_id()
-                        .into_iter()
-                        .filter(|(id, _)| {
-                            crate::cards::card_star(*id) == 1
-                                && table
-                                    .get(*id)
-                                    .is_some_and(|i| i.career == Some(6) && !i.hidden && i.desc.contains("[成长]"))
-                        })
-                        .map(|(id, _)| id)
-                        .collect();
-                    candidates.sort_unstable();
-                    if !candidates.is_empty() {
-                        let mut rng2 = crate::offers::OfferRng::new(stream_seed(
-                            self.config.seed,
-                            seat,
-                            round,
-                            "bottle7086",
-                        ));
-                        let card = candidates[rng2.below(candidates.len())];
-                        let s = &mut self.seats[seat];
-                        let slot = s
-                            .bottle_cards
-                            .iter()
-                            .position(|&c| c == 0)
-                            .expect("empty bottle slot checked");
-                        s.bottle_cards[slot] = card;
-                    }
-                }
-                self.seats[seat].xian_mo.bottle7086_round = round;
-            }
-            if held.contains(&7075) {
-                let s = &mut self.seats[seat];
-                let last = s.xian_mo.counters.get(&7075).copied().unwrap_or(0);
-                let stored = s.xian_mo.temp_datas.get(&7075).copied().unwrap_or(0);
-                if last != 0 && stored != 0 && i64::from(round) == last + 1 {
-                    s.hand.push(stored); // 7075 already stores the upgraded face.
-                    s.xian_mo.temp_datas.insert(7075, 0);
-                }
-            }
-            if round == 13 && !self.seats[seat].xian_mo.refresh_talent_converted {
-                if held.contains(&4042) || held.contains(&24011) || held.contains(&25013) {
-                    self.seats[seat].chance += self.seats[seat].xian_mo.refresh_talent_remaining;
-                    self.seats[seat].xian_mo.refresh_talent_remaining = 0;
-                }
-                self.seats[seat].xian_mo.refresh_talent_converted = true;
-            }
-            // 449 is free when chosen. The round hook below restores the use;
-            // charge here so the actual loss also reaches life-loss talents.
-            if self.seats[seat].xian_mo.scroll_retry_strategy.is_some() {
-                self.pay_life_cost(seat, 1);
-            }
+            // Phase 1: pre-offer seat hooks (ordered before NPC offers & scheduled cards).
+            let growth = self.xianmo_round_pre_offer_seat(seat, round, &held, &tables)?;
             let inputs = SeatOfferInputs::from_parts(
                 &self.seats[seat],
                 &self.seats[seat].xian_mo,
@@ -1517,30 +1402,8 @@ impl MatchState {
                 shared_single,
                 &mut rng,
             )?;
-            // S10 r-28cdd6182b515b98: 16006 and 25008 precede the growth card.
-            if let Some(card) = growth {
-                s.exp -= 1;
-                s.hand.push(card);
-                s.xian_mo.note_card(card);
-                s.xian_mo.growth30018_round = round;
-            }
-            // A defaulted SuanNi pick also grants charges.
-            if prior != (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining) {
-                s.sync_daoyun_charges();
-            }
-            // The jade pot returns after scheduled cards (e.g. 7041, 15016, 25008).
-            if held.contains(&26005) {
-                let last = s.xian_mo.counters.get(&26005).copied().unwrap_or(0);
-                let stored = s.xian_mo.temp_datas.get(&26005).copied().unwrap_or(0);
-                if last != 0 && stored != 0 && i64::from(round) - last >= 2 {
-                    let upgrade = cards.is_some_and(|cards| {
-                        cards.contains(stored + 10_000)
-                            && cards.get(stored).is_some_and(|info| !info.no_upgrade)
-                    });
-                    s.hand.push(if upgrade { stored + 10_000 } else { stored });
-                    s.xian_mo.temp_datas.insert(26005, 0);
-                }
-            }
+            // Phase 3: post-scheduled grants (must run after fire_round_start_in_context).
+            Self::xianmo_round_post_scheduled_seat(s, round, &held, growth, prior, cards);
             if let Some(picked) = s.xian_mo.strategies.iter()
                 .map(|entry| entry.selected).find(|id| *id >= 1000 && !held.contains(id))
             {
@@ -1549,5 +1412,172 @@ impl MatchState {
         }
         self.fire_1900_grants()?;
         Ok(())
+    }
+
+    /// Phase 1 of `xianmo_round_start`: per-seat pre-offer hooks.
+    fn xianmo_round_pre_offer_seat(
+        &mut self,
+        seat: usize,
+        round: u32,
+        held: &[i64],
+        tables: &crate::xian_mo::XianMoTables,
+    ) -> GlobalResult<Option<i64>> {
+        if held.contains(&7134) && self.seats[seat].xian_mo.bonus7134_round != round {
+            let gain = tables
+                .strategy(7134)
+                .and_then(|r| r.other_params.first().copied())
+                .unwrap_or(1);
+            self.seats[seat].sword_forging_attack += gain;
+            self.seats[seat].xian_mo.bonus7134_round = round;
+        }
+        if held.contains(&23053)
+            && tables.strategy(23053).and_then(|r| r.effect_round) == Some(round)
+            && self.seats[seat].xian_mo.counters.get(&23053) != Some(&1)
+        {
+            let s = &mut self.seats[seat];
+            if let Some(element) = s.innate_element.as_deref() {
+                if let Some(base) = crate::xian_mo::innate_lingzhen_card(element) {
+                    s.exp -= 1;
+                    s.hand.push(base + 10_000);
+                }
+            }
+            s.xian_mo.counters.insert(23053, 1);
+        }
+        let growth = self.prepare_strategy_cards(seat, held, tables)?;
+        if held.contains(&7137) && self.seats[seat].xian_mo.bottle7137_round != round {
+            let from = tables
+                .strategy(7137)
+                .and_then(|r| r.effect_round)
+                .unwrap_or(10);
+            if round >= from {
+                let removed = self.seats[seat].bottle_cards[2];
+                if removed != 0 {
+                    if self.pools.get(seat).and_then(|p| p.as_ref()).is_none() {
+                        return Err(GlobalError::Unmodeled(
+                            "xianmo 7137 pool removal needs an attached card pool".into(),
+                        ));
+                    }
+                    if let Some(Some(pool)) = self.pools.get_mut(seat) {
+                        pool.remove_family(removed, self.cards.as_deref());
+                    }
+                    self.seats[seat].bottle_cards[2] = 0;
+                }
+            }
+            self.seats[seat].xian_mo.bottle7137_round = round;
+        }
+        if held.contains(&7107) && self.seats[seat].xian_mo.bonus7107_round != round {
+            let Some(talents) = &self.talents else {
+                return Err(GlobalError::Unmodeled(
+                    "xianmo 7107 needs an attached talent table".into(),
+                ));
+            };
+            if talents.held_has_talent_id(&self.seats[seat].talents, 28) {
+                self.seats[seat].exp -= 1;
+                self.seats[seat].hand.push(46);
+            }
+            self.seats[seat].xian_mo.bonus7107_round = round;
+        }
+        if held.contains(&7086) && !self.seats[seat].bottle_cards.contains(&0) {
+            // A full bottle cannot be refilled later in the same preparation.
+            self.seats[seat].xian_mo.bottle7086_round = round;
+        }
+        if held.contains(&7086)
+            && self.seats[seat].xian_mo.bottle7086_round != round
+            && self.seats[seat].bottle_cards.contains(&0)
+        {
+            let Some(talents) = &self.talents else {
+                return Err(GlobalError::Unmodeled(
+                    "xianmo 7086 needs an attached talent table".into(),
+                ));
+            };
+            let Some(table) = &self.cards else {
+                return Err(GlobalError::Unmodeled(
+                    "xianmo 7086 needs an attached card table".into(),
+                ));
+            };
+            if talents.held_has_talent_id(&self.seats[seat].talents, 199) {
+                let candidates: Vec<i64> = table.star1_ids_where(|i| {
+                    i.career == Some(6)
+                        && !i.flags.contains(crate::cards::CardFlags::HIDDEN)
+                        && i.desc.contains("[成长]")
+                });
+                if !candidates.is_empty() {
+                    let mut rng2 = crate::offers::OfferRng::new(stream_seed(
+                        self.config.seed,
+                        seat,
+                        round,
+                        "bottle7086",
+                    ));
+                    let card = candidates[rng2.below(candidates.len())];
+                    let s = &mut self.seats[seat];
+                    let slot = s
+                        .bottle_cards
+                        .iter()
+                        .position(|&c| c == 0)
+                        .expect("empty bottle slot checked");
+                    s.bottle_cards[slot] = card;
+                }
+            }
+            self.seats[seat].xian_mo.bottle7086_round = round;
+        }
+        if held.contains(&7075) {
+            let s = &mut self.seats[seat];
+            let last = s.xian_mo.counters.get(&7075).copied().unwrap_or(0);
+            let stored = s.xian_mo.temp_datas.get(&7075).copied().unwrap_or(0);
+            if last != 0 && stored != 0 && i64::from(round) == last + 1 {
+                s.hand.push(stored); // 7075 already stores the upgraded face.
+                s.xian_mo.temp_datas.insert(7075, 0);
+            }
+        }
+        if round == 13 && !self.seats[seat].xian_mo.refresh_talent_converted {
+            if held.contains(&4042) || held.contains(&24011) || held.contains(&25013) {
+                self.seats[seat].chance += self.seats[seat].xian_mo.refresh_talent_remaining;
+                self.seats[seat].xian_mo.refresh_talent_remaining = 0;
+            }
+            self.seats[seat].xian_mo.refresh_talent_converted = true;
+        }
+        // 449 is free when chosen. The round hook below restores the use;
+        // charge here so the actual loss also reaches life-loss talents.
+        if self.seats[seat].xian_mo.scroll_retry_strategy.is_some() {
+            self.pay_life_cost(seat, 1);
+        }
+        Ok(growth)
+    }
+
+    /// Phase 3 of `xianmo_round_start`: grants that must follow scheduled round cards.
+    fn xianmo_round_post_scheduled_seat(
+        s: &mut super::SeatState,
+        round: u32,
+        held: &[i64],
+        growth: Option<i64>,
+        prior: (i64, i64),
+        cards: Option<&crate::cards::CardTable>,
+    ) {
+        // S10 r-28cdd6182b515b98: 16006 and 25008 precede the growth card.
+        if let Some(card) = growth {
+            s.exp -= 1;
+            s.hand.push(card);
+            s.xian_mo.note_card(card);
+            s.xian_mo.growth30018_round = round;
+        }
+        // A defaulted SuanNi pick also grants charges.
+        if prior != (s.xian_mo.refresh_daoyun_remaining, s.xian_mo.daoyun_4045_remaining) {
+            s.sync_daoyun_charges();
+        }
+        // The jade pot returns after scheduled cards (e.g. 7041, 15016, 25008).
+        if held.contains(&26005) {
+            let last = s.xian_mo.counters.get(&26005).copied().unwrap_or(0);
+            let stored = s.xian_mo.temp_datas.get(&26005).copied().unwrap_or(0);
+            if last != 0 && stored != 0 && i64::from(round) - last >= 2 {
+                let upgrade = cards.is_some_and(|cards| {
+                    cards.get(stored).is_some_and(|info| {
+                        info.flags.contains(crate::cards::CardFlags::HAS_NEXT_STAR)
+                            && !info.flags.contains(crate::cards::CardFlags::NO_UPGRADE)
+                    })
+                });
+                s.hand.push(if upgrade { stored + 10_000 } else { stored });
+                s.xian_mo.temp_datas.insert(26005, 0);
+            }
+        }
     }
 }

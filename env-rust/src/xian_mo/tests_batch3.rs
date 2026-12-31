@@ -823,29 +823,43 @@ fn post_battle_7011_adjacent_sword_draws() {
         assert!(hand.is_empty());
     }
     {
-        // Full hand (8) skips pay and draw; 29001 raises the cap by 4.
+        // Inclusive cap: hand 12 pays once (cloud), hand 13 skips; 29001 raises cap to 16.
         let s = held_state(7011);
         let grid = vec![1000022, 19, 1000001];
-        let mut hand = vec![1000001; 8];
-        let mut exp = 3;
-        apply_post_battle_7011(
-            &s, Some(&cards), None, &grid, &mut hand, &mut exp,
-            &mut crate::offers::OfferRng::new(1),
-        );
-        assert_eq!(exp, 3, "hand 8 is full");
-        let mut s = held_state(7011);
-        s.strategies.push(XianMoSelection {
-            id: 2,
-            pendings: vec![29001],
-            selected: 29001,
-        });
         let mut hand = vec![1000001; 10];
         let mut exp = 3;
         apply_post_battle_7011(
             &s, Some(&cards), None, &grid, &mut hand, &mut exp,
             &mut crate::offers::OfferRng::new(1),
         );
-        assert_eq!(exp, 1, "29001 cap 12 lets hand 10 pay both");
+        assert_eq!(exp, 1, "hand 10 under base cap 12 pays both");
+        let mut hand = vec![1000001; 12];
+        let mut exp = 3;
+        apply_post_battle_7011(
+            &s, Some(&cards), None, &grid, &mut hand, &mut exp,
+            &mut crate::offers::OfferRng::new(1),
+        );
+        assert_eq!(exp, 2, "hand 12 at cap pays cloud once, crazy blocked");
+        let mut hand = vec![1000001; 13];
+        let mut exp = 3;
+        apply_post_battle_7011(
+            &s, Some(&cards), None, &grid, &mut hand, &mut exp,
+            &mut crate::offers::OfferRng::new(1),
+        );
+        assert_eq!(exp, 3, "hand 13 over cap skips both");
+        let mut s = held_state(7011);
+        s.strategies.push(XianMoSelection {
+            id: 2,
+            pendings: vec![29001],
+            selected: 29001,
+        });
+        let mut hand = vec![1000001; 14];
+        let mut exp = 3;
+        apply_post_battle_7011(
+            &s, Some(&cards), None, &grid, &mut hand, &mut exp,
+            &mut crate::offers::OfferRng::new(1),
+        );
+        assert_eq!(exp, 1, "29001 cap 16 lets hand 14 pay both");
     }
 }
 

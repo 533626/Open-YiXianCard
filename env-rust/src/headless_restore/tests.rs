@@ -738,7 +738,7 @@
     #[test]
     fn restores_season_trigger_gaps_without_promoting_them_to_bottle_heals() {
         let (xianmo, talents) = test_tables();
-        // Synthetic variants of the fixed 19004 trace; the historical corpus
+        // Synthetic variants of the fixed 19004 trace; the historical traces
         // includes zero, even and odd unexplained deltas. A deployed bottle
         // must not turn any of them into explained battle-window healing.
         for delta in [0, 2, 4, 5, 6, 7, 8, 10, 12] {

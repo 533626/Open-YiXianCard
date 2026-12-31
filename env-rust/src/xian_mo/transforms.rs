@@ -311,10 +311,11 @@ pub fn apply_transform_cooldown(
                 hand[slot] = eligible[i].0;
             } else {
                 let mut fallback: Vec<i64> = table
-                    .names_by_id().into_keys()
+                    .star1_ids()
+                    .iter()
+                    .copied()
                     .filter(|&id| {
-                        crate::cards::card_star(id) == 1
-                            && id != source_base
+                        id != source_base
                             && table.get(id).is_some_and(|i| {
                                 i.sect == Some(sect)
                                     && i.realm == source_realm
@@ -379,10 +380,11 @@ pub fn apply_post_battle_7038(
 /// sword neighbor pays `exp -= 1` and draws 1 crazy sword (both can
 /// fire). On the full board slots one and eight are adjacent. The exp
 /// pay lands even when the pool is unobserved (HF battle-window
-/// evidence); only the draw needs a pool. A full hand skips both pay
-/// and draw: HF shards 35480000-35483000 show hand <= 6 paying, hand 8
-/// not paying, and hand 10 with `29001` (+4 hand cap) paying, so the
-/// cap is 8 + hand-cap bonus.
+/// evidence); only the draw needs a pool. A hand over the cap skips
+/// both pay and draw, using the unified seat hand cap
+/// (`effective_hand_cap_for_seat`: base 12 + strategy/permanent cap
+/// bonuses). The cap is inclusive, matching the natural-draw window:
+/// a hand exactly at the cap still pays (and draws) once.
 pub fn apply_post_battle_7011(
     state: &XianMoState,
     cards: Option<&crate::cards::CardTable>,
@@ -392,10 +394,12 @@ pub fn apply_post_battle_7011(
     exp: &mut i64,
     rng: &mut crate::offers::OfferRng,
 ) {
-    apply_post_battle_7011_with_frenzy(state, cards, pool, grid, hand, exp, rng, false);
+    let cap = super::effective_hand_cap(None, state);
+    apply_post_battle_7011_resolved(state, cards, pool, grid, hand, exp, rng, cap, 0);
 }
 
-pub(crate) fn apply_post_battle_7011_with_frenzy(
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_post_battle_7011_resolved(
     state: &XianMoState,
     cards: Option<&crate::cards::CardTable>,
     pool: Option<&mut crate::card_pool::CardPool>,
@@ -403,7 +407,8 @@ pub(crate) fn apply_post_battle_7011_with_frenzy(
     hand: &mut Vec<i64>,
     exp: &mut i64,
     rng: &mut crate::offers::OfferRng,
-    pending_frenzy: bool,
+    cap: usize,
+    engine_neighbor_mask: i64,
 ) {
     if !state.held().contains(&7011) {
         return;
@@ -414,25 +419,28 @@ pub(crate) fn apply_post_battle_7011_with_frenzy(
     let mut pool = pool;
     let qin = state.held().contains(&7049);
     let crazy = |info: &CardInfo| info.name.contains("狂剑") || (qin && info.career == Some(3));
-    let mut has_cloud = false;
-    let mut has_crazy = false;
-    for (i, &c) in grid.iter().enumerate() {
-        if crate::cards::base_id(c) != 19 {
-            continue;
-        }
-        // A partial input leaves the unprovided physical slots empty.
-        for neighbor in [(i + 7) % 8, (i + 1) % 8] {
-            if let Some(info) = grid.get(neighbor).filter(|&&id| id != 0).and_then(|&id| table.get(id)) {
-                has_cloud |= info.name.contains("云剑");
-                // The final temporary identity (331/546) applies to the
-                // neighbor check only. Pool candidates keep their own type.
-                has_crazy |= pending_frenzy || crazy(info);
+    let (has_cloud, has_crazy) = if (engine_neighbor_mask & 4) != 0 {
+        ((engine_neighbor_mask & 1) != 0, (engine_neighbor_mask & 2) != 0)
+    } else {
+        let mut cloud = false;
+        let mut frenzy = false;
+        for (i, &c) in grid.iter().enumerate() {
+            if crate::cards::base_id(c) != 19 {
+                continue;
+            }
+            // A partial input leaves the unprovided physical slots empty.
+            for neighbor in [(i + 7) % 8, (i + 1) % 8] {
+                if let Some(info) = grid.get(neighbor).filter(|&&id| id != 0).and_then(|&id| table.get(id)) {
+                    cloud |= info.name.contains("云剑");
+                    // Fallback when no engine battle ran; pool candidates keep their own type.
+                    frenzy |= crazy(info);
+                }
             }
         }
-    }
-    let cap = (8 + super::hand_cap_bonus(None, state)).max(0) as usize;
+        (cloud, frenzy)
+    };
     let mut hand_count = hand.len();
-    if has_cloud && hand_count < cap {
+    if has_cloud && hand_count <= cap {
         *exp -= 1;
         hand_count += 1;
         if let Some(pool) = pool.as_deref_mut() {
@@ -449,9 +457,9 @@ pub(crate) fn apply_post_battle_7011_with_frenzy(
             }
         }
     }
-    if has_crazy && hand_count < cap {
+    if has_crazy && hand_count <= cap {
         *exp -= 1;
-        if let Some(pool) = pool.as_deref_mut() {
+        if let Some(pool) = pool {
             if let Some(c) = super::trait_draws::draw_matching(
                 pool,
                 table,

@@ -418,7 +418,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     .five_elements_dream_copy_guard -= 1;
                 Some(false)
             }
-            // —— build 25981480 实测出现的融会/极牌（Card_*.cs 逐张取证）——
+            // —— build 25981480 实测出现的融会/极牌（逐张核对）——
             402 => {
                 // Card_402：灵气 → 云海 +otherParams[0] → 奇数格（gridNumber+1 为奇）FuYunLianHuanBu +1，偶数格身法 +otherParams[1]。
                 self.apply_configured_anima(actor_side, card);

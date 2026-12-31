@@ -936,7 +936,7 @@ fn horse_hoof_uses_original_fallback_random_attack_range_random_fallback() {
 
 #[test]
 fn wan_mo_shi_xin_qu_self_damage_precedes_frenzy_sword_zero_lifesteal_per_segment() {
-    // 原版每段攻击管道顺序（build 24610558，与旧 build 24466094 反编译一致的历史行为）：
+    // 原版每段攻击管道顺序（build 24610558，与旧 build 24466094 一致的历史行为）：
     // 万魔噬心曲自伤在 CalculateAttack（BattleCharacter.cs:11757-11759），先于
     // ApplyDamage（BattleCharacter.cs:10882-10888）内的狂剑灵石吸血；反震（FanZhenXinFa
     // 217，:10998-11005）在吸血之后。

@@ -1235,7 +1235,7 @@ fn xian_mo_strategy_1007_grants_paint_to_both_sides_when_switch_is_active() {
 fn xian_mo_strategy_5009_repeats_fu_mo_grid_card_at_or_below_zhu_ji() {
     // 伏魔 5009 (CardActionBase.cs:1470→IL_3658→IL_3703→IL_37d2)：primary
     // 之后把伏魔格上的筑基及以下非隐藏牌再执行一次，无递归。
-    // 取证见 fu_mo_grid_repeats_card 文档（R-855f195a）。
+    // 规则见 fu_mo_grid_repeats_card 说明。
     let card = original_card_definition_by_id(1_000_002).expect("missing LianQi 云剑•飞刺");
     let mut twin = fixture(deck(card.clone()), deck(basic_attack()));
     let mut baseline_state = ReplayState::test_from_fixture(&twin);
@@ -1371,19 +1371,53 @@ fn xian_mo_2015_raises_max_hp_then_heals_on_sustain_and_consume() {
 
 #[test]
 fn xian_mo_7011_checks_final_frenzy_layers_for_the_owner_only() {
+    let c19 = original_card_definition_by_id(19).unwrap();
     let card = original_card_definition_by_id(4_000_015).unwrap();
-    let mut battle = fixture(deck(card.clone()), deck(card));
+    let mut battle = fixture(vec![c19.clone(), card.clone()], vec![c19, card]);
     battle.players.p1.xian_mo_strategies = vec![7011];
+    battle.players.p1.active_slot_count = 2;
     let mut state = ReplayState::test_from_fixture(&battle);
     let view = crate::fixture::BattleFixtureView::new(&battle);
-    for (layers, depth, expected) in [(0, 0, 0), (1, 0, 1), (1, 1, 1), (1, 2, 0)] {
+    for (layers, depth, expected_mask) in [(0, 0, 4), (1, 0, 6), (1, 1, 6), (1, 2, 4)] {
         state.p1.sword.next_cards_as_frenzy_sword = layers;
         state.p1.sword.next_cards_as_frenzy_sword_effective_count = depth;
         state.p2.sword.next_cards_as_frenzy_sword = layers;
         let effects = state.summary(PlayerSide::P1, &view).battle_end_intents;
-        assert_eq!(effects.p1.end_7011_frenzy, expected);
-        assert_eq!(effects.p2.end_7011_frenzy, 0);
+        assert_eq!(effects.p1.end_7011_neighbor_mask, expected_mask);
+        assert_eq!(effects.p2.end_7011_neighbor_mask, 0);
     }
+}
+
+#[test]
+fn xian_mo_7011_neighbor_mask_uses_full_engine_sword_classification() {
+    let empty = original_card_definition_by_id(0).unwrap();
+    let c19 = original_card_definition_by_id(19).unwrap();
+    let cloud = original_card_definition_by_id(1_010_040).unwrap();
+    let non_sword = original_card_definition_by_id(4_000_015).unwrap();
+    let mut p1_cards = vec![empty.clone(); 8];
+    p1_cards[0] = c19;
+    p1_cards[1] = cloud;
+    let mut battle = fixture(p1_cards, deck(non_sword));
+    battle.players.p1.xian_mo_strategies = vec![7011];
+    battle.players.p1.active_slot_count = 8;
+    let mut state = ReplayState::test_from_fixture(&battle);
+    let view = crate::fixture::BattleFixtureView::new(&battle);
+    // Without 50: cloud neighbor only -> 4 | 1 = 5; p2 without 7011 -> 0.
+    let effects = state.summary(PlayerSide::P1, &view).battle_end_intents;
+    assert_eq!(effects.p1.end_7011_neighbor_mask, 4 | 1);
+    assert_eq!(effects.p2.end_7011_neighbor_mask, 0);
+    // With active 50 (狂龙吞云): cloud neighbor also counts as frenzy -> 4 | 1 | 2 = 7.
+    state.p1.sword.frenzy_dragon_swallows_cloud = 1;
+    let effects = state.summary(PlayerSide::P1, &view).battle_end_intents;
+    assert_eq!(effects.p1.end_7011_neighbor_mask, 4 | 1 | 2);
+    // With non-sword neighbor + all_purpose_sword (万能剑): both cloud and frenzy -> 7.
+    battle.players.p1.cards[1] = original_card_definition_by_id(4_000_015).unwrap();
+    let mut state2 = ReplayState::test_from_fixture(&battle);
+    let view2 = crate::fixture::BattleFixtureView::new(&battle);
+    assert_eq!(state2.summary(PlayerSide::P1, &view2).battle_end_intents.p1.end_7011_neighbor_mask, 4);
+    state2.p1.sword.all_purpose_sword = 1;
+    state2.p1.sword.all_purpose_sword_effective_count = 0;
+    assert_eq!(state2.summary(PlayerSide::P1, &view2).battle_end_intents.p1.end_7011_neighbor_mask, 4 | 1 | 2);
 }
 
 #[test]

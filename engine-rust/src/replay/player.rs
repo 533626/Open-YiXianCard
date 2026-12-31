@@ -79,7 +79,7 @@ impl ReplayPlayer {
             turn: self.turn.clone(),
             deck,
             hand_card_count: self.hand_card_count,
-            prevention: self.prevention.clone(),
+            prevention: self.prevention,
         }
     }
 

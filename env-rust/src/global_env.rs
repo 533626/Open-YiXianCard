@@ -746,7 +746,7 @@ pub struct MatchState {
     pub offers: Option<std::sync::Arc<crate::offers::TalentPools>>,
     #[serde(skip)]
     pub last_battle_errors: Vec<String>,
-    /// Temporary training opponent. Set for one round, applied after plans
+    /// Temporary scripted opponent. Set for one round, applied after plans
     /// and before battles, then cleared. Empty means self-play.
     #[serde(skip)]
     pub puppet_overlay: Vec<Option<PuppetSnap>>,
@@ -1515,6 +1515,7 @@ impl MatchState {
     }
 }
 
+mod breakthrough;
 mod step;
 mod special_refine;
 mod exchange_result;

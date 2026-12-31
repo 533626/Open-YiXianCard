@@ -620,16 +620,9 @@ pub fn apply_select_sampling_27200831(
             let table = cards.ok_or_else(|| {
                 GlobalError::Unmodeled("xianmo 38001 needs an attached card table".into())
             })?;
-            let mut cand: Vec<i64> = table
-                .names_by_id()
-                .into_keys()
-                .filter(|&c| {
-                    crate::cards::card_star(c) == 1
-                        && table.realm(c) >= 3
-                        && table.get(c).map(|i| i.owner == Some(character_id)).unwrap_or(false)
-                })
-                .collect();
-            cand.sort_unstable();
+            let cand: Vec<i64> = table.star1_ids_where(|i| {
+                i.realm >= 3 && i.owner == Some(character_id)
+            });
             if cand.is_empty() {
                 return Err(GlobalError::IllegalAction(
                     "xianmo 38001 has no exclusive-card candidates".into(),

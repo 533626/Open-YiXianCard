@@ -511,7 +511,7 @@ pub(crate) fn check_selectable(tables: &XianMoTables, row: &XianMoStrategy) -> G
             row.id
         )));
     }
-    if PICKER_EFFEFFECT_IDS.contains(&row.id) || matches!(
+    if matches!(picker_trigger(row.id), Some(PickerTrigger::OnEffectRound)) || matches!(
         row.id,
         2011 | 2037 | 2014 | 24002 | 2008 | 2009 | 2010 | 24003 | 25005 | 25006 | 25011
             | 16002 | 23039 | 23049 | 8006 | 4045 | 29001
@@ -861,8 +861,10 @@ pub fn apply_use(
         ));
     }
     if crate::xian_mo::picker::is_picker_id(strategy_id)
-        && crate::xian_mo::picker::PICKER_SELECT_IDS.iter().all(|&id| id != strategy_id)
-        && crate::xian_mo::picker::PICKER_EFFEFFECT_IDS.iter().all(|&id| id != strategy_id)
+        && !matches!(
+            picker_trigger(strategy_id),
+            Some(PickerTrigger::OnSelect | PickerTrigger::OnEffectRound)
+        )
     {
         return crate::xian_mo::picker::apply_picker_use_guarded(
             tables, state, round, strategy_id, life, hand, exp, grid, pool, cards, career,

@@ -6,7 +6,7 @@ use crate::model::{CardDefinition, PlayerSide};
 
 // / BattleCharacter.OnTurnEnded formations block, in current-build source order.
 // / 后三相位的源码顺序以 async state 编号为准：生机绽放（states 21-23）
-// / → 不动金刚阵（state 28）→ 万花迷魂阵（state 34），不是反编译行号顺序。
+// / → 不动金刚阵（state 28）→ 万花迷魂阵（state 34），不是源码声明顺序。
 // / oracle 强制：pa_ee3e7add（及镜像 round-16）卡#6 窗口。
 // / 生机须先抬上限+15/治疗+15/反噬-15，万花后吸（减攻+1→按减攻 2 吸血+2）。
 // / 否则 +2 被旧上限截断、天赋 64 少触发一次防（引擎 144/防3，原版 147/防4）。

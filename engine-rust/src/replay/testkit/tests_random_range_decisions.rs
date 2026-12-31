@@ -207,7 +207,7 @@ fn card_422_pre_random_star_loss_does_not_overlap_hexagram_loss() {
     state.p1.astrology.zi_mang_xing_bao = 1;
 
     // build 24646245 起 GetNextRandomValue 的星力/卦象/共鸣71 改为互斥的
-    // else-if 链（当前反编译 BattleCharacter.cs:9331-9345）：星力分支命中
+    // else-if 链（当前版本规则）：星力分支命中
     // 后不再消耗卦象，随机值走回放带、不再按卦象取 max；梦御雷不触发、
     // 卦象账本不动。oracle 锚点：hf-32308000 pa_fe5e36fb
     // cp9（五雷轰顶 5 次随机持 773+星力 8 → 星力 8→2、卦象保持 1）。

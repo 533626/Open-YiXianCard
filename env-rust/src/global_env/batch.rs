@@ -7,7 +7,7 @@ use super::{
     SEAT_COUNT,
 };
 
-/// One seat's plan for a whole round, supplied by the training side.
+/// One seat's plan for a whole round, supplied by the caller.
 /// Card-id lists are translated to index actions by `play_round`; the
 /// micro-action `step` API stays available for finer control. Choice
 /// fields are hooks: the env never invents a policy.
@@ -276,7 +276,7 @@ pub struct RoundReport {
 }
 
 /// Batch of independent matches: the RL sampling surface. One `step_batch`
-/// advances every match by one action per seat; training algorithms and
+/// advances every match by one action per seat; policy callers and
 /// weight updates stay on the Python side.
 #[derive(Debug, Clone, Default)]
 pub struct BatchEnv {

@@ -308,7 +308,7 @@ impl CardPool {
         };
         let pile = &self.order.piles[side];
         let pos = if self.fitted_weights {
-            // Retain the explicit legacy option for existing training clients.
+            // Retain the explicit legacy option for existing callers.
             let weight = |i| {
                 if eligible(i) {
                     (super::fitted_realm_weight(max, self.entries[i].min_realm) * 1000.0) as usize

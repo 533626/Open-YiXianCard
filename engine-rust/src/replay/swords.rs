@@ -79,7 +79,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             9 => {
                 // 段数来自服务端 battleParams（replay 的 decisionTape）。评估 fixture 没有服务端队列时。
                 // 按牌面「{attack}攻×{attackCount}，每保留1张手牌追加1次攻击（最多追加 otherParams[0] 次）」推出
-                // attackCount + min(开局手牌数, otherParams[0])——语料 435 局持有者的回放：307 局队列只含该值。
+                // attackCount + min(开局手牌数, otherParams[0])——实测 435 局持有者的回放：307 局队列只含该值。
                 // 其余 128 局队列含该值另夹其它牌的参数；live 练习局 33371977 R11 林小月手牌 3、基础 2 段，队列 [5]。
                 // 评估入口同样以 strict 启动（execute_replay_fixture），只认 !fail_on_missing_decision 时这条推导
                 // 永不生效：评估 fixture 以 syntheticDecisionFallbackSeed 标识（pop-deploy / solver variant）。

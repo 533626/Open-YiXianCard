@@ -295,7 +295,7 @@ fn rules_s10_7011_wraps_the_full_board_and_7049_counts_qin_as_crazy_sword() {
         m.seats[0].grid = vec![first, 1_010_103, 0, 0, 0, 0, 0, last];
         m.seats[0].hand.clear();
         let exp = m.seats[0].exp;
-        m.apply_post_battle_hooks(0, false);
+        m.apply_post_battle_hooks(0, 0);
         assert_eq!(m.seats[0].exp, exp - 1);
         assert_eq!(m.seats[0].hand.len(), 1);
         let card = m.cards.as_ref().unwrap().get(m.seats[0].hand[0]).unwrap();
@@ -318,7 +318,7 @@ fn rules_s10_7011_pending_frenzy_checks_real_neighbors_only_and_expires() {
     for (hp, neighbor, pending, draws) in [
         (7, 1_000_004, 1, 1),  // 19 ends the fight with 331 active.
         (12, 1_000_004, 0, 0), // The next card consumes it.
-        (7, 0, 1, 0),          // A missing neighbor never gains an identity.
+        (7, 0, 0, 0),          // A missing neighbor never gains an identity.
         (7, 1_000_002, 1, 2),  // Both cloud and frenzy apply.
     ] {
         let mut m = template.clone();
@@ -328,7 +328,8 @@ fn rules_s10_7011_pending_frenzy_checks_real_neighbors_only_and_expires() {
         fixture.players.p2.extra_max_hp = Some(0);
         let report = m.run_battle(&fixture).unwrap();
         assert_eq!(
-            report.battle_end_intents.p1.end_7011_frenzy, pending,
+            i64::from((report.battle_end_intents.p1.end_7011_neighbor_mask & 2) != 0),
+            pending,
             "hp={hp}"
         );
         let pair = MatchPair {

@@ -57,9 +57,10 @@ pub struct SideEndIntents {
     /// Unspent upgrades for the current battle's strategy 7110 receipt.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub end_7110_upgrades: i64,
-    /// Final temporary card classification for 7011. Never carried to the next battle.
+    /// Authoritative battle-end 7011 neighbor classification from `is_cloud_sword` / `is_frenzy_sword`:
+    /// 0 = unset (fallback), otherwise bit 2 (4) | bit 0 (has_cloud) | bit 1 (has_crazy). Never carried to the next battle.
     #[serde(default, skip_serializing_if = "is_zero")]
-    pub end_7011_frenzy: i64,
+    pub end_7011_neighbor_mask: i64,
     #[serde(default)]
     pub end_physique: i64,
     #[serde(default, skip_serializing_if = "is_zero")]

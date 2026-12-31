@@ -1,6 +1,6 @@
 //! 仙魔（build 25621897 赛季机制）策略的战斗侧门禁。
 //!
-//! `data/xian-mo-battle-strategies.json` 从反编译战斗源码与 `XianMoStrategyConfig.isBattleEffect` 穷举生成。选中其中任一策略而引擎尚未
+//! `data/xian-mo-battle-strategies.json` 从战斗规则表与 `XianMoStrategyConfig.isBattleEffect` 穷举生成。选中其中任一策略而引擎尚未
 //! 实现时一律 fail closed（`MissingRule`），不静默忽略——未实现的战斗效果会让终局三元失真。
 
 use super::BattleError;
@@ -8,7 +8,7 @@ use serde::Deserialize;
 use std::collections::BTreeSet;
 use std::sync::OnceLock;
 
-// / 已按当前 build 原版源码实现并由真实回放取证的仙魔策略。
+// / 已按当前 build 原版源码实现并由真实回放验证的仙魔策略。
 pub(super) const IMPLEMENTED_XIAN_MO_STRATEGY_IDS: &[i64] = &[
     1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009, 1010, 2015, 3001, 3002, 3003, 3004, 3011,
     3012, 5001, 5004, 5005, 5007, 5008, 5009, 5010, 5011, 5012, 5013, 5014, 7002, 7005, 7010, 7017,
@@ -480,7 +480,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
     // / 则把同一张牌再执行一次。再执行走 ExecuteEffect 直发，不重入
     // / Execute 的 1470 检查，故无递归。Batch2 曾误判 1470 块纯装饰
     // / （只读了换肤/浮字/延迟，没跟 goto 链）；R-855f195a 证伪。
-    // / 取证：pa_99a27961+17（slot6 驱邪丹防/净化双倍）。
+    // / 验证：slot6 驱邪丹防/净化双倍。
     // / oracle pa_feaf734f；对照 pa_e63d7c05（无 5009 单倍）。
     pub(super) fn fu_mo_grid_repeats_card(
         &self,

@@ -340,7 +340,7 @@ fn settle_side_doubled(
         end_debuff_stacks: 0,
         end_anima: 0,
         end_hexagram: 0,
-        end_7011_frenzy: 0,
+        end_7011_neighbor_mask: 0,
         end_7110_upgrades: 0,
         end_physique: 0,
         physique_cap_gain: 0,
@@ -926,7 +926,7 @@ fn batch3_23052_wins_and_post_battle_via_hooks() {
         selected: 7038,
     }];
     m2.seats[0].grid = vec![4000004, 0, 0];
-    m2.apply_post_battle_hooks(0, false);
+    m2.apply_post_battle_hooks(0, 0);
     assert_eq!(m2.seats[0].grid[0], 4010004);
 }
 
@@ -1725,11 +1725,15 @@ fn plan_settle_uses_end_deck_ids_for_in_battle_upgraded_unplayed_space_field() {
     assert_eq!(plan.exp_pay, 4);
 }
 
+fn load_fixed_battle_tables() -> crate::tables::EnvTables {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    crate::tables::EnvTables::load_fixed(root).unwrap()
+}
+
 #[test]
 fn hydrate_talent_temp_datas_prevents_spent_talent_27_from_retriggering() {
     let mut m = MatchState::new(config(270350)).unwrap();
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
-    let tables = crate::tables::EnvTables::load_fixed(root).unwrap();
+    let tables = load_fixed_battle_tables();
     m.cards = Some(tables.cards.clone());
     m.talents = Some(tables.talents.clone());
     m.seats[0].talents = vec![27];
@@ -1742,4 +1746,102 @@ fn hydrate_talent_temp_datas_prevents_spent_talent_27_from_retriggering() {
     m.apply_win(0, Some(4), None);
     // Talent 27 was already spent (temp["27"] == 0), so 1000064 stays 1-star for 350.
     assert_eq!(m.seats[0].grid[0], 1_000_064);
+}
+
+
+#[test]
+fn plan_settle_350_reads_end_deck_ids_after_in_battle_upgrades() {
+    let table = settle_table();
+    let mut side = settle_side(vec![], 0);
+    // Pre-battle grid has 1-star 1000040, but in-battle upgrade (e.g. 画龙点睛)
+    // leaves only 2-star 1010040 in end_deck_ids, so 350 finds no Lv1 card.
+    side.end_deck_ids = vec![1_010_040, 350];
+    let plan = MatchState::plan_settle(Some(&table), &[1_000_040, 350], &side);
+    assert_eq!(plan.copies, 0);
+    assert_eq!(plan.exp_pay, 0);
+}
+
+#[test]
+fn post_battle_7011_skips_replay_ai_seats() {
+    let mut m = MatchState::new(config(701101)).unwrap();
+    let tables = load_fixed_battle_tables();
+    m.cards = Some(tables.cards.clone());
+    m.seats[0].replay_ai = true;
+    m.seats[0].exp = 30;
+    m.seats[0].grid = vec![19, 1_000_042, 0, 0, 0, 0, 0, 0];
+    m.seats[0].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+        id: 1,
+        pendings: vec![7011],
+        selected: 7011,
+    });
+    m.apply_post_battle_hooks(0, 0);
+    assert_eq!(m.seats[0].exp, 30, "replay_ai seat must not pay 7011 exp");
+}
+
+#[test]
+fn plan_settle_202_reads_end_deck_ids_after_1009_upgrade() {
+    let tables = load_fixed_battle_tables();
+    let mut side = settle_side(vec![], 0);
+    // 1009 (升阶之音) upgrades 202 (Lv1, param0=1) or 10202 (Lv2, param0=2)
+    // to 20202 (Lv3, param0=3) during battle; settle must read end_deck_ids.
+    side.end_deck_ids = vec![20_202];
+    let plan_from_lv1 = MatchState::plan_settle(Some(&tables.cards), &[202], &side);
+    assert_eq!(plan_from_lv1.element_draws, 3);
+    assert_eq!(plan_from_lv1.exp_pay, 3);
+    let plan_from_lv2 = MatchState::plan_settle(Some(&tables.cards), &[10_202], &side);
+    assert_eq!(plan_from_lv2.element_draws, 3);
+    assert_eq!(plan_from_lv2.exp_pay, 3);
+}
+
+#[test]
+fn post_battle_7011_uses_engine_neighbor_mask_and_unified_seat_hand_cap() {
+    let tables = load_fixed_battle_tables();
+    let run = |grid: Vec<i64>, hand_len: usize, perm_cap_bonus: i64, mask: i64| -> i64 {
+        let mut m = MatchState::new(config(701150)).unwrap();
+        m.cards = Some(tables.cards.clone());
+        m.seats[0].exp = 50;
+        m.seats[0].grid = grid;
+        m.seats[0].hand = vec![4_000_015; hand_len];
+        if perm_cap_bonus != 0 {
+            m.seats[0].perms.insert(super::super::HAND_CAP_BONUS.to_string(), perm_cap_bonus);
+        }
+        m.seats[0].xian_mo.strategies.push(crate::xian_mo::XianMoSelection {
+            id: 1,
+            pendings: vec![7011],
+            selected: 7011,
+        });
+        m.apply_post_battle_hooks(0, mask);
+        50 - m.seats[0].exp
+    };
+    // Authoritative engine mask overrides static grid classification:
+    // mask = 4 | 1 | 2 pays 2 even on non-sword static grid (e.g. 50 swap / 万能剑).
+    assert_eq!(run(vec![19, 4_000_015, 0, 0, 0, 0, 0, 0], 0, 0, 4 | 1 | 2), 2);
+    // Authoritative mask = 4 (neither matched) pays 0 even if static grid had 云剑.
+    assert_eq!(run(vec![19, 1_010_040, 0, 0, 0, 0, 0, 0], 0, 0, 4), 0);
+    // Unified seat hand cap respects perms[10044] (HAND_CAP_BONUS):
+    // inclusive cap: at 12 cards without bonus -> 1 paid; with +2 perm bonus -> 2 paid.
+    assert_eq!(run(vec![19, 1_010_040, 0, 0, 0, 0, 0, 0], 12, 0, 4 | 1 | 2), 1);
+    assert_eq!(run(vec![19, 1_010_040, 0, 0, 0, 0, 0, 0], 12, 2, 4 | 1 | 2), 2);
+}
+
+#[test]
+fn settle_formation_202_element_draw_reads_end_deck_ids() {
+    let tables = load_fixed_battle_tables();
+    let mut m = MatchState::new(config(202099)).unwrap();
+    m.cards = Some(tables.cards.clone());
+    let entry = |card_id: i64| crate::card_pool::PoolEntry {
+        name: card_id.to_string().into(), card_id, sect: Some(3), career: None,
+        min_realm: 1, remaining: 4, owner: None,
+    };
+    // 7000003 = 木灵•芽 (wood), 7000006 = 火灵•灼心 (fire).
+    m.pools = vec![Some(crate::card_pool::CardPool::from_entries(
+        vec![entry(7_000_003), entry(7_000_006)],
+        202099,
+    ))];
+    m.seats[0].level = 5;
+    m.seats[0].grid = vec![7_000_003, 202];
+    let mut side = settle_side(vec![], 0);
+    side.end_deck_ids = vec![7_000_006, 20_202];
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].hand, [7_000_006, 7_000_006, 7_000_006]);
 }

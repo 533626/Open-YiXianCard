@@ -6,6 +6,7 @@
 
 pub mod card_pool;
 pub mod cards;
+pub mod cards_query;
 pub mod dream;
 pub mod fate_branch;
 pub mod global_env;

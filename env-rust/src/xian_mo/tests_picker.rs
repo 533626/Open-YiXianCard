@@ -210,13 +210,19 @@ fn s10_picker_regular_career_menus_skip_hidden_and_nonseason_cards() {
 
 #[test]
 fn picker_id_lists_cover_all_evidenced_rows() {
-    let mut all: Vec<i64> = Vec::new();
-    all.extend(PICKER_COUNTABLE_IDS.iter().copied());
-    all.extend(PICKER_COOLDOWN_IDS.iter().copied());
-    all.extend(PICKER_SELECT_IDS.iter().copied());
-    all.extend(PICKER_EFFEFFECT_IDS.iter().copied());
-    all.sort_unstable();
-    all.dedup();
+    let all: Vec<i64> = (1..40_000)
+        .filter(|&id| {
+            matches!(
+                picker_trigger(id),
+                Some(
+                    PickerTrigger::CountableUse
+                        | PickerTrigger::CooldownUse
+                        | PickerTrigger::OnSelect
+                        | PickerTrigger::OnEffectRound
+                )
+            )
+        })
+        .collect();
     assert_eq!(
         all,
         vec![

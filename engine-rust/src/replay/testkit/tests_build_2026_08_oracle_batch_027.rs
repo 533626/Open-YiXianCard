@@ -249,7 +249,7 @@ fn hexagram_consumption_drains_star_power_first() {
     // batch-027 pair 5（hexagram-consumption-drains-star-power）：
     // 24589371/24610558 的 GetNextRandomValue（BC :9332-9337）中星力消耗
     // 与卦象消耗是两条独立 if（星力先扣、卦象照扣）。build 24646245 起
-    // 星力分支改为 else-if 互斥（当前反编译证据），星力命中后不再扣卦象。
+    // 星力分支改为 else-if 互斥（当前版本规则），星力命中后不再扣卦象。
     // oracle 锚点：hf-32308000 pa_fe5e36fb cp9（五雷轰顶
     // 5 次随机持 773+星力 8 → 星力 8→2、卦象保持 1）。此处按当前 build
     // 改写：treatment [422, 4040073]：422 → 星力 +3、773+1；

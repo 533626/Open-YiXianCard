@@ -165,44 +165,6 @@ pub fn immediate_life_delta(table: &TalentTable, talent_id: i64) -> i64 {
     delta
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn registry_loads_and_heal_pattern_decodes() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..").join(crate::tables::TALENT_ARCHIVE);
-        let raw = std::fs::read_to_string(&path).unwrap();
-        let file: TalentFile = serde_json::from_str(&raw).unwrap();
-        let table = TalentTable::load(&path).unwrap();
-        assert_eq!(table.len(), file.talents.len());
-        assert_eq!(immediate_life_gain(&table, 8), 14);
-    }
-
-    #[test]
-    fn talent_171_grants_physique_and_cap() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let table = TalentTable::load(&root.join(crate::tables::TALENT_ARCHIVE))
-            .unwrap();
-        assert_eq!(immediate_gains(&table, 171), (0, 0, 0, 3));
-        assert_eq!(immediate_gains_with_physique_cap(&table, 171), (0, 0, 0, 3, 3));
-    }
-
-    #[test]
-    fn fate_4002_halves_talent_59_cost_only() {
-        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..").join(crate::tables::TALENT_ARCHIVE);
-        let table = TalentTable::load(&path).unwrap();
-        assert_eq!(immediate_life_delta(&table, 20059), -8);
-        assert_eq!(halve_cost_for_fate_4002(&table, true, 20059, -8), -4);
-        assert_eq!(halve_cost_for_fate_4002(&table, false, 20059, -8), -8);
-        assert_eq!(halve_cost_for_fate_4002(&table, true, 138, -8), -8);
-        assert_eq!(halve_cost_for_fate_4002(&table, true, 20059, 5), 5);
-        assert_eq!(halve_cost_for_fate_4002(&table, true, 20059, 0), 0);
-    }
-}
-
 /// Opening-talent "首轮多抽{otherParams[i]}张牌" draws (e.g. 48 运筹帷幄:
 /// headless traces show 6 opening cards for 2000004, whose opening talent
 /// is 48). Summed over held talents.
@@ -792,4 +754,42 @@ pub fn chance_per_life_lost(table: &TalentTable, talents: &[i64]) -> Option<i64>
         }
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_loads_and_heal_pattern_decodes() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..").join(crate::tables::TALENT_ARCHIVE);
+        let raw = std::fs::read_to_string(&path).unwrap();
+        let file: TalentFile = serde_json::from_str(&raw).unwrap();
+        let table = TalentTable::load(&path).unwrap();
+        assert_eq!(table.len(), file.talents.len());
+        assert_eq!(immediate_life_gain(&table, 8), 14);
+    }
+
+    #[test]
+    fn talent_171_grants_physique_and_cap() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let table = TalentTable::load(&root.join(crate::tables::TALENT_ARCHIVE))
+            .unwrap();
+        assert_eq!(immediate_gains(&table, 171), (0, 0, 0, 3));
+        assert_eq!(immediate_gains_with_physique_cap(&table, 171), (0, 0, 0, 3, 3));
+    }
+
+    #[test]
+    fn fate_4002_halves_talent_59_cost_only() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..").join(crate::tables::TALENT_ARCHIVE);
+        let table = TalentTable::load(&path).unwrap();
+        assert_eq!(immediate_life_delta(&table, 20059), -8);
+        assert_eq!(halve_cost_for_fate_4002(&table, true, 20059, -8), -4);
+        assert_eq!(halve_cost_for_fate_4002(&table, false, 20059, -8), -8);
+        assert_eq!(halve_cost_for_fate_4002(&table, true, 138, -8), -8);
+        assert_eq!(halve_cost_for_fate_4002(&table, true, 20059, 5), 5);
+        assert_eq!(halve_cost_for_fate_4002(&table, true, 20059, 0), 0);
+    }
 }

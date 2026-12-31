@@ -10,7 +10,7 @@
 //!
 //! Evidence base (Steam build 26776454): P3 `season-xianmo-collect-*`
 //! (31 traces, 92 selections) + P1 probe (2 traces), `XianMoStrategyConfig`
-//! / `XianMoNpcConfig`, and decompiled client code (`XianMoModule`,
+//! / `XianMoNpcConfig`, and client reference rules (`XianMoModule`,
 //! `SelectedXianMoStrategyItem.Refresh` availability formulas,
 //! `XianMoPanel` skip flow, `UseXianMoStrategyPanel` use requests).
 //! Server-sampled quantities (schedule NPC/rounds, offer contents) are
@@ -1439,8 +1439,7 @@ pub use fate::{apply_fate_pick_effects, apply_23039_breakthrough, fate_pick_need
 pub use picker::{
     apply_card_pick, apply_picker_use, apply_picker_use_guarded, is_1900_id, is_picker_id,
     open_static_pick,
-    PendingXianMoCardPick, PICKER_COOLDOWN_IDS, PICKER_COUNTABLE_IDS, PICKER_EFFEFFECT_IDS,
-    PICKER_SELECT_IDS,
+    PendingXianMoCardPick, PickerTrigger, picker_trigger,
 };
 pub use round::{
     fire_round_start, fire_round_start_in_context, grant_realm_gated_cards,
@@ -1448,7 +1447,7 @@ pub use round::{
 };
 pub use trait_draws::wuxing_element_index;
 pub(crate) use trait_draws::first_grid_element;
-pub(crate) use transforms::{apply_post_battle_7011_with_frenzy, transform_34001};
+pub(crate) use transforms::{apply_post_battle_7011_resolved, transform_34001};
 pub use transforms::{
     apply_post_battle_7011, apply_post_battle_7038, apply_transform_active,
     apply_transform_cooldown, apply_8006_round_start, apply_8006_effect_round, is_transform_active_id,

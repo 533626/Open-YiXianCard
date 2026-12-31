@@ -36,7 +36,7 @@ fn default_upgrade_theta() -> f32 {
     1.0
 }
 
-/// Weights of one linear policy. Field names match the training JSON
+/// Weights of one linear policy. Field names match the policy JSON
 /// (`state_dict` plus `greedy` / `random`). `random` is the frozen
 /// uniform baseline and ignores the weights.
 #[derive(Debug, Clone, Deserialize)]
@@ -792,7 +792,7 @@ fn shield_board(_cards: &CardTable, plan: &mut SeatPlan, seat: &SeatState) {
 /// Generate every seat plan in parallel, optionally replace policy deploys
 /// with beam search, then play the round. `assignment[m][s]` indexes
 /// `policies`. Finished matches skip beam (their round is a no-op) but
-/// still emit score-function gradients, matching the training loop which
+/// still emit score-function gradients, matching the caller loop which
 /// keeps calling `act` until every match in the batch has ended.
 pub fn play_round_with_policies(
     batch: &mut BatchEnv,

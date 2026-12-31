@@ -299,7 +299,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             if player_fixture.fate_strategies.contains(&27) && !player_fixture.hand_cards.is_empty()
             {
-                // FateStrategyFunctions.OnBattleStart（decompiled build-24610558）。
+                // FateStrategyFunctions.OnBattleStart（build-24610558）。
                 // 先执行 Fate 140（ModifyMaxHp(hp/10) + ModifyHp(hp/10)）。
                 // 才执行 Fate 27 —— `num3 = src.battleTempData.hp *
                 // otherParams[0] / 100` 采样的已是 140 增益后的当前 HP。

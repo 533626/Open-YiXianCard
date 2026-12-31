@@ -185,7 +185,7 @@ fn jie_quan_shi_blocked_attack_does_not_consume() {
 
 #[test]
 fn fate_strategy_27_samples_hp_after_fate_140_gain() {
-    // FateStrategyFunctions.OnBattleStart（decompiled build-24610558）：
+    // FateStrategyFunctions.OnBattleStart（build-24610558）：
     // IL_00f1 先执行 Fate 140（ModifyMaxHp(hp/10) + ModifyHp(hp/10)），
     // IL_01c1 才执行 Fate 27 —— `num3 = src.battleTempData.hp *
     // otherParams[0] / 100` 采样的已是 140 增益后的当前 HP。

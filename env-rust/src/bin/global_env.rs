@@ -656,7 +656,7 @@ fn replace_wave_fast(batch: &mut BatchEnv, env: &ServeEnvelope<'_>) -> Result<St
     rows.response(Receipt::Economy { executed_replaces: &executed })
 }
 
-/// NDJSON batch serve for the Python training loop: tables load once,
+/// NDJSON batch serve for the Python client loop: tables load once,
 /// then one JSON command per line (`reset` / `round` / `round_policies` / `ping`).
 fn serve(root: &str) -> Result<(), String> {
     use std::io::{BufRead, BufWriter, Write};
@@ -1103,7 +1103,7 @@ mod tests {
     }
 
     #[test]
-    fn policy_view_projects_exactly_the_fields_used_by_native_training() {
+    fn policy_view_projects_exactly_the_fields_used_by_native_policy() {
         fn subset(small: &Value, full: &Value) {
             match small {
                 Value::Object(fields) => for (key, value) in fields { subset(value, &full[key]); },

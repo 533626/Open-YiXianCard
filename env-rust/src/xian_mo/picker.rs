@@ -85,31 +85,40 @@ pub const PICKER_33015_IDS: &[i64] = &[
     2020011, 3020012, 5020010, 6020014, 8020009, 8020016, 9020013, 11020014,
 ];
 
-pub const PICKER_COUNTABLE_IDS: &[i64] = &[
-    5003, 7114, 21001, 21002, 21003, 21004, 21005, 21006, 21007, 5006, 15022, 15024, 16019,
-    18005, 24006, 25001, 25002, 26004, 23047, 33015, 7015, 7029, 10001, 10003, 37001,
-];
-
-pub const PICKER_COOLDOWN_IDS: &[i64] = &[
-    23056, 23073, 23081, 23082, 23083, 23084, 2007, 15023, 16003, 15019, 7073, 11001, 11002, 11003,
-    11004, 31012,
-];
-
-pub const PICKER_SELECT_IDS: &[i64] = &[19001, 19002, 19003, 19004];
-
-pub const PICKER_EFFEFFECT_IDS: &[i64] = &[7045, 28002];
-
-pub fn is_picker_id(id: i64) -> bool {
-    PICKER_COUNTABLE_IDS.contains(&id)
-        || PICKER_COOLDOWN_IDS.contains(&id)
-        || PICKER_SELECT_IDS.contains(&id)
-        || PICKER_EFFEFFECT_IDS.contains(&id)
-        || (40001..=40020).contains(&id)
+/// Single source of truth for how a XianMo card-picker strategy is triggered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PickerTrigger {
+    CountableUse,
+    CooldownUse,
+    OnSelect,
+    OnEffectRound,
+    ScrollMenu,
 }
 
+#[inline(always)]
+pub const fn picker_trigger(id: i64) -> Option<PickerTrigger> {
+    match id {
+        5003 | 7114 | 21001..=21007 | 5006 | 15022 | 15024 | 16019 | 18005 | 24006 | 25001
+        | 25002 | 26004 | 23047 | 33015 | 7015 | 7029 | 10001 | 10003 | 37001 => {
+            Some(PickerTrigger::CountableUse)
+        }
+        23056 | 23073 | 23081..=23084 | 2007 | 15023 | 16003 | 15019 | 7073 | 11001..=11004
+        | 31012 => Some(PickerTrigger::CooldownUse),
+        19001..=19004 => Some(PickerTrigger::OnSelect),
+        7045 | 28002 => Some(PickerTrigger::OnEffectRound),
+        40001..=40020 => Some(PickerTrigger::ScrollMenu),
+        _ => None,
+    }
+}
+
+#[inline(always)]
+pub const fn is_picker_id(id: i64) -> bool {
+    picker_trigger(id).is_some()
+}
+
+#[inline(always)]
 fn is_public_s10_card(info: &crate::cards::CardInfo) -> bool {
-    !info.hidden
-        && info.owner.is_none()
+    info.flags.contains(crate::cards::CardFlags::PUBLIC_NON_HIDDEN)
         && info.available_in_season(crate::global_env::XIAN_MO_SEASON_MECHANISM)
 }
 
@@ -159,7 +168,7 @@ pub(super) fn scroll_catalog(
     }
     // S10 Lu Jianxin, rounds 7/9/10: these two restored S9 cards still
     // appear in 10001. Keep the exception local to the scroll menu.
-    table_ids_sorted(table).into_iter().filter(|&c| {
+    table_ids_sorted(table).filter(|&c| {
         c != 4_000_119
             && table.get(c).is_some_and(|i| {
                 i.sect == Some(sect) && i.owner.is_none()
@@ -216,10 +225,8 @@ fn cards_required(
     cards.ok_or_else(|| GlobalError::Unmodeled(format!("xianmo {id} pick needs an attached card table")))
 }
 
-fn table_ids_sorted(table: &crate::cards::CardTable) -> Vec<i64> {
-    let mut ids: Vec<i64> = table.names_by_id().into_keys().collect();
-    ids.sort_unstable();
-    ids
+fn table_ids_sorted(table: &crate::cards::CardTable) -> impl Iterator<Item = i64> + '_ {
+    table.all_ids().iter().copied()
 }
 
 fn sample_table_ids(
@@ -228,13 +235,7 @@ fn sample_table_ids(
     n: usize,
     rng: &mut crate::offers::OfferRng,
 ) -> Vec<i64> {
-    let all: Vec<i64> = table_ids_sorted(table)
-        .into_iter()
-        .filter(|&c| {
-            crate::cards::card_star(c) == 1
-                && table.get(c).map(&pred).unwrap_or(false)
-        })
-        .collect();
+    let all: Vec<i64> = table.star1_ids_where(pred);
     rng.sample_without_replacement(&all, n)
 }
 
@@ -296,7 +297,7 @@ fn trait_picker_candidates(
         23084 => info.desc.contains("灵气") || info.desc.contains("生命"),
         _ => false,
     };
-    // S10 training gifts stay in the configured sect even when a different
+    // S10 xian-mo gifts stay in the configured sect even when a different
     // sect or career contains the same keyword (notably 灵气 and 生命).
     gift_candidates(pool, table, &|info| {
         info.sect.is_some() && info.sect == strategy.sect && info.rarity == 0
@@ -329,7 +330,6 @@ fn gift_candidates(
         return rng.sample_without_replacement(&from_pool, n);
     }
     let all: Vec<i64> = table_ids_sorted(table)
-        .into_iter()
         .filter(|&c| {
             crate::cards::card_star(c) == 1
                 && realms.contains(&table.realm(c))
@@ -350,14 +350,7 @@ fn career_candidates(
     career: i64,
     level: i64,
 ) -> Vec<i64> {
-    table_ids_sorted(table)
-        .into_iter()
-        .filter(|&c| {
-            crate::cards::card_star(c) == 1
-                && table.realm(c) <= level
-                && table.get(c).is_some_and(|i| i.career == Some(career) && regular_career(i))
-        })
-        .collect()
+    table.star1_ids_where(|i| i.realm <= level && i.career == Some(career) && regular_career(i))
 }
 
 fn owned_normal_copies(
@@ -539,7 +532,7 @@ pub fn apply_picker_use(
             // sampler would silently lose every choice above LianQi.
             let table = cards_required(cards, strategy_id)?;
             let n = row.other_params.first().copied().unwrap_or(0);
-            let eligible: Vec<_> = table_ids_sorted(table).into_iter().filter(|&id| {
+            let eligible: Vec<_> = table_ids_sorted(table).filter(|&id| {
                 table.get(id).is_some_and(|c| {
                     c.subcategory == 14 && c.sect == Some(sect) && c.realm == level
                 })
@@ -568,16 +561,11 @@ pub fn apply_picker_use(
         21004 => {
             let table = cards_required(cards, strategy_id)?;
             candidates = career_candidates(table, 4, level);
-            let other: Vec<i64> = table_ids_sorted(table)
-                .into_iter()
-                .filter(|&c| {
-                    crate::cards::card_star(c) == 1
-                    // Apply the realm cap before the preference. JinDan menus
-                    // can fall back entirely to lower-realm career cards.
-                    && table.realm(c) <= level
-                    && table.get(c).is_some_and(|i| i.career != Some(4) && regular_career(i))
-                })
-                .collect();
+            // Apply the realm cap before the preference. JinDan menus
+            // can fall back entirely to lower-realm career cards.
+            let other: Vec<i64> = table.star1_ids_where(|i| {
+                i.realm <= level && i.career != Some(4) && regular_career(i)
+            });
             let preferred: Vec<i64> = other
                 .iter()
                 .copied()
@@ -696,7 +684,6 @@ pub fn apply_picker_use(
             let lost = hand[pos];
             let lost_info = table.get(lost).expect("lost card table-checked").clone();
             let all: Vec<i64> = table_ids_sorted(table)
-                .into_iter()
                 .filter(|&c| {
                     // A career-card transform can offer the sacrificed card again.
                     (c != lost || lost_info.career.is_some())
@@ -811,17 +798,10 @@ pub fn apply_picker_use(
         7029 => {
             let table = cards_required(cards, strategy_id)?;
             for idx in 0..5usize {
-                let pool_: Vec<i64> = table_ids_sorted(table)
-                    .into_iter()
-                    .filter(|&c| {
-                        crate::cards::card_star(c) == 1
-                            && table
-                                .get(c)
-                                .filter(|i| is_public_s10_card(i))
-                                .and_then(super::trait_draws::wuxing_element_index)
-                                == Some(idx)
-                    })
-                    .collect();
+                let pool_: Vec<i64> = table.star1_ids_where(|i| {
+                    is_public_s10_card(i)
+                        && super::trait_draws::wuxing_element_index(i) == Some(idx)
+                });
                 candidates.extend(rng.sample_without_replacement(&pool_, 1));
             }
         }
@@ -836,7 +816,6 @@ pub fn apply_picker_use(
             let table = cards_required(cards, strategy_id)?;
             let n = row.other_params.first().copied().unwrap_or(3).max(1) as usize;
             let all: Vec<i64> = table_ids_sorted(table)
-                .into_iter()
                 .filter(|&c| {
                     crate::cards::card_star(c) == 2
                         && (table.realm(c) == 4 || table.realm(c) == 5)
@@ -871,15 +850,12 @@ pub fn apply_picker_use(
             if !from_pool.is_empty() {
                 candidates = rng.sample_without_replacement(&from_pool, n);
             } else {
-                let all: Vec<i64> = table_ids_sorted(table)
-                    .into_iter()
-                    .filter(|&c| {
-                        crate::cards::card_star(c) == 1
-                            && table.realm(c) >= prev_realm
-                            && table.realm(c) <= level
-                            && table.get(c).is_some_and(|i| is_public_s10_card(i) && i.sect == Some(grant_sect))
-                    })
-                    .collect();
+                let all: Vec<i64> = table.star1_ids_where(|i| {
+                    i.realm >= prev_realm
+                        && i.realm <= level
+                        && is_public_s10_card(i)
+                        && i.sect == Some(grant_sect)
+                });
                 candidates = rng.sample_without_replacement(&all, n);
             }
         }

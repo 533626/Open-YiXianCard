@@ -98,7 +98,7 @@ pub(super) struct EffectInvocationLocal {
     // / 原版 CalculateAttack 中在百分比倍率之前对当前攻击值整体翻倍的
     // / 卡牌（base 4000087 梦•枯木逢春家族）使用的 invocation 级倍率。
     // / 覆盖星力/加攻等已在翻倍点之前累加的平值（BattleCharacter.cs
-    // / 11627-11641，decompiled build-24646245）。默认 1（不翻倍）。
+    // / 11627-11641，build-24646245）。默认 1（不翻倍）。
     pub(super) attack_multiplier: i64,
     pub(super) pending_sword_intent: i64,
     pub(super) suppress_sword_intent: bool,

@@ -11,12 +11,12 @@ impl Hasher for FxHasher {
     #[inline]
     fn write(&mut self, bytes: &[u8]) {
         let mut h = self.0;
-        let mut chunks = bytes.chunks_exact(8);
-        for chunk in chunks.by_ref() {
-            let v = u64::from_ne_bytes(chunk.try_into().unwrap());
+        let (chunks, remainder) = bytes.as_chunks::<8>();
+        for &chunk in chunks {
+            let v = u64::from_ne_bytes(chunk);
             h = (h.rotate_left(5) ^ v).wrapping_mul(0x517cc1b727220a95);
         }
-        for &b in chunks.remainder() {
+        for &b in remainder {
             h = (h.rotate_left(5) ^ u64::from(b)).wrapping_mul(0x517cc1b727220a95);
         }
         self.0 = h;

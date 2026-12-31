@@ -831,7 +831,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
             }
             4_000_087 => {
                 // 梦•枯木逢春（Card_4000087.cs + BattleCharacter.CalculateAttack
-                // 11627-11641，decompiled build-24646245）。
+                // 11627-11641，build-24646245）。
                 // 4040087：每用过一次本家族牌，攻就翻倍一次 → ×2^count。
                 // 其余变体（4020087 等）：只要用过就翻倍一次 → count>0 时 ×2。
                 // 翻倍点位于 CalculateAttack 百分比倍率之前，覆盖星力/加攻

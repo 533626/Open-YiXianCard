@@ -1,6 +1,6 @@
 //! Build 26477585 换代最小契约：崩拳•伏虎（337）及伏虎附加伤害新增 `def > 0` 守卫。
 //!
-//! 原版证据：diff 26449625-to-26477585 仅改 2 个反编译源文件，语义各 +1 条语句：
+//! 原版证据：diff 26449625-to-26477585 仅改 2 处规则实现，语义各 +1 条语句：
 //! - `Card_337.OnExecuted`：`if (src.battleTempData.def > 0)` 包住防转伤害
 //!   （new Card_337.cs :95-98；old :95 无条件 `ApplyDamage`）。
 //! - `CardActionBase.OnAfterExecuted` 的 ChuFaFuHu（679）分支：同款守卫包住
