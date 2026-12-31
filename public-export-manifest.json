@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "type": "open-yixiancard-public-export",
-  "sourceCommit": "6d711843a62b8dd2422d9f2b10dd92f954e8b70c",
-  "sourceTree": "e6cffc6604df10f8441147971b44f38097b2f55c",
+  "sourceCommit": "6a345d18b8a741e9daf35dcbe62d989569c8dc62",
+  "sourceTree": "7a7074d077701d2e4a59a8e01b7e74fe77444c38",
   "files": [
     {
       "path": ".gitattributes",
@@ -430,8 +430,8 @@
     {
       "path": "engine-rust/src/replay/flow.rs",
       "mode": "100644",
-      "bytes": 52781,
-      "sha256": "5fc8671146ccc273fd0ed39fccc1df8b66c281b2be933b3a17a2889215d2df47",
+      "bytes": 52329,
+      "sha256": "dd3dadeec34eafea6b56e2d5e8b308d62236dfa14c6d5af8fc51d8bcd675380b",
       "redactions": {
         "mirror-session": 1,
         "record-digest": 4
@@ -440,8 +440,8 @@
     {
       "path": "engine-rust/src/replay/flow_card_effect.rs",
       "mode": "100644",
-      "bytes": 57342,
-      "sha256": "cff233bd3558ac5b1d646461e1a5cfd1d2431ccf5acfd2ce09abb209b7f2aed7",
+      "bytes": 57860,
+      "sha256": "dbc76c7d4ab242a94eeefc43f51c90beca175513179d57a85ddeb994fa3df3af",
       "redactions": {
         "record-digest": 5
       }
@@ -843,8 +843,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_10_rotation.rs",
       "mode": "100644",
-      "bytes": 53519,
-      "sha256": "4ac17051eba21e077bf149f7fb47f1d2fea066f73e3d22d817832bd9982d8707",
+      "bytes": 54145,
+      "sha256": "497833348b4402b29c550fb39eebb8e9ee402936827a550ff0390a796a384055",
       "redactions": {
         "mirror-session": 2,
         "record-digest": 26,
@@ -1719,8 +1719,8 @@
     {
       "path": "env-rust/src/xian_mo/tests_batch3.rs",
       "mode": "100644",
-      "bytes": 38933,
-      "sha256": "e49b681b3c355b7ee1a5132eee00620ebe95b4788663be90e092a531f7b0687b"
+      "bytes": 40363,
+      "sha256": "a13106c037d981dce2e89b68569a82a3eb9ddc879aac439c21eecc16edce4212"
     },
     {
       "path": "env-rust/src/xian_mo/tests_picker.rs",
@@ -1773,8 +1773,8 @@
     {
       "path": "env-rust/src/xian_mo/transforms.rs",
       "mode": "100644",
-      "bytes": 20680,
-      "sha256": "1d4f950d7ad0cab0e794f6ba99bb69b132e610e5350ed221cbc1b178355befe7"
+      "bytes": 21305,
+      "sha256": "2f405d1a79729f9d5585c92a40dfb3b69472114a8ea9a807683e185e2e9b44f2"
     },
     {
       "path": "env-rust/src/xian_mo/use_effects.rs",
@@ -1837,5 +1837,5 @@
       "sha256": "b3ce27557545984d71fe0e2b0b1781133c89a363cfd6b0de08df4d076125a39d"
     }
   ],
-  "treeDigest": "4b90f6c3b812cf86d138a0f031dfe3a3cc8f1162ae6d080e7a093b0cba1cbad9"
+  "treeDigest": "d24b09d13b29a919f3a75d788a7e7fac6c2f78e10365c274fdbe62499d4889d0"
 }

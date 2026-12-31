@@ -516,6 +516,14 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         if resolution.executes_printed_follow_ups() {
             self.apply_regular_printed_card_effects(actor_side, card);
         }
+        // 鼠之力 (432) uses the generic anima/defense effect; its printed
+        // battle-end "-exp, draw realm cards" is registered per completed
+        // invocation, including temporary copies (e.g. 幻羽鹦 copying the
+        // opponent's 432 pays once per parrot trigger; HF 35483695 round 7
+        // paid 2 over two triggers while the physical 432 paid 1).
+        if normalized_base_id(card) == 432 {
+            self.actor_mut(actor_side).chance.card_rewards.realm_draws += param0(card);
+        }
         true
     }
 

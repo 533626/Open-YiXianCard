@@ -173,6 +173,19 @@ fn parrot_copying_consumable_keeps_physical_parrot() {
 }
 
 #[test]
+fn parrot_copying_432_registers_realm_draw_per_trigger() {
+    // HF 35483695 round 7: parrot copied the opponent's 鼠之力 (432)
+    // twice and paid 2 exp at battle end; the physical 432 paid 1.
+    let parrot = original(99_000_216);
+    let battle = fixture(deck(parrot.clone()), deck(original(432)));
+    let mut state = ReplayState::test_from_fixture(&battle);
+    state.test_apply_card_effect(PlayerSide::P1, &parrot, 0);
+    assert_eq!(state.p1.chance.card_rewards.realm_draws, 1);
+    state.test_apply_card_effect(PlayerSide::P1, &parrot, 0);
+    assert_eq!(state.p1.chance.card_rewards.realm_draws, 2);
+}
+
+#[test]
 fn recovery_precedes_infinite_hexagram_plate_reflection() {
     let battle = fixture(deck(basic_attack()), deck(basic_attack()));
     let mut state = ReplayState::test_from_fixture(&battle);

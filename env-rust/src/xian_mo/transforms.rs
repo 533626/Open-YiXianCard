@@ -377,8 +377,12 @@ pub fn apply_post_battle_7038(
 /// `7011` post-battle: adjacent to card 19 in the grid — a cloud
 /// sword neighbor pays `exp -= 1` and draws 1 cloud sword; a crazy
 /// sword neighbor pays `exp -= 1` and draws 1 crazy sword (both can
-/// fire). On the full board slots one and eight are adjacent. Skipped without
-/// the strategy, a card table, or a pool (no partial pay).
+/// fire). On the full board slots one and eight are adjacent. The exp
+/// pay lands even when the pool is unobserved (HF battle-window
+/// evidence); only the draw needs a pool. A full hand skips both pay
+/// and draw: HF shards 35480000-35483000 show hand <= 6 paying, hand 8
+/// not paying, and hand 10 with `29001` (+4 hand cap) paying, so the
+/// cap is 8 + hand-cap bonus.
 pub fn apply_post_battle_7011(
     state: &XianMoState,
     cards: Option<&crate::cards::CardTable>,
@@ -404,9 +408,10 @@ pub(crate) fn apply_post_battle_7011_with_frenzy(
     if !state.held().contains(&7011) {
         return;
     }
-    let (Some(table), Some(pool)) = (cards, pool) else {
+    let Some(table) = cards else {
         return;
     };
+    let mut pool = pool;
     let qin = state.held().contains(&7049);
     let crazy = |info: &CardInfo| info.name.contains("狂剑") || (qin && info.career == Some(3));
     let mut has_cloud = false;
@@ -425,32 +430,39 @@ pub(crate) fn apply_post_battle_7011_with_frenzy(
             }
         }
     }
-    if has_cloud {
+    let cap = (8 + super::hand_cap_bonus(None, state)).max(0) as usize;
+    let mut hand_count = hand.len();
+    if has_cloud && hand_count < cap {
         *exp -= 1;
-        if let Some(c) = super::trait_draws::draw_matching(
-            pool,
-            table,
-            |i: &CardInfo| i.name.contains("云剑"),
-            None,
-            false,
-            None,
-            rng,
-        ) {
-            hand.push(c);
+        hand_count += 1;
+        if let Some(pool) = pool.as_deref_mut() {
+            if let Some(c) = super::trait_draws::draw_matching(
+                pool,
+                table,
+                |i: &CardInfo| i.name.contains("云剑"),
+                None,
+                false,
+                None,
+                rng,
+            ) {
+                hand.push(c);
+            }
         }
     }
-    if has_crazy {
+    if has_crazy && hand_count < cap {
         *exp -= 1;
-        if let Some(c) = super::trait_draws::draw_matching(
-            pool,
-            table,
-            crazy,
-            None,
-            false,
-            None,
-            rng,
-        ) {
-            hand.push(c);
+        if let Some(pool) = pool.as_deref_mut() {
+            if let Some(c) = super::trait_draws::draw_matching(
+                pool,
+                table,
+                crazy,
+                None,
+                false,
+                None,
+                rng,
+            ) {
+                hand.push(c);
+            }
         }
     }
 }

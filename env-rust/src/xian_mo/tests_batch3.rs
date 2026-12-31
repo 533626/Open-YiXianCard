@@ -808,6 +808,45 @@ fn post_battle_7011_adjacent_sword_draws() {
         assert_eq!(exp, 3);
         assert!(hand.is_empty());
     }
+    {
+        // Battle-window projection has no observed pool; the exp pay
+        // still lands, only the draw is skipped.
+        let s = held_state(7011);
+        let grid = vec![1000022, 19, 1000001];
+        let mut hand = Vec::new();
+        let mut exp = 3;
+        apply_post_battle_7011(
+            &s, Some(&cards), None, &grid, &mut hand, &mut exp,
+            &mut crate::offers::OfferRng::new(1),
+        );
+        assert_eq!(exp, 1, "both neighbors pay without a pool");
+        assert!(hand.is_empty());
+    }
+    {
+        // Full hand (8) skips pay and draw; 29001 raises the cap by 4.
+        let s = held_state(7011);
+        let grid = vec![1000022, 19, 1000001];
+        let mut hand = vec![1000001; 8];
+        let mut exp = 3;
+        apply_post_battle_7011(
+            &s, Some(&cards), None, &grid, &mut hand, &mut exp,
+            &mut crate::offers::OfferRng::new(1),
+        );
+        assert_eq!(exp, 3, "hand 8 is full");
+        let mut s = held_state(7011);
+        s.strategies.push(XianMoSelection {
+            id: 2,
+            pendings: vec![29001],
+            selected: 29001,
+        });
+        let mut hand = vec![1000001; 10];
+        let mut exp = 3;
+        apply_post_battle_7011(
+            &s, Some(&cards), None, &grid, &mut hand, &mut exp,
+            &mut crate::offers::OfferRng::new(1),
+        );
+        assert_eq!(exp, 1, "29001 cap 12 lets hand 10 pay both");
+    }
 }
 
 #[test]
