@@ -59,6 +59,30 @@ pub(super) const HP_MUTATION_SCOPE_EXCLUSIONS: [(&str, &str); 2] = [
 ];
 
 impl ReplayPlayer {
+    pub(super) fn clone_with_deck(&self, deck: ReplayDeckState) -> Self {
+        Self {
+            identity: self.identity.clone(),
+            core: self.core.clone(),
+            sword: self.sword.clone(),
+            elements: self.elements.clone(),
+            formations: self.formations.clone(),
+            beng: self.beng.clone(),
+            music: self.music.clone(),
+            astrology: self.astrology.clone(),
+            status: self.status.clone(),
+            hp_mutation: self.hp_mutation.clone(),
+            fate: self.fate.clone(),
+            chance: self.chance.clone(),
+            dream_mirage: self.dream_mirage.clone(),
+            mirage_ronghui: self.mirage_ronghui.clone(),
+            ronghui: self.ronghui.clone(),
+            turn: self.turn.clone(),
+            deck,
+            hand_card_count: self.hand_card_count,
+            prevention: self.prevention.clone(),
+        }
+    }
+
     pub(super) fn add_hp_count(&self) -> i64 {
         self.hp_mutation.add_hp_count.max(0)
     }
@@ -164,6 +188,7 @@ impl ReplayPlayer {
         };
         let _ = side;
         Self {
+            hand_card_count: fixture.hand_cards.len() as i64,
             prevention: super::ReplayPreventionState::default(),
             identity: ReplayPlayerIdentity {
                 level: fixture.level,
@@ -204,7 +229,6 @@ impl ReplayPlayer {
                     .get("199")
                     .cloned()
                     .unwrap_or_default(),
-                hand_card_count: fixture.hand_cards.len() as i64,
             }
             .into(),
             core: ReplayCoreVitals {
@@ -411,7 +435,7 @@ impl ReplayPlayer {
                 zi_mang_xing_bao: 0,
                 lei_shan_er_du: 0,
                 ling_yuan_wai_fang: 0,
-                star_slots: vec![2, 5],
+                star_slots: super::StarSlots::initial(),
             }
             .into(),
             status: ReplayStatusState {
@@ -635,7 +659,7 @@ impl ReplayPlayer {
                 guaranteed_wound: 0,
                 next_card_anima_cost_reduction: 0,
                 jump_to_previous_card: 0,
-                last_round_used_card_base_ids: fixture.effective_last_round_used_card_base_ids(),
+                last_round_used_card_base_ids: fixture.effective_last_round_used_card_base_ids().into(),
             },
             deck: ReplayDeckState {
                 slots: fixture

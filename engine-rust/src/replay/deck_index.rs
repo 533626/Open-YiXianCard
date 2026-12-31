@@ -100,6 +100,23 @@ impl ReplaySlots {
         self.refresh();
         self.flags.get() & flag != 0
     }
+    pub(super) fn warm(&self) {
+        self.refresh();
+    }
+    pub(super) fn into_vec(self) -> Vec<ReplayCardSlot> {
+        self.slots
+    }
+    pub(super) fn clone_into(&self, mut buf: Vec<ReplayCardSlot>) -> Self {
+        buf.clear();
+        buf.extend(self.slots.iter().cloned());
+        Self {
+            slots: buf,
+            dirty: Cell::new(self.dirty.get()),
+            base_ids: Cell::new(self.base_ids.get()),
+            raw_ids: Cell::new(self.raw_ids.get()),
+            flags: Cell::new(self.flags.get()),
+        }
+    }
 }
 
 #[cfg(test)]

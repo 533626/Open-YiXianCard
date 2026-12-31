@@ -23,15 +23,28 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         .map(|state| *state)
     }
 
+    #[cfg(test)]
     pub(super) fn from_fixture_view_with_mode(
         fixture: &crate::fixture::BattleFixtureView<'_>,
         strict: bool,
         mode: super::ReplayObservationMode,
     ) -> Result<Box<Self>, BattleError> {
+        Self::from_fixture_view_with_mode_and_payment(fixture, strict, mode, false)
+    }
+
+    pub(super) fn from_fixture_view_with_mode_and_payment(
+        fixture: &crate::fixture::BattleFixtureView<'_>,
+        strict: bool,
+        mode: super::ReplayObservationMode,
+        track_payment: bool,
+    ) -> Result<Box<Self>, BattleError> {
         #[cfg(feature = "perf-ceiling")]
         let _timer = crate::performance::Timer::new(0);
         assert!(OBSERVE || mode == super::ReplayObservationMode::None);
         let mut state = Self::build_pre_opening_state(fixture, strict)?;
+        if track_payment {
+            state.payment_read = Some(Default::default());
+        }
         if OBSERVE && mode.is_detailed() {
             state.observation.mode = mode;
         }
@@ -101,7 +114,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                             message: "syntheticHandCounts cannot override known hand cards".into(),
                         });
                     }
-                    player.identity.hand_card_count = i64::from(count);
+                    player.hand_card_count = i64::from(count);
                 }
             }
         }
@@ -125,7 +138,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 .unwrap_or(super::DEFAULT_MAX_ACTOR_TURNS),
             decision_tape: fixture.decision_tape.clone(),
             random_fallback_tape: fixture.random_fallback_tape.clone(),
-            payment_read: Default::default(),
+            payment_read: None,
             initial_hand_card_ids: [
                 fixture.players.p1.hand_cards.to_vec(),
                 fixture.players.p2.hand_cards.to_vec(),

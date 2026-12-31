@@ -67,7 +67,7 @@ fn entry(
     remaining: i64,
 ) -> crate::card_pool::PoolEntry {
     crate::card_pool::PoolEntry {
-        name: name.to_string(),
+        name: name.into(),
         card_id,
         sect,
         career,

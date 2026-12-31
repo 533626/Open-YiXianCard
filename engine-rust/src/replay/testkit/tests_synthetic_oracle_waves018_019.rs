@@ -236,7 +236,7 @@ fn fire_phoenix_revive_sets_hp_to_its_buff_value_after_gaining_max_hp() {
 #[test]
 fn following_star_slots_wrap_over_active_slots_only() {
     let mut state = state(&[4_020_032, 20_130], 2, 0);
-    state.p1.astrology.star_slots = vec![2, 5];
+    state.p1.astrology.star_slots = vec![2, 5].into();
     state.add_following_star_slots(PlayerSide::P1, 0, 2);
     assert_eq!(state.p1.core.anima, 0);
     assert!(state.p1.astrology.star_slots.contains(&0));

@@ -698,7 +698,7 @@ fn star_chess_contest_applies_flaw_and_action_again_in_star_slot() {
     fixture.validate().expect("fixture valid");
     let mut state = ReplayState::test_from_fixture(&fixture);
     state.test_configure_p1(|player| {
-        player.astrology.star_slots = vec![0];
+        player.astrology.star_slots = vec![0].into();
         player.astrology.star_power = 2;
         player.core.anima = 1;
     });

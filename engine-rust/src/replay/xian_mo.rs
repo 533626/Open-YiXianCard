@@ -633,9 +633,10 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 // OnBattleStarted replaces basic attack (0) with Card_11 (七星定魂)
                 // via talent 52 / fate 120 / resonance 28 (BattleCharacter.cs:1686).
                 if super::support::normalized_base_id(card) == 11
-                    && raw_cards
-                        .get(index)
-                        .is_some_and(|raw| super::support::normalized_base_id(raw) == 0)
+                    && raw_cards.get(index).map_or(
+                        self.actor(side).deck.slots[index].permanent_id == 0,
+                        |raw| super::support::normalized_base_id(raw) == 0,
+                    )
                 {
                     continue;
                 }

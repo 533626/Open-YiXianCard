@@ -23,7 +23,7 @@ fn initial_copies(card_id: i64, is_huashen: bool) -> i64 {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PoolEntry {
-    pub name: String,
+    pub name: std::sync::Arc<str>,
     pub card_id: i64,
     pub sect: Option<i64>,
     pub career: Option<i64>,
@@ -180,7 +180,7 @@ impl CardPool {
                 .collect();
             let remaining = initial_copies(first.id, realms.contains(&5));
             entries.push(PoolEntry {
-                name,
+                name: std::sync::Arc::from(name),
                 card_id: first.id,
                 sect: first.sect.as_ref().map(|s| s.value),
                 career: first.career.as_ref().map(|c| c.value),
@@ -392,6 +392,38 @@ impl CardPool {
         }
         out
     }
+
+    /// Allocation-free sorted `(base_id, remaining)` ledger for fast JSON serialization.
+    pub fn remaining_for_seat_sorted(
+        &self,
+        sect: i64,
+        career: Option<i64>,
+        out: &mut Vec<(i64, i64)>,
+    ) {
+        out.clear();
+        for (i, e) in self.entries.iter().enumerate() {
+            let stock = if let Some(&n) = self.foreign_copies.get(&i) {
+                n.min(e.remaining)
+            } else if e.belongs_to(sect, career) {
+                e.remaining
+            } else {
+                continue;
+            };
+            out.push((crate::cards::base_id(e.card_id), stock));
+        }
+        out.sort_unstable_by_key(|&(id, _)| id);
+        let mut write = 0usize;
+        for read in 0..out.len() {
+            let (id, stock) = out[read];
+            if write > 0 && out[write - 1].0 == id {
+                out[write - 1].1 += stock;
+            } else {
+                out[write] = (id, stock);
+                write += 1;
+            }
+        }
+        out.truncate(write);
+    }
 }
 
 impl CardPool {
@@ -536,7 +568,7 @@ impl CardPool {
             )));
         };
         self.entries.push(PoolEntry {
-            name: info.name.clone(),
+            name: std::sync::Arc::from(info.name.as_str()),
             card_id: stock_id,
             sect: info.sect,
             career: info.career,
@@ -636,7 +668,7 @@ mod tests {
             assert!(!stock10.contains_key(&(11_000_001 + front)));
         }
         let p9 = CardPool::from_card_configs_for_season(&path, 2_000_004, 42, 9).unwrap();
-        let has = |p: &CardPool, name: &str| p.entries.iter().any(|e| e.name == name);
+        let has = |p: &CardPool, name: &str| p.entries.iter().any(|e| e.name.as_ref() == name);
         assert!(!has(&p0, "御灵心法") && !has(&p0, "飞燕灵剑"));
         assert!(has(&p9, "御灵心法") && !has(&p9, "飞燕灵剑"));
         assert!(!has(&p10, "御灵心法") && has(&p10, "飞燕灵剑"));

@@ -3,7 +3,10 @@ use super::{active_mechanisms, ActiveMechanisms, ReplayPlayerIdentity};
 use std::cell::Cell;
 
 #[derive(Clone, Default)]
-pub(super) struct RuntimeIdentity(ReplayPlayerIdentity, Cell<Option<ActiveMechanisms>>);
+pub(super) struct RuntimeIdentity(
+    std::sync::Arc<ReplayPlayerIdentity>,
+    Cell<Option<ActiveMechanisms>>,
+);
 
 impl RuntimeIdentity {
     pub(super) fn mechanisms(&self) -> ActiveMechanisms {
@@ -18,7 +21,7 @@ impl RuntimeIdentity {
 
 impl From<ReplayPlayerIdentity> for RuntimeIdentity {
     fn from(value: ReplayPlayerIdentity) -> Self {
-        Self(value, Cell::new(None))
+        Self(std::sync::Arc::new(value), Cell::new(None))
     }
 }
 
@@ -32,7 +35,7 @@ impl std::ops::Deref for RuntimeIdentity {
 impl std::ops::DerefMut for RuntimeIdentity {
     fn deref_mut(&mut self) -> &mut Self::Target {
         self.1.set(None);
-        &mut self.0
+        std::sync::Arc::make_mut(&mut self.0)
     }
 }
 

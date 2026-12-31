@@ -227,7 +227,7 @@ fn run_qi_xing_both_case(case: &QiXingBothCase) {
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player()));
     assert_eq!(state.p1.fate.qi_xing_lian_zhu, 14);
     state.p1.fate.qi_xing_lian_zhu = charges;
-    state.p1.astrology.star_slots = if next_is_star { vec![1] } else { vec![] };
+    state.p1.astrology.star_slots = (if next_is_star { vec![1] } else { vec![] }).into();
 
     state.apply_before_execute_effect_hooks(PlayerSide::P1, &star, 0, is_temporary);
 
@@ -541,7 +541,7 @@ fn fate_strategy_402_consumes_on_a_star_slot_and_adds_internal_injury() {
     let mut p1 = player();
     p1.fate_strategies = vec![402];
     let mut state = ReplayState::test_from_fixture(&fixture(p1, player()));
-    state.p1.astrology.star_slots = vec![0];
+    state.p1.astrology.star_slots = vec![0].into();
 
     assert_eq!(state.p1.fate.xing_yuan, 3);
     state.apply_xing_yuan_before_card_hook(PlayerSide::P1, 0);
@@ -556,7 +556,7 @@ fn fate_strategy_402_skips_non_star_slots_and_disabled_switch() {
     let mut active = player();
     active.fate_strategies = vec![402];
     let mut active_state = ReplayState::test_from_fixture(&fixture(active, player()));
-    active_state.p1.astrology.star_slots = vec![1];
+    active_state.p1.astrology.star_slots = vec![1].into();
     active_state.apply_xing_yuan_before_card_hook(PlayerSide::P1, 0);
     active_state.test_apply_card_effect(PlayerSide::P1, &basic_attack(), 0);
     assert_eq!(active_state.p1.fate.xing_yuan, 3);
@@ -568,7 +568,7 @@ fn fate_strategy_402_skips_non_star_slots_and_disabled_switch() {
         .fate_strategy_temp_datas
         .insert("402".to_string(), 1);
     let mut disabled_state = ReplayState::test_from_fixture(&fixture(disabled, player()));
-    disabled_state.p1.astrology.star_slots = vec![0];
+    disabled_state.p1.astrology.star_slots = vec![0].into();
     disabled_state.apply_xing_yuan_before_card_hook(PlayerSide::P1, 0);
     disabled_state.test_apply_card_effect(PlayerSide::P1, &basic_attack(), 0);
     assert_eq!(disabled_state.p1.fate.xing_yuan, 0);

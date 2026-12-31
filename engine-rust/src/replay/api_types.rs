@@ -67,6 +67,10 @@ pub struct SideEndIntents {
     /// (slot, submitted id, final permanent id) for a real seat's next round.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub permanent_changes: Vec<(usize, i64, i64)>,
+    /// Final in-battle card ids per active slot (captures temporary battle-start
+    /// upgrades such as 1009 升阶之音 on unplayed passive formation cards).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub end_deck_ids: Vec<i64>,
 }
 
 fn is_zero(value: &i64) -> bool {

@@ -26,7 +26,7 @@ fn common_talent_selection_respects_printed_realm_and_life_gain() {
         let mut entries = vec![];
         for (card_id, min_realm) in [(low, 1), (high, 2)] {
             entries.push(crate::card_pool::PoolEntry {
-                card_id, min_realm, name: card_id.to_string(), sect: (!job).then_some(1),
+                card_id, min_realm, name: card_id.to_string().into(), sect: (!job).then_some(1),
                 career: job.then_some(1), owner: None,
                 remaining: if min_realm == 1 { 20 } else if realm == 3 { 0 } else { count },
             });
@@ -296,7 +296,7 @@ fn baijia_late_and_bonus_slots_can_draw_from_the_career_pile() {
                     card_id,
                     sect,
                     career,
-                    name: card_id.to_string(),
+                    name: card_id.to_string().into(),
                     owner: None,
                     min_realm: 1,
                     remaining,

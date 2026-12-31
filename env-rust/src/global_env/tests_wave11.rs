@@ -619,6 +619,7 @@ fn victory_raises_physique_cap_before_carry_four_times() {
         end_debuff_stacks: 0, end_anima: 0, end_hexagram: 0, end_7011_frenzy: 0, end_7110_upgrades: 0, end_physique: 28,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
+        end_deck_ids: Vec::new(),
     };
     for (winner, expected) in [(0,24), (1,24), (0,25), (0,26), (0,27), (0,27)] {
         m.record_battle_win(winner);
@@ -941,6 +942,7 @@ fn final_wave_7121_post_battle_and_cap() {
         end_physique: 0,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
+        end_deck_ids: Vec::new(),
     };
     let hp0 = m.seats[0].extra_max_hp;
     m.apply_battle_end_intents(0, &side, false);

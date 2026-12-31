@@ -36,7 +36,7 @@ fn role_109_can_draw_the_five_new_rotation_cards_from_personal_stock() {
         s.talent_candidates = vec![66];
         let stock = (7_000_112..=7_000_116).map(|card_id| crate::card_pool::PoolEntry {
             card_id, remaining: 1, min_realm: 5, sect: Some(3), career: None, owner: None,
-            name: card_id.to_string(),
+            name: card_id.to_string().into(),
         }).collect();
         m.pools[0] = Some(crate::card_pool::CardPool::from_entries(stock, 16));
         m.phase = GamePhase::TalentSelect;
@@ -249,7 +249,7 @@ fn role_32_prefers_the_last_paid_draw_without_141_even_before_round_12() {
     let stock = [(4_000_003, 1, 8), (4_000_016, 2, 1)].into_iter()
         .map(|(card_id, min_realm, remaining)| crate::card_pool::PoolEntry {
             card_id, min_realm, remaining, sect: Some(2), career: None, owner: None,
-            name: card_id.to_string(),
+            name: card_id.to_string().into(),
         }).collect();
     m.pools[0] = Some(crate::card_pool::CardPool::from_entries(stock, 16));
     let mut single = m.clone();
@@ -436,7 +436,7 @@ fn role_23051_prioritizes_every_draw_and_updates_seen_after_each_one() {
         let info = cards.get(id).unwrap();
         crate::card_pool::PoolEntry {
             card_id: id, remaining: 4, min_realm: info.realm, sect: info.sect,
-            career: info.career, owner: None, name: info.name.clone(),
+            career: info.career, owner: None, name: info.name.as_str().into(),
         }
     }).collect();
     m.pools[0] = Some(crate::card_pool::CardPool::from_entries(entries, 16));

@@ -15,7 +15,7 @@ impl Prng {
 
 fn entry(id: i64, job: Option<i64>, level: i64, n: i64) -> PoolEntry {
     PoolEntry {
-        name: id.to_string(),
+        name: id.to_string().into(),
         card_id: id,
         sect: job.is_none().then_some(1),
         career: job,

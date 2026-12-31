@@ -298,10 +298,19 @@ impl MatchState {
 
 impl BatchEnv {
     pub fn reset(configs: Vec<MatchConfig>) -> GlobalResult<Self> {
-        let mut matches = Vec::with_capacity(configs.len());
-        for c in configs {
-            matches.push(MatchState::new(c)?);
-        }
+        let matches = if configs.len() > 1 {
+            use rayon::prelude::*;
+            configs
+                .into_par_iter()
+                .map(MatchState::new)
+                .collect::<GlobalResult<Vec<_>>>()?
+        } else {
+            let mut matches = Vec::with_capacity(configs.len());
+            for c in configs {
+                matches.push(MatchState::new(c)?);
+            }
+            matches
+        };
         Ok(Self { matches })
     }
 

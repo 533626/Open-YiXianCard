@@ -45,7 +45,7 @@ fn star_chess_twin_swallows_uses_star_slot_and_rear_move_bonus() {
         player(deck_with(card)),
         player(deck_with(basic_attack())),
     ));
-    state.p1.astrology.star_slots = vec![0];
+    state.p1.astrology.star_slots = vec![0].into();
     state.p1.deck.slots[0].used = true;
 
     assert!(state.test_execute_one_card(PlayerSide::P1));

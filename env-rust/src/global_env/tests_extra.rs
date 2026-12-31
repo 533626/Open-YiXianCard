@@ -1518,7 +1518,7 @@ fn physique_grants_exclude_cards_that_only_scale_with_physique() {
     // 劈山掌 costs less life with physique. Only 锻拳 grants it.
     let pool = || crate::card_pool::CardPool::from_entries(
         [10_000_005, 10_000_004].into_iter().map(|id| crate::card_pool::PoolEntry {
-            card_id: id, name: id.to_string(), sect: Some(4), career: None,
+            card_id: id, name: id.to_string().into(), sect: Some(4), career: None,
             min_realm: 1, remaining: if id == 10_000_005 { 50 } else { 3 }, owner: None,
         }).collect(), 1,
     );
@@ -1897,7 +1897,7 @@ fn talent_19_pick_filters_realm_stock_sect_and_pool_career() {
             min_realm,
             remaining,
             owner: None,
-            name: card_id.to_string(),
+            name: card_id.to_string().into(),
         },
     )
     .collect();
@@ -1956,7 +1956,7 @@ fn over_cap_converts_natural_draws_but_keeps_the_round_talent_draw() {
         seat.exp = 12;
         m.pools[0] = Some(crate::card_pool::CardPool::from_entries(
             vec![crate::card_pool::PoolEntry {
-                card_id: card, name: card.to_string(), sect: Some(character / 1_000_000),
+                card_id: card, name: card.to_string().into(), sect: Some(character / 1_000_000),
                 career: None, min_realm: 1, remaining: 2, owner: None,
             }],
             1,
@@ -1981,7 +1981,7 @@ fn empty_job_uses_the_third_sect_card_in_a_late_deal() {
     seat.talents.clear();
     seat.career_id = Some(5);
     let entries = (4_000_001..=4_000_004).map(|id: i64| crate::card_pool::PoolEntry {
-        card_id: id, sect: Some(2), career: None, name: id.to_string(), owner: None,
+        card_id: id, sect: Some(2), career: None, name: id.to_string().into(), owner: None,
         min_realm: 1, remaining: 1,
     }).collect();
     let mut pool = crate::card_pool::CardPool::from_entries(entries, 1);
@@ -2010,7 +2010,7 @@ fn freely_dealt_career_card_precedes_late_and_talent_draws() {
         s.career_id = Some(5);
         let entries = [(sect_card, Some(2), None), (career_card, None, Some(5))]
             .into_iter().map(|(card_id, sect, career)| crate::card_pool::PoolEntry {
-                card_id, sect, career, name: card_id.to_string(), owner: None,
+                card_id, sect, career, name: card_id.to_string().into(), owner: None,
                 min_realm: 1, remaining: 8,
             }).collect();
         m.pools[0] = Some(crate::card_pool::CardPool::from_entries(entries, 1));

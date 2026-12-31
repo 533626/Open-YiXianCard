@@ -116,7 +116,7 @@ impl MatchState {
     /// The same opponent panel as campaign.s10_public.visible_last_round.
     /// No fighter on the first turn or after a failed battle. Start with an
     /// empty board in those cases, never the live or pre-menu seat.
-    fn planning_rival(&self, seat: usize) -> SeatState {
+    pub(super) fn planning_rival(&self, seat: usize) -> SeatState {
         let live = &self.seats[seat];
         let mut rival = SeatState::new(ProfileId {
             character_id: live.profile.character_id,
@@ -885,6 +885,7 @@ impl MatchState {
                                     end_physique: 0,
                                     physique_cap_gain: 0,
                                     permanent_changes: Vec::new(),
+                                    end_deck_ids: Vec::new(),
                                 },
                                 p2: yixian_engine::SideEndIntents {
                                     played_base_ids: Vec::new(),
@@ -902,6 +903,7 @@ impl MatchState {
                                     end_physique: 0,
                                     physique_cap_gain: 0,
                                     permanent_changes: Vec::new(),
+                                    end_deck_ids: Vec::new(),
                                 },
                             },
                         },
@@ -934,6 +936,44 @@ impl MatchState {
             std::mem::take(&mut capture.public_boards)
         };
         Ok((results, capture))
+    }
+
+    /// Hydrate pre-battle `talentTempDatas` counters onto a seat (used by
+    /// battle-window verification so already-triggered one-shot talents such as
+    /// 27 龙鳞 do not re-fire during settlement).
+    pub fn hydrate_talent_temp_datas(
+        &mut self,
+        seat: usize,
+        temp: &std::collections::BTreeMap<String, i64>,
+    ) {
+        let Some(s) = self.seats.get_mut(seat) else { return };
+        if let Some(&left) = temp.get("105") {
+            s.jiangsha_used = left == 0;
+        }
+        if let Some(&v) = temp.get("18").or_else(|| temp.get("141")) {
+            s.first_replace_free = v == 1;
+        }
+        if let Some(&remaining) = temp.get("129") {
+            let base = self
+                .talents
+                .as_ref()
+                .and_then(|t| t.get(129))
+                .and_then(|t| t.other_params.first())
+                .copied()
+                .unwrap_or(9);
+            s.xian_mo.curiosity_cap_bonus = (remaining - base).max(0);
+            s.curiosity_triggers = (base - remaining).max(0);
+        }
+        s.talent_27_upgraded = temp.get("27") == Some(&0);
+        s.sword_forging_attack = temp.get("92").copied().unwrap_or(0);
+        s.nourish_accumulated_life = temp.get("133").copied().unwrap_or(0);
+        s.wood_body_extra_hp = temp.get("89").copied().unwrap_or(0);
+        s.refine_count = temp.get("29").copied().unwrap_or(0);
+        s.fanqu_skipped_exp = temp.get("204").copied().unwrap_or(0);
+        s.physique_cap_wins = temp.get("183").copied().unwrap_or(0);
+        s.blood_damage_counter = temp.get("114").copied().unwrap_or(0);
+        s.blood_loss_counter = temp.get("19").copied().unwrap_or(0);
+        s.loss_chance_counter = temp.get("151").copied().unwrap_or(0);
     }
 
     /// Apply the production battle-window settlement to a recorded pair.
@@ -1241,7 +1281,7 @@ impl MatchState {
         side: &yixian_engine::SideEndIntents,
         ghost: bool,
     ) {
-        if ghost || self.seats.get(seat).map(|s| s.eliminated).unwrap_or(true) {
+        if ghost || seat >= self.seats.len() {
             return;
         }
         if self.seats[seat].talent_resonance_id == Some(96)
@@ -1517,7 +1557,13 @@ impl MatchState {
                 }
             }
             plan.exp_pay += plan.element_draws + plan.seal_grants;
-            let formation_grants: i64 = grid.iter()
+            let field_grid = if side.end_deck_ids.is_empty() {
+                grid
+            } else {
+                side.end_deck_ids.as_slice()
+            };
+            let formation_grants: i64 = field_grid
+                .iter()
                 .map(|&cid| crate::cards::space_field_gain(table, cid))
                 .sum();
             let unpaid = (formation_grants - plan.grants).max(0);

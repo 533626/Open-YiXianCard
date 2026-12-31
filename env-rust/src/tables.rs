@@ -22,7 +22,7 @@ pub struct EnvTables {
     cards_path: PathBuf,
     sect_talent_path: PathBuf,
     character_path: PathBuf,
-    pool_templates: HashMap<(i64, i64), Arc<Vec<PoolEntry>>>,
+    pool_templates: HashMap<i64, Arc<Vec<PoolEntry>>>,
     offers_cache: HashMap<i64, Arc<TalentPools>>,
 }
 
@@ -77,27 +77,64 @@ impl EnvTables {
         })
     }
 
-    /// Cached per-(season, character) card pool template, shared via `Arc` so
-    /// forked rollouts can rebuild sanitized opponent pools without disk I/O.
+    /// Cached per-season card pool template, shared via `Arc` so
+    /// forked rollouts and parallel resets rebuild pools without disk I/O.
     pub fn pool_template_for_season(
         &mut self,
         character_id: i64,
         season_mechanism: i64,
     ) -> GlobalResult<Arc<Vec<PoolEntry>>> {
-        let key = (season_mechanism, character_id);
-        if !self.pool_templates.contains_key(&key) {
+        if !self.pool_templates.contains_key(&season_mechanism) {
             let entries = Arc::new(crate::card_pool::template_entries_for_season(
                 &self.cards_path,
                 character_id,
                 season_mechanism,
             )?);
-            self.pool_templates.insert(key, entries);
+            self.pool_templates.insert(season_mechanism, entries);
         }
-        Ok(Arc::clone(&self.pool_templates[&key]))
+        Ok(Arc::clone(&self.pool_templates[&season_mechanism]))
+    }
+
+    /// Preload all season-dependent caches so subsequent `attach_warmed` calls
+    /// can run in parallel with shared `&EnvTables`.
+    pub fn warm_season(&mut self, season_mechanism: i64) -> GlobalResult<()> {
+        self.offers_for(season_mechanism)?;
+        self.pool_template_for_season(0, season_mechanism)?;
+        if season_mechanism == crate::global_env::XIAN_MO_SEASON_MECHANISM {
+            self.pool_template_for_season(0, 9)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn cached_pool_template(&self, season_mechanism: i64) -> Option<Arc<Vec<PoolEntry>>> {
+        self.pool_templates.get(&season_mechanism).map(Arc::clone)
+    }
+
+    pub(crate) fn cached_offers(&self, season_mechanism: i64) -> Option<&Arc<TalentPools>> {
+        if season_mechanism == crate::global_env::NO_SEASON_MECHANISM {
+            Some(&self.offers)
+        } else {
+            self.offers_cache.get(&season_mechanism)
+        }
+    }
+
+    pub(crate) fn cached_pool_for_season(
+        &self,
+        character_id: i64,
+        seed: u64,
+        season_mechanism: i64,
+    ) -> Option<CardPool> {
+        let entries = self.pool_templates.get(&season_mechanism)?;
+        let mut pool = CardPool::from_entries((**entries).clone(), seed);
+        if season_mechanism == crate::global_env::XIAN_MO_SEASON_MECHANISM {
+            let wanxiang = self.pool_templates.get(&9)?;
+            pool.wanxiang = Some((character_id / 1_000_000, Arc::clone(wanxiang)));
+        }
+        Some(pool)
     }
 
     /// Personal pool for one seat; the name-group template is parsed once
-    /// per (season, character) and cloned, only the RNG seed differs per seat.
+    /// per season and cloned, only the RNG seed differs per seat.
     pub fn pool_for(&mut self, character_id: i64, seed: u64) -> GlobalResult<CardPool> {
         self.pool_for_season(character_id, seed, crate::global_env::NO_SEASON_MECHANISM)
     }
@@ -108,12 +145,13 @@ impl EnvTables {
         seed: u64,
         season_mechanism: i64,
     ) -> GlobalResult<CardPool> {
-        let entries = self.pool_template_for_season(character_id, season_mechanism)?;
-        let mut pool = CardPool::from_entries((*entries).clone(), seed);
+        self.pool_template_for_season(character_id, season_mechanism)?;
         if season_mechanism == crate::global_env::XIAN_MO_SEASON_MECHANISM {
-            pool.wanxiang = Some((character_id / 1_000_000, self.pool_template_for_season(character_id, 9)?));
+            self.pool_template_for_season(character_id, 9)?;
         }
-        Ok(pool)
+        Ok(self
+            .cached_pool_for_season(character_id, seed, season_mechanism)
+            .expect("season template warmed"))
     }
 
     /// Talent pools for one season (season 0 is the preloaded default).

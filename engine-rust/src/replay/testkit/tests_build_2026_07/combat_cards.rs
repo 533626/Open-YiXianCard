@@ -453,7 +453,7 @@ fn mirage_flying_star_spike_attacks_before_star_gain_and_only_reacts_off_star_sl
 
     let mut star_state =
         ReplayState::test_from_fixture(&fixture(deck(spike), deck(basic_attack())));
-    star_state.p1.astrology.star_slots = vec![0];
+    star_state.p1.astrology.star_slots = vec![0].into();
     star_state.p1.astrology.star_power = 2;
 
     assert!(!star_state.test_execute_one_card(PlayerSide::P1));

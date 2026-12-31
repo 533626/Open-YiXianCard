@@ -17,7 +17,7 @@ use std::process::ExitCode;
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use serde_json::value::{to_raw_value, RawValue};
+use serde_json::value::RawValue;
 
 use yixian_engine::{load_fixture_file, run_replay_fixture};
 use yixian_env::global_env::{
@@ -155,6 +155,110 @@ fn seat_view(m: &MatchState, index: usize) -> SeatView<'_> {
     }
 }
 
+#[inline]
+fn push_i64(buf: &mut Vec<u8>, v: i64) {
+    let mut n = if v < 0 {
+        buf.push(b'-');
+        v.wrapping_neg() as u64
+    } else {
+        v as u64
+    };
+    let mut tmp = [0u8; 20];
+    let mut idx = 20;
+    loop {
+        idx -= 1;
+        tmp[idx] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    buf.extend_from_slice(&tmp[idx..]);
+}
+
+fn write_seat_view_json(
+    buf: &mut Vec<u8>,
+    m: &MatchState,
+    index: usize,
+    pool_buf: &mut Vec<(i64, i64)>,
+) -> serde_json::Result<()> {
+    let seat = &m.seats[index];
+    serde_json::to_writer(&mut *buf, seat)?;
+    debug_assert_eq!(buf.last(), Some(&b'}'));
+    buf.pop();
+    let counters = m.preparation_counters(seat);
+    if !counters.is_empty() {
+        buf.extend_from_slice(b",\"talentTempDatas\":");
+        serde_json::to_writer(&mut *buf, &counters)?;
+    }
+    if let Some(pool) = m.pools.get(index).and_then(Option::as_ref) {
+        pool.remaining_for_seat_sorted(
+            seat.profile.character_id / 1_000_000,
+            seat.pool_career(),
+            pool_buf,
+        );
+        buf.extend_from_slice(b",\"poolRemaining\":{");
+        for (i, &(id, count)) in pool_buf.iter().enumerate() {
+            if i > 0 {
+                buf.push(b',');
+            }
+            buf.push(b'"');
+            push_i64(buf, id);
+            buf.extend_from_slice(b"\":");
+            push_i64(buf, count);
+        }
+        buf.push(b'}');
+    }
+    let hand_cap = m.effective_hand_cap_for_seat(index) as i64;
+    let chance_cap = m.effective_chance_cap_for_seat(index);
+    let exp_to_next = m.breakthrough_shortfall(seat, m.round).unwrap_or(0);
+    buf.extend_from_slice(b",\"handCap\":");
+    push_i64(buf, hand_cap);
+    buf.extend_from_slice(b",\"chanceCap\":");
+    push_i64(buf, chance_cap);
+    buf.extend_from_slice(b",\"expToNextBreakthrough\":");
+    push_i64(buf, exp_to_next);
+    buf.push(b'}');
+    Ok(())
+}
+
+fn match_view_json(m: &MatchState) -> serde_json::Result<String> {
+    use std::io::Write;
+    let mut buf = Vec::with_capacity(56 * 1024);
+    let mut pool_buf = Vec::with_capacity(128);
+    let done = m.phase == GamePhase::MatchEnd;
+    let _ = write!(
+        buf,
+        "{{\"round\":{},\"phase\":\"{:?}\",\"done\":{done},\"seats\":[",
+        m.round, m.phase
+    );
+    for i in 0..m.seats.len() {
+        if i > 0 {
+            buf.push(b',');
+        }
+        write_seat_view_json(&mut buf, m, i, &mut pool_buf)?;
+    }
+    buf.extend_from_slice(b"],\"placements\":");
+    serde_json::to_writer(&mut buf, &m.placements())?;
+    buf.extend_from_slice(b",\"nextOpponents\":");
+    serde_json::to_writer(&mut buf, &m.peek_next_opponents())?;
+    buf.push(b'}');
+    Ok(unsafe { String::from_utf8_unchecked(buf) })
+}
+
+fn seat_delta_json(m: &MatchState, match_index: usize, seat: usize) -> serde_json::Result<String> {
+    let mut buf = Vec::with_capacity(8 * 1024);
+    let mut pool_buf = Vec::with_capacity(128);
+    buf.extend_from_slice(b"{\"matchIndex\":");
+    push_i64(&mut buf, match_index as i64);
+    buf.extend_from_slice(b",\"seat\":");
+    push_i64(&mut buf, seat as i64);
+    buf.extend_from_slice(b",\"data\":");
+    write_seat_view_json(&mut buf, m, seat, &mut pool_buf)?;
+    buf.push(b'}');
+    Ok(unsafe { String::from_utf8_unchecked(buf) })
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct MatchView<T> {
@@ -219,19 +323,9 @@ fn view(m: &MatchState) -> serde_json::Value {
     serde_json::to_value(match_view(m)).expect("serializable match view")
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct SeatDelta<'a> {
-    match_index: usize,
-    seat: usize,
-    data: SeatView<'a>,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
 enum ViewRows {
-    Views(Vec<Box<RawValue>>),
-    SeatDeltas(Vec<Box<RawValue>>),
+    Views(Vec<String>),
+    SeatDeltas(Vec<String>),
 }
 
 #[derive(Serialize)]
@@ -255,12 +349,16 @@ enum Receipt<'a> {
 
 impl ViewRows {
     fn full(batch: &BatchEnv) -> Result<Self, String> {
-        Self::from_matches(batch, |m| to_raw_value(&match_view(m)))
+        Self::from_matches(batch, match_view_json)
     }
 
     fn for_policy(batch: &BatchEnv, req: &serde_json::Value) -> Result<Self, String> {
-        if req.get("policyViews").and_then(|v| v.as_bool()) == Some(true) {
-            Self::from_matches(batch, |m| to_raw_value(&policy_match_view(m)))
+        Self::for_policy_flag(batch, req.get("policyViews").and_then(|v| v.as_bool()) == Some(true))
+    }
+
+    fn for_policy_flag(batch: &BatchEnv, policy_views: bool) -> Result<Self, String> {
+        if policy_views {
+            Self::from_matches(batch, |m| serde_json::to_string(&policy_match_view(m)))
         } else {
             Self::full(batch)
         }
@@ -268,48 +366,62 @@ impl ViewRows {
 
     fn from_matches(
         batch: &BatchEnv,
-        encode: impl Fn(&MatchState) -> serde_json::Result<Box<RawValue>> + Sync + Send,
+        encode: impl Fn(&MatchState) -> serde_json::Result<String> + Sync + Send,
     ) -> Result<Self, String> {
         batch.matches.par_iter().map(encode).collect::<serde_json::Result<_>>()
             .map(Self::Views).map_err(|e| e.to_string())
     }
 
     fn response(self, receipt: Receipt<'_>) -> Result<String, String> {
-        #[derive(Serialize)]
-        struct Response<'a> {
-            ok: bool,
-            #[serde(flatten)]
-            rows: ViewRows,
-            #[serde(flatten)]
-            receipt: Receipt<'a>,
+        use std::io::Write;
+        let (key, items) = match &self {
+            ViewRows::Views(v) => ("views", v.as_slice()),
+            ViewRows::SeatDeltas(v) => ("seatDeltas", v.as_slice()),
+        };
+        let approx_len: usize = items.iter().map(|r| r.len() + 1).sum::<usize>() + 256;
+        let mut buf = Vec::with_capacity(approx_len);
+        let _ = write!(buf, "{{\"ok\":true,\"{key}\":[");
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                buf.push(b',');
+            }
+            buf.extend_from_slice(item.as_bytes());
         }
-        serde_json::to_string(&Response {
-            ok: true,
-            rows: self,
-            receipt,
-        })
-        .map_err(|e| e.to_string())
+        buf.push(b']');
+        match receipt {
+            Receipt::Reset {} => {}
+            Receipt::Arrange { executed_steps } => {
+                let _ = write!(buf, ",\"executedSteps\":{executed_steps}");
+            }
+            Receipt::Fork { workspace, count } => {
+                buf.extend_from_slice(b",\"workspace\":");
+                serde_json::to_writer(&mut buf, workspace).map_err(|e| e.to_string())?;
+                let _ = write!(buf, ",\"count\":{count}");
+            }
+            Receipt::Economy { executed_replaces } => {
+                buf.extend_from_slice(b",\"executedReplaces\":");
+                serde_json::to_writer(&mut buf, executed_replaces).map_err(|e| e.to_string())?;
+            }
+            Receipt::Round { reports, grads } => {
+                buf.extend_from_slice(b",\"reports\":");
+                serde_json::to_writer(&mut buf, reports).map_err(|e| e.to_string())?;
+                if let Some(g) = grads {
+                    buf.extend_from_slice(b",\"grads\":");
+                    serde_json::to_writer(&mut buf, g).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        buf.push(b'}');
+        Ok(unsafe { String::from_utf8_unchecked(buf) })
     }
 }
 
+#[cfg(test)]
 fn workspace_name(req: &serde_json::Value) -> &str {
     req.get("workspace")
         .and_then(|v| v.as_str())
         .filter(|s| !s.is_empty())
         .unwrap_or("main")
-}
-
-fn apply_puppet_overlays(batch: &mut BatchEnv, req: &serde_json::Value) -> Result<(), String> {
-    if let Some(overlays_val) = req.get("puppetOverlays") {
-        let overlays: Vec<Vec<Option<yixian_env::global_env::PuppetSnap>>> =
-            serde_json::from_value(overlays_val.clone()).map_err(|e| e.to_string())?;
-        for (mi, snaps) in overlays.into_iter().enumerate() {
-            if mi < batch.matches.len() {
-                batch.matches[mi].puppet_overlay = snaps;
-            }
-        }
-    }
-    Ok(())
 }
 
 fn fork_workspace(
@@ -401,6 +513,7 @@ fn fork_workspace(
     }
 }
 
+#[cfg(test)]
 fn capture_flags(req: &serde_json::Value) -> (bool, bool) {
     let capture_own_board = req
         .get("captureOwnBoard")
@@ -413,6 +526,7 @@ fn capture_flags(req: &serde_json::Value) -> (bool, bool) {
     (capture_own_board, capture_public_boards)
 }
 
+#[cfg(test)]
 fn replace_wave(batch: &mut BatchEnv, req: &serde_json::Value) -> Result<String, String> {
     let plans = Vec::<Vec<SeatPlan>>::deserialize(&req["plans"]).map_err(|e| e.to_string())?;
     let keys = if req
@@ -448,13 +562,7 @@ fn replace_wave(batch: &mut BatchEnv, req: &serde_json::Value) -> Result<String,
     let rows = match keys {
         Some(keys) => ViewRows::SeatDeltas(
             keys.par_iter()
-                .map(|&[m, s]| {
-                    to_raw_value(&SeatDelta {
-                        match_index: m,
-                        seat: s,
-                        data: seat_view(&batch.matches[m], s),
-                    })
-                })
+                .map(|&[m, s]| seat_delta_json(&batch.matches[m], m, s))
                 .collect::<serde_json::Result<_>>()
                 .map_err(|e| e.to_string())?,
         ),
@@ -465,10 +573,93 @@ fn replace_wave(batch: &mut BatchEnv, req: &serde_json::Value) -> Result<String,
     })
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ServeEnvelope<'a> {
+    cmd: Option<&'a str>,
+    workspace: Option<&'a str>,
+    #[serde(borrow)]
+    memory_fuse: Option<&'a RawValue>,
+    #[serde(borrow)]
+    plans: Option<&'a RawValue>,
+    #[serde(borrow)]
+    requests: Option<&'a RawValue>,
+    #[serde(borrow)]
+    configs: Option<&'a RawValue>,
+    #[serde(borrow)]
+    puppet_overlays: Option<&'a RawValue>,
+    #[serde(borrow)]
+    changed_keys: Option<&'a RawValue>,
+    #[serde(default)]
+    delta_views: Option<bool>,
+    #[serde(default)]
+    policy_views: Option<bool>,
+    #[serde(default)]
+    fitted_weights: Option<bool>,
+    #[serde(default)]
+    capture_own_board: Option<bool>,
+    #[serde(default)]
+    capture_public_boards: Option<bool>,
+}
+
+fn apply_puppet_overlays_raw(batch: &mut BatchEnv, raw: Option<&RawValue>) -> Result<(), String> {
+    if let Some(overlays_raw) = raw {
+        let overlays: Vec<Vec<Option<yixian_env::global_env::PuppetSnap>>> =
+            serde_json::from_str(overlays_raw.get()).map_err(|e| e.to_string())?;
+        for (mi, snaps) in overlays.into_iter().enumerate() {
+            if mi < batch.matches.len() {
+                batch.matches[mi].puppet_overlay = snaps;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn replace_wave_fast(batch: &mut BatchEnv, env: &ServeEnvelope<'_>) -> Result<String, String> {
+    let plans_raw = env.plans.ok_or_else(|| "missing plans".to_string())?;
+    let plans: Vec<Vec<SeatPlan>> =
+        serde_json::from_str(plans_raw.get()).map_err(|e| e.to_string())?;
+    let keys = if env.delta_views.unwrap_or(false) {
+        Some(if let Some(keys_raw) = env.changed_keys {
+            let mut keys: Vec<[usize; 2]> =
+                serde_json::from_str(keys_raw.get()).map_err(|e| e.to_string())?;
+            let mut seen = std::collections::HashSet::with_capacity(keys.len());
+            keys.retain(|&[m, s]| {
+                m < batch.matches.len() && s < batch.matches[m].seats.len() && seen.insert([m, s])
+            });
+            keys
+        } else {
+            plans
+                .iter()
+                .enumerate()
+                .flat_map(|(m, row)| {
+                    row.iter()
+                        .enumerate()
+                        .filter(|(_, plan)| plan.wave_action())
+                        .map(move |(s, _)| [m, s])
+                })
+                .collect()
+        })
+    } else {
+        None
+    };
+    let executed = batch.replace_wave_batch(&plans).map_err(|e| e.to_string())?;
+    let rows = match keys {
+        Some(keys) => ViewRows::SeatDeltas(
+            keys.par_iter()
+                .map(|&[m, s]| seat_delta_json(&batch.matches[m], m, s))
+                .collect::<serde_json::Result<_>>()
+                .map_err(|e| e.to_string())?,
+        ),
+        None => ViewRows::full(batch)?,
+    };
+    rows.response(Receipt::Economy { executed_replaces: &executed })
+}
+
 /// NDJSON batch serve for the Python training loop: tables load once,
 /// then one JSON command per line (`reset` / `round` / `round_policies` / `ping`).
 fn serve(root: &str) -> Result<(), String> {
-    use std::io::{BufRead, Write};
+    use std::io::{BufRead, BufWriter, Write};
     if let Some(threads) = std::env::var("RAYON_NUM_THREADS")
         .ok()
         .and_then(|n| n.parse::<usize>().ok())
@@ -481,39 +672,43 @@ fn serve(root: &str) -> Result<(), String> {
     let mut workspaces: std::collections::HashMap<String, BatchEnv> =
         std::collections::HashMap::new();
     let stdin = std::io::stdin();
-    let mut stdout = std::io::stdout().lock();
+    let mut stdout = BufWriter::with_capacity(64 * 1024, std::io::stdout().lock());
     for line in stdin.lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         let trimmed = line.trim_start_matches('\u{feff}').trim();
         if trimmed.is_empty() {
             continue;
         }
-        let req: serde_json::Value = match serde_json::from_str(trimmed) {
+        let env: ServeEnvelope<'_> = match serde_json::from_str(trimmed) {
             Ok(v) => v,
             Err(e) => {
-                writeln!(
-                    stdout,
-                    "{}",
-                    serde_json::json!({"ok": false, "error": e.to_string()})
-                )
-                .map_err(|e| e.to_string())?;
+                writeln!(stdout, "{}", serde_json::json!({"ok": false, "error": e.to_string()}))
+                    .map_err(|e| e.to_string())?;
                 stdout.flush().map_err(|e| e.to_string())?;
                 continue;
             }
         };
-        let ws = workspace_name(&req).to_string();
+        let ws = env.workspace.filter(|s| !s.is_empty()).unwrap_or("main").to_string();
         let err_json = |msg: &str| serde_json::json!({"ok": false, "error": msg}).to_string();
-        let resp = match req.get("cmd").and_then(|c| c.as_str()) {
-            _ if req.get("memoryFuse").is_some() => {
+        let has_plan_memory_fuse = env.cmd != Some("replace_wave")
+            && env.plans.is_some_and(|p| p.get().contains("\"memoryFuse\""))
+            && serde_json::from_str::<serde_json::Value>(env.plans.unwrap().get())
+                .ok()
+                .and_then(|v| v.as_array().cloned())
+                .is_some_and(|rows| {
+                    rows.iter()
+                        .filter_map(|row| row.as_array())
+                        .flatten()
+                        .any(|p| p.get("memoryFuse").is_some())
+                });
+        let resp = match env.cmd {
+            _ if env.memory_fuse.is_some() => {
                 err_json("memoryFuse belongs in a replace_wave seat plan")
             }
-            cmd if cmd != Some("replace_wave") && req["plans"].as_array().is_some_and(|rows| {
-                rows.iter().filter_map(|row| row.as_array()).flatten()
-                    .any(|p| p.get("memoryFuse").is_some())
-            }) => {
-                err_json("memoryFuse requires replace_wave")
-            }
+            _ if has_plan_memory_fuse => err_json("memoryFuse requires replace_wave"),
             Some("choose_careers" | "continuation_seeds") => {
+                let req: serde_json::Value =
+                    serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
                 career::run(workspaces.get_mut(&ws), &req)
                     .unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}))
                     .to_string()
@@ -525,41 +720,61 @@ fn serve(root: &str) -> Result<(), String> {
                 "capabilities": ["deltaViews", "cachedRanks", "publicBoards", "fork", "workspaces", "memoryFuse", "policyViews"]
             })
             .to_string(),
-            Some("arrange") => arrange::run(workspaces.get_mut(&ws), &req)
-                .unwrap_or_else(|error| err_json(&error)),
+            Some("arrange") => {
+                let req: serde_json::Value =
+                    serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
+                arrange::run(workspaces.get_mut(&ws), &req).unwrap_or_else(|error| err_json(&error))
+            }
             Some("reset") => (|| -> Result<String, String> {
+                let configs_raw = env.configs.ok_or_else(|| "missing configs".to_string())?;
                 let configs: Vec<MatchConfig> =
-                    serde_json::from_value(req["configs"].clone()).map_err(|e| e.to_string())?;
-                let fitted_weights = req
-                    .get("fittedWeights")
-                    .and_then(|v| v.as_bool())
+                    serde_json::from_str(configs_raw.get()).map_err(|e| e.to_string())?;
+                let need_extra = configs_raw.get().contains("\"relicType\"")
+                    || configs_raw.get().contains("\"talentResonances\"");
+                let raw_configs: Option<Vec<serde_json::Value>> = if need_extra {
+                    Some(serde_json::from_str(configs_raw.get()).map_err(|e| e.to_string())?)
+                } else {
+                    None
+                };
+                let fitted_weights = env
+                    .fitted_weights
                     .unwrap_or_else(yixian_env::global_env::fitted_pool_weights_enabled);
+                for c in &configs {
+                    tables.warm_season(c.season_mechanism).map_err(|e| e.to_string())?;
+                }
                 let mut batch = BatchEnv::reset(configs).map_err(|e| e.to_string())?;
-                for (idx, m) in batch.matches.iter_mut().enumerate() {
-                    m.attach(&mut tables).map_err(|e| e.to_string())?;
-                    load_relic_types(m, &req["configs"][idx])?;
+                let tables_ref = &tables;
+                batch.matches.par_iter_mut().enumerate().try_for_each(|(idx, m)| -> Result<(), String> {
+                    m.attach_warmed(tables_ref).map_err(|e| e.to_string())?;
+                    if let Some(rc) = raw_configs.as_ref().and_then(|v| v.get(idx)) {
+                        load_relic_types(m, rc)?;
+                        if let Some(ids) = rc.get("talentResonances") {
+                            let ids: [i64; SEAT_COUNT] = serde_json::from_value(ids.clone())
+                                .map_err(|e| format!("configs[{idx}].talentResonances: {e}"))?;
+                            for (seat, id) in ids.into_iter().enumerate() {
+                                if id != 0 {
+                                    m.select_resonance(seat, id).map_err(|e| e.to_string())?;
+                                }
+                            }
+                        }
+                    }
                     if fitted_weights {
                         for p in m.pools.iter_mut().flatten() {
                             p.fitted_weights = true;
                         }
                     }
-                    // Optional per-match selections. Zero leaves the seat unchanged.
-                    if let Some(ids) = req["configs"][idx].get("talentResonances") {
-                        let ids: [i64; SEAT_COUNT] = serde_json::from_value(ids.clone())
-                            .map_err(|e| format!("configs[{idx}].talentResonances: {e}"))?;
-                        for (seat, id) in ids.into_iter().enumerate() {
-                            if id != 0 {
-                                m.select_resonance(seat, id).map_err(|e| e.to_string())?;
-                            }
-                        }
-                    }
                     m.ensure_windows();
-                }
-                let rows = ViewRows::for_policy(&batch, &req)?;
+                    Ok(())
+                })?;
+                let rows = ViewRows::for_policy_flag(&batch, env.policy_views == Some(true))?;
                 workspaces.insert(ws, batch);
                 rows.response(Receipt::Reset {})
             })().unwrap_or_else(|e| err_json(&e)),
-            Some("fork") => fork_workspace(&mut workspaces, &req).unwrap_or_else(|e| err_json(&e)),
+            Some("fork") => {
+                let req: serde_json::Value =
+                    serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
+                fork_workspace(&mut workspaces, &req).unwrap_or_else(|e| err_json(&e))
+            }
             Some("drop_workspace") => {
                 let dropped = workspaces.remove(&ws).is_some();
                 serde_json::json!({"ok": true, "workspace": ws, "dropped": dropped}).to_string()
@@ -575,8 +790,9 @@ fn serve(root: &str) -> Result<(), String> {
                         b: usize,
                         grid_a: Vec<i64>,
                     }
+                    let reqs_raw = env.requests.ok_or_else(|| "missing requests".to_string())?;
                     let reqs: Vec<DuelReq> =
-                        serde_json::from_value(req["requests"].clone()).map_err(|e| e.to_string())?;
+                        serde_json::from_str(reqs_raw.get()).map_err(|e| e.to_string())?;
                     let results: Vec<serde_json::Value> = reqs
                         .par_iter()
                         .map(|r| {
@@ -616,8 +832,9 @@ fn serve(root: &str) -> Result<(), String> {
                         payment_hint: bool,
                         beam_physique_weight: Option<f64>,
                     }
+                    let reqs_raw = env.requests.ok_or_else(|| "missing requests".to_string())?;
                     let reqs: Vec<BeamReq> =
-                        serde_json::from_value(req["requests"].clone()).map_err(|e| e.to_string())?;
+                        serde_json::from_str(reqs_raw.get()).map_err(|e| e.to_string())?;
                     let results: Vec<serde_json::Value> = reqs
                         .par_iter()
                         .map(|r| {
@@ -645,6 +862,8 @@ fn serve(root: &str) -> Result<(), String> {
                 }
             },
             Some("round_policies") | Some("batch_plan") => {
+                let req: serde_json::Value =
+                    serde_json::from_str(trimmed).map_err(|e| e.to_string())?;
                 match round_policies(workspaces.get_mut(&ws), &req) {
                     Ok(v) => v,
                     Err(e) => err_json(&e),
@@ -653,15 +872,15 @@ fn serve(root: &str) -> Result<(), String> {
             Some("round") => match workspaces.get_mut(&ws) {
                 None => err_json("round before reset"),
                 Some(batch) => {
-                    apply_puppet_overlays(batch, &req)?;
-                    let (capture_own_board, capture_public_boards) = capture_flags(&req);
-                    let plans =
-                        Vec::<Vec<SeatPlan>>::deserialize(&req["plans"]).map_err(|e| e.to_string())?;
+                    apply_puppet_overlays_raw(batch, env.puppet_overlays)?;
+                    let plans_raw = env.plans.ok_or_else(|| "missing plans".to_string())?;
+                    let plans: Vec<Vec<SeatPlan>> =
+                        serde_json::from_str(plans_raw.get()).map_err(|e| e.to_string())?;
                     let reports = batch
                         .play_round_batch_with_capture_options(
                             &plans,
-                            capture_own_board,
-                            capture_public_boards,
+                            env.capture_own_board.unwrap_or(false),
+                            env.capture_public_boards.unwrap_or(false),
                         )
                         .map_err(|e| e.to_string())?;
                     ViewRows::full(batch)?.response(Receipt::Round {
@@ -673,9 +892,10 @@ fn serve(root: &str) -> Result<(), String> {
             Some("begin_round") => match workspaces.get_mut(&ws) {
                 None => err_json("begin_round before reset"),
                 Some(batch) => {
-                    apply_puppet_overlays(batch, &req)?;
-                    let plans =
-                        Vec::<Vec<SeatPlan>>::deserialize(&req["plans"]).map_err(|e| e.to_string())?;
+                    apply_puppet_overlays_raw(batch, env.puppet_overlays)?;
+                    let plans_raw = env.plans.ok_or_else(|| "missing plans".to_string())?;
+                    let plans: Vec<Vec<SeatPlan>> =
+                        serde_json::from_str(plans_raw.get()).map_err(|e| e.to_string())?;
                     let executed = batch.begin_round_batch(&plans).map_err(|e| e.to_string())?;
                     ViewRows::full(batch)?.response(Receipt::Economy {
                         executed_replaces: &executed,
@@ -684,19 +904,19 @@ fn serve(root: &str) -> Result<(), String> {
             },
             Some("replace_wave") => match workspaces.get_mut(&ws) {
                 None => err_json("replace_wave before reset"),
-                Some(batch) => replace_wave(batch, &req).unwrap_or_else(|e| err_json(&e)),
+                Some(batch) => replace_wave_fast(batch, &env).unwrap_or_else(|e| err_json(&e)),
             },
             Some("finish_round") => match workspaces.get_mut(&ws) {
                 None => err_json("finish_round before reset"),
                 Some(batch) => {
-                    let (capture_own_board, capture_public_boards) = capture_flags(&req);
-                    let plans =
-                        Vec::<Vec<SeatPlan>>::deserialize(&req["plans"]).map_err(|e| e.to_string())?;
+                    let plans_raw = env.plans.ok_or_else(|| "missing plans".to_string())?;
+                    let plans: Vec<Vec<SeatPlan>> =
+                        serde_json::from_str(plans_raw.get()).map_err(|e| e.to_string())?;
                     let reports = batch
                         .finish_round_batch_with_capture_options(
                             &plans,
-                            capture_own_board,
-                            capture_public_boards,
+                            env.capture_own_board.unwrap_or(false),
+                            env.capture_public_boards.unwrap_or(false),
                         )
                         .map_err(|e| e.to_string())?;
                     ViewRows::full(batch)?.response(Receipt::Round {
@@ -707,12 +927,12 @@ fn serve(root: &str) -> Result<(), String> {
             },
             _ => err_json("unknown cmd"),
         };
-        writeln!(stdout, "{resp}").map_err(|e| e.to_string())?;
+        stdout.write_all(resp.as_bytes()).map_err(|e| e.to_string())?;
+        stdout.write_all(b"\n").map_err(|e| e.to_string())?;
         stdout.flush().map_err(|e| e.to_string())?;
     }
     Ok(())
 }
-
 /// Sample every seat plan from the sent population and play the round.
 /// `batch_plan` is an alias: plans are not returned, the round is.
 fn round_policies(

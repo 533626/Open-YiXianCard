@@ -29,7 +29,7 @@ fn entry(
     remaining: i64,
 ) -> crate::card_pool::PoolEntry {
     crate::card_pool::PoolEntry {
-        name: format!("c{card_id}"),
+        name: format!("c{card_id}").into(),
         card_id,
         sect,
         career,

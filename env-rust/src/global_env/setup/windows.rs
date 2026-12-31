@@ -74,23 +74,37 @@ impl MatchState {
     /// (CharacterConfig.talents[0]) and its first-round extra draws.
     /// Fixed opening grants are separate from the pooled draws.
     pub fn attach(&mut self, tables: &mut crate::tables::EnvTables) -> GlobalResult<()> {
+        tables.warm_season(self.config.season_mechanism)?;
+        self.attach_warmed(tables)
+    }
+
+    /// Parallel-safe variant of [`Self::attach`] requiring `tables.warm_season(season)` first.
+    pub fn attach_warmed(&mut self, tables: &crate::tables::EnvTables) -> GlobalResult<()> {
         self.cards = Some(std::sync::Arc::clone(&tables.cards));
         self.talents = Some(std::sync::Arc::clone(&tables.talents));
         self.levels = std::sync::Arc::clone(&tables.levels);
         let season = self.config.season_mechanism;
-        self.offers = Some(std::sync::Arc::clone(tables.offers_for(season)?));
+        let offers = tables.cached_offers(season).ok_or_else(|| {
+            GlobalError::InvalidConfig(format!("season {season} offers not warmed"))
+        })?;
+        self.offers = Some(std::sync::Arc::clone(offers));
         self.card_traits = std::sync::Arc::clone(&tables.card_traits);
         if season == XIAN_MO_SEASON_MECHANISM {
             self.xianmo = Some(std::sync::Arc::clone(&tables.xianmo));
         }
+        let tpl = tables.cached_pool_template(season).ok_or_else(|| {
+            GlobalError::InvalidConfig(format!("season {season} pool template not warmed"))
+        })?;
         let mut pools = Vec::with_capacity(SEAT_COUNT);
         let mut pool_templates = Vec::with_capacity(SEAT_COUNT);
         for seat in 0..SEAT_COUNT {
             let character = self.seats[seat].profile.character_id;
-            let tpl = tables.pool_template_for_season(character, season)?;
             let seed = stream_seed(self.config.seed, seat, 0, "pool");
-            pools.push(Some(tables.pool_for_season(character, seed, season)?));
-            pool_templates.push(Some(tpl));
+            let pool = tables.cached_pool_for_season(character, seed, season).ok_or_else(|| {
+                GlobalError::InvalidConfig(format!("season {season} pool not warmed"))
+            })?;
+            pools.push(Some(pool));
+            pool_templates.push(Some(std::sync::Arc::clone(&tpl)));
         }
         self.pools = pools;
         self.pool_templates = pool_templates;

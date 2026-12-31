@@ -307,6 +307,7 @@ pub(crate) struct ReplayPlayer {
     ronghui: mechanism_state::MechanismState<ReplayRonghuiState>,
     turn: ReplayTurnState,
     deck: ReplayDeckState,
+    hand_card_count: i64,
     prevention: ReplayPreventionState,
 }
 
@@ -405,7 +406,6 @@ struct ReplayPlayerIdentity {
     last_round_exp: i64,
     last_round_life: i64,
     talent_199_card_ids: Vec<i64>,
-    hand_card_count: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -621,7 +621,95 @@ struct ReplayAstrologyState {
     zi_mang_xing_bao: i64,
     lei_shan_er_du: i64,
     ling_yuan_wai_fang: i64,
-    star_slots: Vec<usize>,
+    star_slots: StarSlots,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct StarSlots {
+    slots: [usize; 8],
+    len: u8,
+}
+
+impl StarSlots {
+    #[inline]
+    pub(super) const fn initial() -> Self {
+        Self {
+            slots: [2, 5, 0, 0, 0, 0, 0, 0],
+            len: 2,
+        }
+    }
+
+    #[inline]
+    pub(super) fn push(&mut self, slot: usize) {
+        let idx = self.len as usize;
+        if idx < self.slots.len() {
+            self.slots[idx] = slot;
+            self.len += 1;
+        }
+    }
+
+    #[cfg(test)]
+    #[inline]
+    pub(super) fn clear(&mut self) {
+        self.len = 0;
+    }
+}
+
+impl std::ops::Deref for StarSlots {
+    type Target = [usize];
+    #[inline]
+    fn deref(&self) -> &[usize] {
+        &self.slots[..self.len as usize]
+    }
+}
+
+impl std::ops::DerefMut for StarSlots {
+    #[inline]
+    fn deref_mut(&mut self) -> &mut [usize] {
+        &mut self.slots[..self.len as usize]
+    }
+}
+
+impl PartialEq for StarSlots {
+    #[inline]
+    fn eq(&self, other: &Self) -> bool {
+        **self == **other
+    }
+}
+
+impl Eq for StarSlots {}
+
+impl PartialEq<Vec<usize>> for StarSlots {
+    #[inline]
+    fn eq(&self, other: &Vec<usize>) -> bool {
+        **self == other[..]
+    }
+}
+
+impl From<Vec<usize>> for StarSlots {
+    fn from(v: Vec<usize>) -> Self {
+        let mut out = Self::default();
+        for slot in v {
+            out.push(slot);
+        }
+        out
+    }
+}
+
+impl FromIterator<usize> for StarSlots {
+    fn from_iter<T: IntoIterator<Item = usize>>(iter: T) -> Self {
+        let mut out = Self::default();
+        for slot in iter {
+            out.push(slot);
+        }
+        out
+    }
+}
+
+impl std::fmt::Debug for StarSlots {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Debug::fmt(&**self, f)
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -989,7 +1077,7 @@ struct ReplayTurnState {
     guaranteed_wound: i64,
     next_card_anima_cost_reduction: i64,
     jump_to_previous_card: i64,
-    last_round_used_card_base_ids: Vec<i64>,
+    last_round_used_card_base_ids: std::sync::Arc<[i64]>,
 }
 
 #[derive(Debug)]
@@ -1034,7 +1122,7 @@ fn execute_replay_view<const OBSERVE: bool>(
     fixture: &crate::fixture::BattleFixtureView<'_>,
     observation_mode: ReplayObservationMode,
 ) -> std::result::Result<ExecutedReplay<OBSERVE>, BattleError> {
-    execute_replay_view_with_prefix(fixture, observation_mode, None)
+    execute_replay_view_inner(fixture, observation_mode, None, false)
 }
 
 fn execute_replay_view_with_prefix<const OBSERVE: bool>(
@@ -1042,9 +1130,22 @@ fn execute_replay_view_with_prefix<const OBSERVE: bool>(
     observation_mode: ReplayObservationMode,
     blocked_prefix: Option<&mut Vec<ReplayDetailedEvent>>,
 ) -> std::result::Result<ExecutedReplay<OBSERVE>, BattleError> {
+    execute_replay_view_inner(fixture, observation_mode, blocked_prefix, false)
+}
+
+fn execute_replay_view_inner<const OBSERVE: bool>(
+    fixture: &crate::fixture::BattleFixtureView<'_>,
+    observation_mode: ReplayObservationMode,
+    blocked_prefix: Option<&mut Vec<ReplayDetailedEvent>>,
+    track_payment: bool,
+) -> std::result::Result<ExecutedReplay<OBSERVE>, BattleError> {
     reject_perturbations_outside_analysis(fixture, observation_mode)?;
-    let mut state =
-        ReplayState::<OBSERVE>::from_fixture_view_with_mode(fixture, true, observation_mode)?;
+    let mut state = ReplayState::<OBSERVE>::from_fixture_view_with_mode_and_payment(
+        fixture,
+        true,
+        observation_mode,
+        track_payment,
+    )?;
     state.observation.mode = observation_mode;
     state.record_event(
         ReplayEventKind::BattleStart,
@@ -1137,9 +1238,13 @@ pub fn run_paid_replay(
     }
     view.fallback_seed_override = fallback_seed;
     view.capture_decision_events = false;
-    execute_replay_view::<false>(&view, ReplayObservationMode::None)
+    execute_replay_view_inner::<false>(&view, ReplayObservationMode::None, None, true)
         .map(|execution| {
-            let independent = !execution.state.payment_read.load(std::sync::atomic::Ordering::Relaxed)
+            let independent = !execution
+                .state
+                .payment_read
+                .as_ref()
+                .is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
                 && [&base.players.p1, &base.players.p2].iter().all(|p| {
                     p.fate_strategies.is_empty() && p.xian_mo_strategies.is_empty()
                 })
@@ -1147,6 +1252,346 @@ pub fn run_paid_replay(
             (execution.summary, independent)
         })
         .map_err(EngineError::Battle)
+}
+
+struct FrozenPlayer(ReplayPlayer);
+
+// SAFETY: FrozenPlayer is only constructed after warming all interior-mutable Cell caches
+// (RuntimeIdentity, MechanismState, ReplaySlots) and is never mutated or queried through
+// caching accessors afterwards; only Clone (pure Copy reads of warmed Cells) is called.
+unsafe impl Sync for FrozenPlayer {}
+
+/// Pre-prepared P1 pool cards shared across all opponents/sides for a single seat.
+pub struct PreparedP1CardTable {
+    entries: Vec<(i64, RuntimeCard)>,
+}
+
+impl PreparedP1CardTable {
+    pub fn new(p1_fixture: &crate::fixture::FixturePlayer, pool_card_ids: &[i64]) -> Self {
+        let mut uniq: Vec<i64> = Vec::with_capacity(pool_card_ids.len() + 1);
+        uniq.push(0);
+        uniq.extend_from_slice(pool_card_ids);
+        uniq.sort_unstable();
+        uniq.dedup();
+        let mut entries = Vec::with_capacity(uniq.len());
+        let p1_view = crate::fixture::FixturePlayerView::from(p1_fixture);
+        for cid in uniq {
+            if let Some(def) = original_config::original_card_definition(cid) {
+                let prepared = player::prepare_fixture_deck_card(
+                    &p1_view,
+                    &[],
+                    PlayerSide::P1,
+                    0,
+                    def,
+                );
+                entries.push((cid, prepared.into()));
+            }
+        }
+        Self { entries }
+    }
+
+    #[inline]
+    fn get(&self, cid: i64) -> Option<&RuntimeCard> {
+        self.entries
+            .binary_search_by_key(&cid, |&(id, _)| id)
+            .ok()
+            .map(|idx| &self.entries[idx].1)
+    }
+}
+
+/// Pre-built duel template for evaluating many candidate P1 decks against a fixed opponent
+/// and first-player side without rebuilding P2, identities, or card lookups.
+pub struct PreparedP1DeckTemplate {
+    base: BattleFixture,
+    p1_base: FrozenPlayer,
+    p2: FrozenPlayer,
+    p1_has_talent_52: bool,
+    p1_has_fate_120: bool,
+    has_historical_overrides: bool,
+    battle_round: Option<i64>,
+    ranked_server_rules: bool,
+    ranked_hexagram_protocol: crate::fixture::RankedHexagramProtocol,
+    max_actor_turns: i64,
+    synthetic_decision_seed: Option<u32>,
+    synthetic_decision_sides: Vec<PlayerSide>,
+    synthetic_decision_fallback_seed: Option<u32>,
+    robust_decisions: bool,
+}
+
+impl PreparedP1DeckTemplate {
+    pub fn new(base: BattleFixture) -> Result<Self> {
+        let view = crate::fixture::BattleFixtureView::new(&base);
+        reject_perturbations_outside_analysis(&view, ReplayObservationMode::None)
+            .map_err(EngineError::Battle)?;
+        if let Some(error) = xian_mo::unimplemented_xian_mo_strategy(&view) {
+            return Err(EngineError::Battle(error));
+        }
+        if base
+            .source
+            .as_ref()
+            .and_then(|source| source.synthetic_hand_counts)
+            .is_some()
+        {
+            return Err(EngineError::Battle(BattleError::Invariant {
+                message: "PreparedP1DeckTemplate does not support syntheticHandCounts".into(),
+            }));
+        }
+        let p1_base = ReplayPlayer::from_fixture_view(
+            PlayerSide::P1,
+            &view.players.p1,
+            &view.historical_card_overrides,
+        );
+        let p2 = ReplayPlayer::from_fixture_view(
+            PlayerSide::P2,
+            &view.players.p2,
+            &view.historical_card_overrides,
+        );
+        Self::warm_player(&p1_base);
+        Self::warm_player(&p2);
+        let p1_has_talent_52 = base.players.p1.talents.contains(&52);
+        let p1_has_fate_120 = base.players.p1.fate_strategies.contains(&120);
+        let has_historical_overrides = !base.historical_card_overrides.is_empty();
+        let battle_round = base.source.as_ref().and_then(|source| source.round);
+        let ranked_server_rules = base
+            .source
+            .as_ref()
+            .is_some_and(|source| source.ranked_server_rules && source.game_mode == Some(3));
+        let ranked_hexagram_protocol = base
+            .source
+            .as_ref()
+            .and_then(|s| s.ranked_hexagram_protocol)
+            .unwrap_or(crate::fixture::RankedHexagramProtocol::Current);
+        let max_actor_turns = base.max_actor_turns.unwrap_or(DEFAULT_MAX_ACTOR_TURNS);
+        let synthetic_decision_seed = base
+            .source
+            .as_ref()
+            .and_then(|source| source.synthetic_decision_seed);
+        let synthetic_decision_sides = base
+            .source
+            .as_ref()
+            .map(|source| source.synthetic_decision_sides.clone())
+            .unwrap_or_default();
+        let synthetic_decision_fallback_seed = base
+            .source
+            .as_ref()
+            .and_then(|source| source.synthetic_decision_fallback_seed);
+        let robust_decisions = base
+            .source
+            .as_ref()
+            .is_some_and(|source| source.robust_decisions);
+        Ok(Self {
+            base,
+            p1_base: FrozenPlayer(p1_base),
+            p2: FrozenPlayer(p2),
+            p1_has_talent_52,
+            p1_has_fate_120,
+            has_historical_overrides,
+            battle_round,
+            ranked_server_rules,
+            ranked_hexagram_protocol,
+            max_actor_turns,
+            synthetic_decision_seed,
+            synthetic_decision_sides,
+            synthetic_decision_fallback_seed,
+            robust_decisions,
+        })
+    }
+
+    fn warm_player(player: &ReplayPlayer) {
+        let _ = player.identity.mechanisms();
+        let _ = player.sword.is_nondefault();
+        let _ = player.elements.is_nondefault();
+        let _ = player.formations.is_nondefault();
+        let _ = player.beng.is_nondefault();
+        let _ = player.music.is_nondefault();
+        let _ = player.astrology.is_nondefault();
+        let _ = player.fate.is_nondefault();
+        let _ = player.chance.is_nondefault();
+        let _ = player.dream_mirage.is_nondefault();
+        let _ = player.mirage_ronghui.is_nondefault();
+        let _ = player.ronghui.is_nondefault();
+        player.deck.slots.warm();
+    }
+
+    fn resolve_p1_slot(
+        &self,
+        view: &crate::fixture::BattleFixtureView<'_>,
+        card_table: Option<&PreparedP1CardTable>,
+        slot_index: usize,
+        active_slot_count: usize,
+        cid: i64,
+    ) -> Result<ReplayCardSlot> {
+        let slot_independent = !self.p1_has_talent_52
+            && !(self.p1_has_fate_120 && active_slot_count >= 8 && slot_index == 7)
+            && !self.has_historical_overrides;
+        if slot_independent {
+            if let Some(card) = card_table.and_then(|t| t.get(cid)) {
+                return Ok(ReplayCardSlot {
+                    permanent_id: cid,
+                    card: card.clone(),
+                    skipped: false,
+                    used: false,
+                });
+            }
+        }
+        let def = original_config::original_card_definition(cid).ok_or_else(|| {
+            EngineError::Battle(BattleError::Invariant {
+                message: format!("no battle definition for card {cid}"),
+            })
+        })?;
+        let prepared = player::prepare_fixture_deck_card(
+            &view.players.p1,
+            &view.historical_card_overrides,
+            PlayerSide::P1,
+            slot_index,
+            def,
+        );
+        Ok(ReplayCardSlot {
+            permanent_id: cid,
+            card: prepared.into(),
+            skipped: false,
+            used: false,
+        })
+    }
+
+    pub fn run_p1_deck_ids(
+        &self,
+        p1_card_ids: &[i64],
+        p1_hand: Option<&[i64]>,
+        card_table: Option<&PreparedP1CardTable>,
+    ) -> Result<ReplaySummary> {
+        thread_local! {
+            static STATE_SCRATCH: std::cell::RefCell<Option<Box<ReplayState<false>>>> =
+                const { std::cell::RefCell::new(None) };
+        }
+        let mut view = crate::fixture::BattleFixtureView::with_players(
+            &self.base,
+            &self.base.players.p1,
+            &self.base.players.p2,
+            self.base.first_player_side,
+        );
+        view.players.p1.active_slot_count = p1_card_ids.len().max(1);
+        if let Some(hand) = p1_hand {
+            view.players.p1.hand_cards = hand;
+        }
+        view.capture_decision_events = false;
+
+        STATE_SCRATCH.with(|cell| {
+            let mut slot_opt = cell.borrow_mut();
+            let (
+                mut p1_slots_buf,
+                p2_slots_buf,
+                mut p1_queue_buf,
+                mut p2_queue_buf,
+                mut p1_hand_buf,
+                mut p2_hand_buf,
+            ) = if let Some(prev) = slot_opt.as_mut() {
+                (
+                    std::mem::take(&mut prev.p1.deck.slots).into_vec(),
+                    std::mem::take(&mut prev.p2.deck.slots).into_vec(),
+                    std::mem::take(&mut prev.p1.deck.queue),
+                    std::mem::take(&mut prev.p2.deck.queue),
+                    std::mem::take(&mut prev.initial_hand_card_ids[0]),
+                    std::mem::take(&mut prev.initial_hand_card_ids[1]),
+                )
+            } else {
+                (
+                    Vec::with_capacity(8),
+                    Vec::with_capacity(8),
+                    Vec::with_capacity(8),
+                    Vec::with_capacity(8),
+                    Vec::new(),
+                    Vec::new(),
+                )
+            };
+
+            let active_slot_count = p1_card_ids.len().max(1);
+            p1_slots_buf.clear();
+            for (slot_index, &cid) in p1_card_ids.iter().enumerate() {
+                p1_slots_buf.push(self.resolve_p1_slot(
+                    &view,
+                    card_table,
+                    slot_index,
+                    active_slot_count,
+                    cid,
+                )?);
+            }
+            p1_queue_buf.clear();
+            p1_queue_buf.extend(0..active_slot_count);
+
+            let mut p1 = self.p1_base.0.clone_with_deck(ReplayDeckState {
+                slots: p1_slots_buf.into(),
+                queue: p1_queue_buf,
+                active_slot_count,
+            });
+            p1.hand_card_count = view.players.p1.hand_cards.len() as i64;
+
+            p2_queue_buf.clear();
+            p2_queue_buf.extend_from_slice(&self.p2.0.deck.queue);
+            let p2 = self.p2.0.clone_with_deck(ReplayDeckState {
+                slots: self.p2.0.deck.slots.clone_into(p2_slots_buf),
+                queue: p2_queue_buf,
+                active_slot_count: self.p2.0.deck.active_slot_count,
+            });
+
+            p1_hand_buf.clear();
+            p1_hand_buf.extend_from_slice(view.players.p1.hand_cards);
+            p2_hand_buf.clear();
+            p2_hand_buf.extend_from_slice(view.players.p2.hand_cards);
+
+            let fresh = ReplayState::<false> {
+                p1,
+                p2,
+                first_player: self.base.first_player_side,
+                battle_round: self.battle_round,
+                ranked_server_rules: self.ranked_server_rules,
+                ranked_hexagram_protocol: self.ranked_hexagram_protocol,
+                current_actor: self.base.first_player_side,
+                actor_turn: 0,
+                max_actor_turns: self.max_actor_turns,
+                decision_tape: self.base.decision_tape.clone(),
+                random_fallback_tape: self.base.random_fallback_tape.clone(),
+                payment_read: None,
+                initial_hand_card_ids: [p1_hand_buf, p2_hand_buf],
+                synthetic_decision_seed: self.synthetic_decision_seed,
+                synthetic_decision_sides: self.synthetic_decision_sides.clone(),
+                synthetic_decision_fallback_seed: self.synthetic_decision_fallback_seed,
+                robust_decisions: self.robust_decisions,
+                decision_occurrence: 0,
+                card_execution_occurrence: 0,
+                current_card_execution: None,
+                decision_events: Vec::new(),
+                capture_decision_events: false,
+                uncaptured_synthetic_seeds: Vec::new(),
+                effect_invocation_stack: Vec::new(),
+                attribution_block: None,
+                fail_on_missing_decision: true,
+                evaluation_error: None,
+                observation: ReplayObservationRuntime::default(),
+                termination_cause: None,
+                completed_checkpoint_count: 0,
+                active_mechanisms: ActiveMechanisms::NONE,
+            };
+            let state = if let Some(boxed) = slot_opt.as_mut() {
+                **boxed = fresh;
+                boxed
+            } else {
+                slot_opt.insert(Box::new(fresh))
+            };
+            state.refresh_active_mechanisms();
+            state
+                .apply_battle_start_phase(&view)
+                .map_err(EngineError::Battle)?;
+            if let Some(error) = state.evaluation_error.take() {
+                return Err(EngineError::Battle(error));
+            }
+            let summary = state.run(&view);
+            if let Some(error) = state.evaluation_error.take() {
+                return Err(EngineError::Battle(error));
+            }
+            Ok(summary)
+        })
+    }
 }
 
 pub fn run_replay_fixture_with_events(fixture: &BattleFixture) -> Result<ReplayRun> {

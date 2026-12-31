@@ -345,6 +345,7 @@ fn settle_side_doubled(
         end_physique: 0,
         physique_cap_gain: 0,
         permanent_changes: Vec::new(),
+        end_deck_ids: Vec::new(),
     }
 }
 
@@ -360,7 +361,7 @@ fn executed_rewards_pay_once_and_mouse_never_downgrades_the_draw() {
     m.cards = Some(settle_table().into());
     let sect = m.seats[0].profile.character_id / 1_000_000;
     let card = |id: i64, realm, sect| PoolEntry {
-        name: id.to_string(), card_id: id, min_realm: realm,
+        name: id.to_string().into(), card_id: id, min_realm: realm,
         sect: Some(sect), career: None, remaining: 1, owner: None,
     };
     m.pools = vec![Some(CardPool::from_entries(vec![
@@ -479,7 +480,7 @@ fn element_field_prefers_first_element_then_spends_only_eligible_stock() {
     m.seats[0].hand = vec![10_202];
     m.seats[0].exp = 10;
     let entry = |card_id: i64, min_realm: i64| crate::card_pool::PoolEntry {
-        name: card_id.to_string(), card_id, sect: Some(3), career: None,
+        name: card_id.to_string().into(), card_id, sect: Some(3), career: None,
         min_realm, remaining: 1, owner: None,
     };
     m.pools = vec![Some(crate::card_pool::CardPool::from_entries(vec![
@@ -1168,7 +1169,7 @@ fn fork_samples_hand_without_front_thinning_visible_cards() {
     m.seats[1].hand = vec![b];
     let entries = [(a, 2), (b, 1)]
         .map(|(card_id, remaining)| crate::card_pool::PoolEntry {
-            name: card_id.to_string(),
+            name: card_id.to_string().into(),
             card_id,
             sect: Some(2),
             career: None,
@@ -1692,4 +1693,53 @@ fn physique_cap_battle_intent_carries_207_and_7150_without_changing_ghost() {
         m.apply_battle_end_intents(0, side, false);
         assert_eq!(m.seats[0].perms["10024"], 50 + expected);
     }
+}
+
+#[test]
+fn battle_end_intents_still_pay_exp_and_grant_for_seat_eliminated_in_battle() {
+    let mut m = MatchState::new(config(900015)).unwrap();
+    m.cards = Some(settle_table().into());
+    m.seats[0].eliminated = true;
+    m.seats[0].exp = 80;
+    m.seats[0].grid = vec![9_000_015, 0, 0];
+    let hand_before = m.seats[0].hand.len();
+    let side = settle_side(vec![(9_000_015, 1)], 0);
+    m.apply_battle_end_intents(0, &side, false);
+    assert_eq!(m.seats[0].exp, 79);
+    assert_eq!(m.seats[0].hand.len(), hand_before + 1);
+}
+
+#[test]
+fn plan_settle_uses_end_deck_ids_for_in_battle_upgraded_unplayed_space_field() {
+    let table = settle_table();
+    let mut side = settle_side(vec![], 0);
+    // Pre-battle grid holds two 1-star 9000015 (gain 1 each), but 1009 upgraded
+    // the back 2 slots to 3-star 9020015 (gain 2 each) and neither was played.
+    side.end_deck_ids = vec![19, 0, 0, 0, 0, 0, 9_020_015, 9_020_015];
+    let plan = MatchState::plan_settle(
+        Some(&table),
+        &[19, 0, 0, 0, 0, 0, 9_000_015, 9_000_015],
+        &side,
+    );
+    assert_eq!(plan.grants, 4);
+    assert_eq!(plan.exp_pay, 4);
+}
+
+#[test]
+fn hydrate_talent_temp_datas_prevents_spent_talent_27_from_retriggering() {
+    let mut m = MatchState::new(config(270350)).unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let tables = crate::tables::EnvTables::load_fixed(root).unwrap();
+    m.cards = Some(tables.cards.clone());
+    m.talents = Some(tables.talents.clone());
+    m.seats[0].talents = vec![27];
+    m.seats[0].life = 4;
+    m.seats[0].grid = vec![1_000_064, 350];
+    let mut temp = std::collections::BTreeMap::new();
+    temp.insert("27".into(), 0);
+    m.hydrate_talent_temp_datas(0, &temp);
+    assert!(m.seats[0].talent_27_upgraded);
+    m.apply_win(0, Some(4), None);
+    // Talent 27 was already spent (temp["27"] == 0), so 1000064 stays 1-star for 350.
+    assert_eq!(m.seats[0].grid[0], 1_000_064);
 }

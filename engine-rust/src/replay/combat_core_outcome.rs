@@ -113,6 +113,13 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     })
                     .collect()
             },
+            end_deck_ids: actor
+                .deck
+                .slots
+                .iter()
+                .take(actor.deck.active_slot_count)
+                .map(|slot| slot.card.id)
+                .collect(),
         }
     }
 
