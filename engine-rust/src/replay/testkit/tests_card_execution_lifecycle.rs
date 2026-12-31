@@ -738,7 +738,7 @@ fn temporary_effect_restores_outer_context_and_clears_shared_attack_window() {
     assert_eq!(state.active_effect_attacks(), 0);
     assert_eq!(state.p1.deck.slots[0].card.id, outer_effect.id);
     assert_eq!(outer_frame.physical.card.card_id, outer.id);
-    assert!(state.p1.deck.slots[0].used);
+    assert!(!state.p1.deck.slots[0].used);
     assert_eq!(state.active_effect_frame(), Some(&outer_frame));
     assert!(state.p1.fate.rear_move_succeeded);
 

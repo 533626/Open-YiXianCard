@@ -648,7 +648,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                         // reflect damage, so applying this before water changes
                         // which defense absorbs the hit.
                         state.apply_mirage_water_defense_after_turn_end_water_damage(actor_side);
-                        if state.actor(actor_side).identity.xian_mo_strategies.contains(&7138) {
+                        if state.is_xian_mo_effective(actor_side, 7138, 11) {
                             let water = state.actor(actor_side).elements.water_momentum.max(0);
                             let defense = water / 2;
                             if defense > 0 {

@@ -796,7 +796,7 @@ fn batch3_23039_and_4045_via_steps() {
         let hand0 = m.seats[0].hand.len();
         m.step(0, GlobalAction::SelectTalent { choice_index: 0 }).unwrap();
         assert_eq!(m.seats[0].level, 2);
-        assert_eq!(m.seats[0].exp, 8);
+        assert_eq!(m.seats[0].exp, 7);
         let new_cards = &m.seats[0].hand[hand0..];
         let ct = m.cards.as_ref().unwrap();
         assert!(

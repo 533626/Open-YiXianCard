@@ -538,7 +538,7 @@ fn talent_hook_landings_and_2013_selectable() {
             None,
         )
         .unwrap();
-        assert_eq!(chance, 6, "23044 landing +3 chance");
+        assert_eq!(chance, 8, "23044 landing +5 chance");
     }
     // 2013 selects cleanly; its use is step-level (physique in
     // `global_env`, `step_2013_physique_use`), so `apply_use`

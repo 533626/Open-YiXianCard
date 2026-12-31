@@ -510,7 +510,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                     }
                 }
                 13004 => {
-                    let amount = actor.turn.lose_hp_count * 20 / 100;
+                    let amount = actor.turn.lose_hp_count * 25 / 100;
                     if amount > 0 {
                         self.modify_actor_max_hp(actor_side, amount);
                         self.modify_actor_hp(actor_side, amount, false, false);
@@ -528,7 +528,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                     self.actor_mut(target).fate.next_card_downgrade += 1;
                 }
                 13009 => {
-                    self.gain_defense(actor_side, 6);
+                    self.gain_defense(actor_side, 10);
                     self.actor_mut(actor_side).sword.water_month_sword_formation += 2;
                 }
                 13010 => {

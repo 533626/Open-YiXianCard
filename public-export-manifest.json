@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "type": "open-yixiancard-public-export",
-  "sourceCommit": "6a345d18b8a741e9daf35dcbe62d989569c8dc62",
-  "sourceTree": "7a7074d077701d2e4a59a8e01b7e74fe77444c38",
+  "sourceCommit": "0c0071f4fca8016f98357faebd02f6aa3be01e7a",
+  "sourceTree": "0cbfff15ef870745374f31313fb60d0fd8203eac",
   "files": [
     {
       "path": ".gitattributes",
@@ -37,8 +37,8 @@
     {
       "path": "README.md",
       "mode": "100644",
-      "bytes": 4651,
-      "sha256": "91787c4a2a9bb767edc1467201f30e6d057c339dc3908fc72725c1dcb28c1395"
+      "bytes": 3989,
+      "sha256": "c59e4e9dbf70fde103ef532ca5b06832ad208b3ee492cce9a285b0bc21367ca9"
     },
     {
       "path": "engine-rust/Cargo.lock",
@@ -68,7 +68,7 @@
       "path": "engine-rust/data/xian-mo-battle-strategies.json",
       "mode": "100644",
       "bytes": 34465,
-      "sha256": "a3ec4b14d749e28b66f6969b2adcdf09f6f5b36be5eb4bee06df796628989889"
+      "sha256": "2c8a48c64bf89c4223ba3883bdac7152aea77934d44795c7900b9eb35f3fb110"
     },
     {
       "path": "engine-rust/formal/battle-lifecycle/BattleLifecycle.cfg",
@@ -211,8 +211,8 @@
     {
       "path": "engine-rust/src/replay/body.rs",
       "mode": "100644",
-      "bytes": 40017,
-      "sha256": "9cb406cdddeeac20d0730a4a176e554d7db2edce7652915c337dc9b356c2b66d",
+      "bytes": 39671,
+      "sha256": "6854266950951f55fba505276d010e7969ad8e6b250f5b56fc4b8687b00d8531",
       "redactions": {
         "record-digest": 5
       }
@@ -274,8 +274,8 @@
     {
       "path": "engine-rust/src/replay/cards_missing.rs",
       "mode": "100644",
-      "bytes": 78865,
-      "sha256": "cdcd16549feaf0c669a79130a56941613d8b9ef2792c3ab45dc94d44b99b290d",
+      "bytes": 78765,
+      "sha256": "39bbf716a065dae53d26a9f04f13cfaa54ad568a9d65f6abfe619b1e7b8562c0",
       "redactions": {
         "record-digest": 7
       }
@@ -313,8 +313,8 @@
     {
       "path": "engine-rust/src/replay/combat.rs",
       "mode": "100644",
-      "bytes": 49241,
-      "sha256": "6555cc233730399145c9f2e5c1c0380bd478f86c48c580571fc4c600be49e4e6",
+      "bytes": 49242,
+      "sha256": "739383bcf84ebb54e6db348cb0f455980e7dd8ab85330dcbec60b611b9a6f6ca",
       "redactions": {
         "record-digest": 5
       }
@@ -322,8 +322,8 @@
     {
       "path": "engine-rust/src/replay/combat_core.rs",
       "mode": "100644",
-      "bytes": 42517,
-      "sha256": "1add3e62f46f3a29ca590e2aaea042aa3479410fc143f4ae73d904e670811e83",
+      "bytes": 42518,
+      "sha256": "7ca4d78e82d00523d8bf4864198338ee527934f1abaceb79dc5a8fd58682f40b",
       "redactions": {
         "record-digest": 15
       }
@@ -379,8 +379,8 @@
     {
       "path": "engine-rust/src/replay/effect_invocation.rs",
       "mode": "100644",
-      "bytes": 26829,
-      "sha256": "4dde0d2c9b0e16280126526fd790857e90703eac05421b18f41ec8b14560ff37"
+      "bytes": 26715,
+      "sha256": "cae0e997cc92aeb9a3d6833ab76bbfdc7c6dcc805dcd58ccdaac6c436d01316f"
     },
     {
       "path": "engine-rust/src/replay/elements.rs",
@@ -416,7 +416,7 @@
       "path": "engine-rust/src/replay/fate_strategy.rs",
       "mode": "100644",
       "bytes": 20293,
-      "sha256": "23d3b946364330b948b78f7edd4e6f1718a5ba1d88f47c8573868613fbe02759",
+      "sha256": "85d570de9f7798df8c843678b6761efbc5eb51fde62e6419a5877b696f870117",
       "redactions": {
         "record-digest": 1
       }
@@ -441,7 +441,7 @@
       "path": "engine-rust/src/replay/flow_card_effect.rs",
       "mode": "100644",
       "bytes": 57860,
-      "sha256": "dbc76c7d4ab242a94eeefc43f51c90beca175513179d57a85ddeb994fa3df3af",
+      "sha256": "17ab898af2f95c252f3ccbf642ee0223b350d4f3806d269243ed08de43d52f1e",
       "redactions": {
         "record-digest": 5
       }
@@ -503,8 +503,8 @@
     {
       "path": "engine-rust/src/replay/flow_turns.rs",
       "mode": "100644",
-      "bytes": 44048,
-      "sha256": "60590442fe6d1d14a3323fe402ab2440ea6a7a354cbef63dd64800e4af76bd20",
+      "bytes": 44029,
+      "sha256": "c12ddc9d43e3dfccf242a95c90af2237509fbad1e9197716b129747c8f14849a",
       "redactions": {
         "record-digest": 5
       }
@@ -588,7 +588,7 @@
       "path": "engine-rust/src/replay/player.rs",
       "mode": "100644",
       "bytes": 49262,
-      "sha256": "f644f9d9f305a6b2653502028a318eecee86fab5658afe17671d082f6227b1af",
+      "sha256": "fed246982efbcf7f8d56ae201b1b48e62bf927e6bb4f27c10f9dd6cf9b36645b",
       "redactions": {
         "record-digest": 3
       }
@@ -612,7 +612,7 @@
       "path": "engine-rust/src/replay/resources.rs",
       "mode": "100644",
       "bytes": 46649,
-      "sha256": "6d0915f3b35dbbee2b2ba25b719bbf2ea74f43b7bafa1a4b5d1a1b6aa72f6153",
+      "sha256": "1259f1e93f5f98a3564ac6a709b6200248ab27f99d30c2835a9fd407981ce2d9",
       "redactions": {
         "record-digest": 5
       }
@@ -720,8 +720,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_actual_damage_carry.rs",
       "mode": "100644",
-      "bytes": 10774,
-      "sha256": "464e2860b40b29b150830a2e68fab43fdf95b3dff629031c453ddc0497494adf",
+      "bytes": 10773,
+      "sha256": "614996c9b9e1f46bcde6a2a5f35df7e6e408b1b8068ee0fff377241bcdbb8896",
       "redactions": {
         "record-digest": 1
       }
@@ -816,8 +816,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_09_season.rs",
       "mode": "100644",
-      "bytes": 62713,
-      "sha256": "bafbe98d76bab6a695ba8a83bc19f99cac9c6ca2f78f16ebbadcafd2b68298da",
+      "bytes": 62714,
+      "sha256": "1d15714b2d1c8fd1898ce1280621e9a2f0b0c4241f061f8d3aaa8bddb2add287",
       "redactions": {
         "record-digest": 3
       }
@@ -825,14 +825,14 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_09_season/held_strategies.rs",
       "mode": "100644",
-      "bytes": 29045,
-      "sha256": "7545044db852620e282e91021ef59134183bdc7b0db32d70d4a3ae1d78abffe4"
+      "bytes": 29046,
+      "sha256": "1c91a14afca8e7582ef7e81e742991fc2698d3e788243bed10175f97bb90a1ae"
     },
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_09_season/late_xian_mo.rs",
       "mode": "100644",
-      "bytes": 23921,
-      "sha256": "b4e912ea4ea00f486de7a58c1e32ed6b57ccdc0466bb5dc2f3ae4ae9fa31c2c1"
+      "bytes": 23925,
+      "sha256": "60c6779232715fddfbbefb3d8440aa5b1f4b0853563d34cd6876e745e490f59e"
     },
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_09_season/zongzi.rs",
@@ -843,8 +843,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_10_rotation.rs",
       "mode": "100644",
-      "bytes": 54145,
-      "sha256": "497833348b4402b29c550fb39eebb8e9ee402936827a550ff0390a796a384055",
+      "bytes": 54181,
+      "sha256": "ec010b9d09afa3bc43fb3a398afdc74b3524cb37e7c61d9d8c0ef64b0285432f",
       "redactions": {
         "mirror-session": 2,
         "record-digest": 26,
@@ -854,8 +854,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_build_2026_10_rotation/card_effects.rs",
       "mode": "100644",
-      "bytes": 30539,
-      "sha256": "d72a8df56e809b6ee1ca66c11f6d701072f32c5ad15ac59bc01922f856dcd3f5",
+      "bytes": 30540,
+      "sha256": "e6ccf3b228c82161b4ded33d243040159926e1e9b5ba4bf3827bc7d40ddadc84",
       "redactions": {
         "record-digest": 7
       }
@@ -890,8 +890,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_card_execution_lifecycle.rs",
       "mode": "100644",
-      "bytes": 33590,
-      "sha256": "42d1e6a727034bb0144a23607bee44a1005e80c6dd6ed662123916bfba6e338f"
+      "bytes": 33591,
+      "sha256": "430846c44b13d453fa34813a502854c2c3039a29337f6be78436e67111e903be"
     },
     {
       "path": "engine-rust/src/replay/testkit/tests_chance.rs",
@@ -951,8 +951,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_invocation_frames.rs",
       "mode": "100644",
-      "bytes": 22244,
-      "sha256": "6cd3f5db8e273877ef822249f6fa3cac0077930a40162c4a1a14af7d81ae7509",
+      "bytes": 22245,
+      "sha256": "f79edf41a31a9099cd5a8147db8405172dd33d6b4a60033d5af6779eb63bb19a",
       "redactions": {
         "record-digest": 1
       }
@@ -1000,8 +1000,8 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_ranked_server.rs",
       "mode": "100644",
-      "bytes": 21547,
-      "sha256": "9a12ca15979d071ad423b875d3a3e57396a4361ca965a0c87b923d65a60f299c"
+      "bytes": 21606,
+      "sha256": "071a256508e53a90cd1fee4941f8f89d2a2c271b2da75f9702beb218b27b1228"
     },
     {
       "path": "engine-rust/src/replay/testkit/tests_refine_products.rs",
@@ -1105,14 +1105,14 @@
     {
       "path": "engine-rust/src/replay/testkit/tests_synthetic_oracle_waves018_019.rs",
       "mode": "100644",
-      "bytes": 8880,
-      "sha256": "884c4bda771a1cdd060aede4217cd73fbf61ba42ace1157c65a4df0e4fb04533"
+      "bytes": 8881,
+      "sha256": "7482919504864cb037c14cb6d4a309c9e67efe8aa3900868223dedcfefad73d5"
     },
     {
       "path": "engine-rust/src/replay/testkit/tests_synthetic_oracle_waves020_021.rs",
       "mode": "100644",
-      "bytes": 19704,
-      "sha256": "6f716c0fb28eb1724f17a41634ccb0b5089966332113718efabefee7d20351c6",
+      "bytes": 19707,
+      "sha256": "6f31a311b6bda6739a4ce20d18870bac9fd2633172de9c1b961070dc66e2ab45",
       "redactions": {
         "record-digest": 2
       }
@@ -1177,8 +1177,8 @@
     {
       "path": "engine-rust/src/replay/xian_mo.rs",
       "mode": "100644",
-      "bytes": 51004,
-      "sha256": "c272c67388050f0273fd2c38173ca2247e4d36996296dcdf2649a76b7f9aae08",
+      "bytes": 50980,
+      "sha256": "ca0af0c1322fe45a2cc69a021ff4fa643561a9908f3570ae208b7a1851ced093",
       "redactions": {
         "mirror-session": 3,
         "record-digest": 5,
@@ -1188,14 +1188,14 @@
     {
       "path": "engine-rust/src/replay/xian_mo_310xx.rs",
       "mode": "100644",
-      "bytes": 23299,
-      "sha256": "67057c4072d21f74bf32cb1c061d667d3d54e8819549caab3b8283494fd52aee"
+      "bytes": 23115,
+      "sha256": "9e34776b8fdcbfae2c4a853d1373ea452d28294b414ab56a96ac5f6217e47250"
     },
     {
       "path": "engine-rust/src/replay/xian_mo_play.rs",
       "mode": "100644",
-      "bytes": 23893,
-      "sha256": "6faa9bb1ab10e46374f2305dd55fe144f43529b20c3860728150968450341925",
+      "bytes": 23894,
+      "sha256": "30ab0ee642b59305569f3e3ee6aeed84b6c00c0a713cda9f3c95b88114a05e4b",
       "redactions": {
         "record-digest": 2
       }
@@ -1288,19 +1288,19 @@
       "path": "env-rust/data/XianMoNpcConfig.json",
       "mode": "100644",
       "bytes": 4299,
-      "sha256": "e3c865e8cf480ade7f0105db4845185a15267cc5e6d210e57d384023d06575aa"
+      "sha256": "5a47dd664a048c750a3d6367a1830e7e57fb5c1d3252962636585e7e9f690017"
     },
     {
       "path": "env-rust/data/XianMoStrategyConfig.json",
       "mode": "100644",
-      "bytes": 144743,
-      "sha256": "70c1e001eccae2e8e3c096a8330b7693afb6d7f50ce89a9f6284c52d12d4b1aa"
+      "bytes": 144790,
+      "sha256": "71abd78f2b489417f8fcb20a718feb66024aae8eeb6da4277e8f0e9581a41061"
     },
     {
       "path": "env-rust/data/localization.json",
       "mode": "100644",
-      "bytes": 163173,
-      "sha256": "a5bf7eda925dbf65c21b4423c55b13b3145658ed1a946b30e61b131a46a8b178"
+      "bytes": 163204,
+      "sha256": "85fcab0681a47c05ca25000a56a79bca51c8527f54be78376e17e4e393891302"
     },
     {
       "path": "env-rust/src/bin/global_env.rs",
@@ -1503,8 +1503,8 @@
     {
       "path": "env-rust/src/global_env/tests_daoyun.rs",
       "mode": "100644",
-      "bytes": 8765,
-      "sha256": "ef0e76d1d1e0127ba843c250d5bef3cf2da2dfd8b20a1a406364031d4893c313"
+      "bytes": 8798,
+      "sha256": "5ec0e57c45423bef1f85f3efc502d3ba94a5d8344e735847542b3ddc7b2578b4"
     },
     {
       "path": "env-rust/src/global_env/tests_extra.rs",
@@ -1516,7 +1516,7 @@
       "path": "env-rust/src/global_env/tests_extra_battle.rs",
       "mode": "100644",
       "bytes": 69340,
-      "sha256": "48b5001c20b7404be4f323f83a56411b4a06217149b6b9edd1ce3503f6dcdadc"
+      "sha256": "fbec8ae0262aac8cab2ca54e2c26de0ba8dec345d16000210980c29392219760"
     },
     {
       "path": "env-rust/src/global_env/tests_fate.rs",
@@ -1558,7 +1558,7 @@
       "path": "env-rust/src/global_env/tests_strategy_rules.rs",
       "mode": "100644",
       "bytes": 14702,
-      "sha256": "752fe4e0b8c3998055dc9e6f09c27520fa6367f7dec78bf3dd21ead3dd4c7f2e"
+      "sha256": "2d51f79f689e3873479a155ce876493523fea2fb9384ef99a645fe78462ef01c"
     },
     {
       "path": "env-rust/src/global_env/tests_wave11.rs",
@@ -1701,8 +1701,8 @@
     {
       "path": "env-rust/src/xian_mo/tests.rs",
       "mode": "100644",
-      "bytes": 48743,
-      "sha256": "8d07a9a057d8f4209517b96908413cf6ce794058ec515d8913719a162c13f1ab"
+      "bytes": 48744,
+      "sha256": "71c2977030b3d6602c764f8c7973084e75002eabb0896d724869a3dcb7c0601b"
     },
     {
       "path": "env-rust/src/xian_mo/tests_batch.rs",
@@ -1720,7 +1720,7 @@
       "path": "env-rust/src/xian_mo/tests_batch3.rs",
       "mode": "100644",
       "bytes": 40363,
-      "sha256": "a13106c037d981dce2e89b68569a82a3eb9ddc879aac439c21eecc16edce4212"
+      "sha256": "46770a9cc3700326c0f5217115a2f043ae60305036dcf509dd385a2723b5d9bb"
     },
     {
       "path": "env-rust/src/xian_mo/tests_picker.rs",
@@ -1756,13 +1756,13 @@
       "path": "env-rust/src/xian_mo/tests_wave11.rs",
       "mode": "100644",
       "bytes": 20890,
-      "sha256": "f4401b7993867ba019ddde24fd8922a5405e29a70fad0da6320a9c9f1d36c558"
+      "sha256": "073b88b35b879f3be8a0edb44c6c05c618803f0bae4b07424c459c89802caf1c"
     },
     {
       "path": "env-rust/src/xian_mo/tests_wave9.rs",
       "mode": "100644",
       "bytes": 19150,
-      "sha256": "5ec7224016b63814387cc56048bafaa5845e8e5f6a4ac424162d5b232de97fad"
+      "sha256": "a21bf2674f683d22817965b5929034ee2676592e4082b9c233937b5ac9e7a46f"
     },
     {
       "path": "env-rust/src/xian_mo/trait_draws.rs",
@@ -1791,14 +1791,14 @@
     {
       "path": "shared/data/buff-ids.json",
       "mode": "100644",
-      "bytes": 16122,
-      "sha256": "08ba809f6b0e6a17a9683788a02453c7e2d4b3f0c8915df0b755660198a62b2d"
+      "bytes": 16293,
+      "sha256": "00a7c56b26dc23ae067227eece8825dc4c51216c820f1eb7284cd87d8f4434fa"
     },
     {
       "path": "shared/data/card-archive.json",
       "mode": "100644",
-      "bytes": 710847,
-      "sha256": "0ca9a7d31fd5e8d54687766be0825031c04e1b59884c2083662afe5f1de42069"
+      "bytes": 710837,
+      "sha256": "2b279c751aaa51103929356fb72b6edf63c83f6a80bc509eab5d4c31815a959e"
     },
     {
       "path": "shared/data/character-talent-audit.json",
@@ -1822,13 +1822,13 @@
       "path": "shared/data/original-build-profiles.json",
       "mode": "100644",
       "bytes": 146,
-      "sha256": "184ae8cbe958ef7fb555fd965ceba68d43b7b9f8dbc645f980da1b63ad1fbb34"
+      "sha256": "93ea58ddddc189e8957fe13ee7c93db1a3ad89a1c93f99dd327c5898b97b531a"
     },
     {
       "path": "shared/data/original-card-configs.json",
       "mode": "100644",
-      "bytes": 915384,
-      "sha256": "83eaae8974ff0c6bc8cf4e22072393a468e11044eb545f8bf0a72d597eb48d35"
+      "bytes": 915350,
+      "sha256": "b1bf4591c5413311f44e561a4031af186b17c235b46ae0829facd88e7f59482c"
     },
     {
       "path": "shared/data/talent-archive.json",
@@ -1837,5 +1837,5 @@
       "sha256": "b3ce27557545984d71fe0e2b0b1781133c89a363cfd6b0de08df4d076125a39d"
     }
   ],
-  "treeDigest": "d24b09d13b29a919f3a75d788a7e7fac6c2f78e10365c274fdbe62499d4889d0"
+  "treeDigest": "95e71264a65a0ef5716051149999cbf1e32e8a8631622052224917bc4da25844"
 }

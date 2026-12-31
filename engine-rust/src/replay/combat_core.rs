@@ -218,7 +218,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // an AfterCardAciton / is_card_segment gate, matching 31006 above.
         let xian_mo_31039_bonus = if super::original_config::original_card_desc_is_negative_state(
             self.active_effect_card_id(),
-        ) && self.xian_mo_effective_at(actor_side, 31039, 8)
+        ) && self.xian_mo_effective_at(actor_side, 31039, 10)
         {
             let mult = if self.xian_mo_effective_at(actor_side, 31039, 14) {
                 3

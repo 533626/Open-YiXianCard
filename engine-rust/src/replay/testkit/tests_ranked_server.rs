@@ -259,7 +259,7 @@ fn seven_wounds_samples_injury_between_hits() {
 
 #[test]
 fn chain_copy_preserves_the_outer_first_use_for_pursuit_only_once() {
-    for (ranked, expected) in [(false, 0), (true, 1)] {
+    for (ranked, expected) in [(false, 1), (true, 1)] {
         let mut battle = fixture(ranked);
         let player = &mut battle.players.p1;
         player.cards[0] = original_card(1_000_051);
@@ -279,7 +279,7 @@ fn chain_copy_preserves_the_outer_first_use_for_pursuit_only_once() {
 
 #[test]
 fn card_262_preserves_outer_first_use_for_pursuit_only_on_ranked_server() {
-    for (ranked, expected) in [(false, 0), (true, 1)] {
+    for (ranked, expected) in [(false, 1), (true, 1)] {
         let mut battle = fixture(ranked);
         battle.decision_tape = vec![1_000_063];
         let player = &mut battle.players.p1;
@@ -296,7 +296,7 @@ fn card_262_preserves_outer_first_use_for_pursuit_only_on_ranked_server() {
 
 #[test]
 fn strategy_7149_uses_live_physique_only_for_ranked_non_mirrors() {
-    for (ranked, mirror, gain) in [(false, false, 2), (true, false, 3), (true, true, 2)] {
+    for (ranked, mirror, gain) in [(false, false, 3), (true, false, 3), (true, true, 2)] {
         let mut battle = fixture(ranked);
         let mut state = ReplayState::test_from_fixture(&battle);
         let player = &mut battle.players.p1;
@@ -313,11 +313,12 @@ fn strategy_7149_uses_live_physique_only_for_ranked_non_mirrors() {
 #[test]
 fn strategy_31001_requires_an_equipped_match_even_inside_nested_copies() {
     for (ranked, equipped, matches) in [
-        (false, false, true),
+        (false, false, false),
         (true, false, false),
         (true, true, true),
     ] {
         let mut battle = fixture(ranked);
+        battle.source.as_mut().unwrap().round = Some(10);
         battle.players.p1.xian_mo_strategies = vec![31001];
         battle.players.p1.cards[0] = original_card(10_341);
         if equipped {
@@ -342,7 +343,7 @@ fn strategy_31001_requires_an_equipped_match_even_inside_nested_copies() {
 
 #[test]
 fn borrowed_stance_switch_finishes_post_attack_cleanup() {
-    for (ranked, remaining) in [(false, 2), (true, 0)] {
+    for (ranked, remaining) in [(false, 0), (true, 0)] {
         let mut battle = fixture(ranked);
         battle.players.p1.character_id = Some(4_000_003);
         battle.players.p1.xian_mo_strategies = vec![27023];

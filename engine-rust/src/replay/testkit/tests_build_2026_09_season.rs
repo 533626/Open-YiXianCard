@@ -619,7 +619,7 @@ fn run_first_slot_enchant_case(case: &StrategyCase) {
             state.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &water, 0, false);
         }
         match strategy {
-            13004 => assert_eq!((state.p1.core.hp, state.p1.core.max_hp), (20, 40)),
+            13004 => assert_eq!((state.p1.core.hp, state.p1.core.max_hp), (22, 42)),
             13008 => assert_eq!(
                 (
                     state.p1.core.defense,
@@ -633,7 +633,7 @@ fn run_first_slot_enchant_case(case: &StrategyCase) {
                     state.p1.core.defense,
                     state.p1.sword.water_month_sword_formation
                 ),
-                (6, 2)
+                (10, 2)
             ),
             13010 => assert!(
                 state.p1.astrology.star_slots.contains(&1)

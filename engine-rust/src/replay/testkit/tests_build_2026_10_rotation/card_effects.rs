@@ -639,7 +639,7 @@ fn build_27644787_xianmo_31003_31005_31010_31011_31025_31029_31034_31045_33007()
         let mut b45 = fixture(deck(cost_card.clone()), deck(basic_attack()));
         b45.players.p1.xian_mo_strategies = vec![31045];
         let mut s45 = ReplayState::test_from_fixture(&b45);
-        s45.battle_round = Some(8);
+        s45.battle_round = Some(11);
         let hp0 = s45.p2.core.hp;
         s45.apply_verified_xian_mo_on_play_card(PlayerSide::P1, &cost_card, 0, false);
         assert_eq!(s45.p2.core.hp, hp0 - cost_card.hp_cost.unwrap_or(0) / 2);

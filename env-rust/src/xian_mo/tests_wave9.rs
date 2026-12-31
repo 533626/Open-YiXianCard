@@ -118,7 +118,7 @@ fn wave9_select_pool_add_and_landing_grants() {
         let mut extra = 0;
         let mut exp = 0;
         select_with(&t, &mut state, 1, Some(&mut pool), Some(&cards), &mut hand, &mut chance, &mut life, &mut extra, &mut exp).unwrap();
-        assert_eq!(pool.remaining_total(), total0 + 6);
+        assert_eq!(pool.remaining_total(), total0 + 8);
         let mut state2 = XianMoState {
             strategies: vec![XianMoSelection {
                 id: 1,

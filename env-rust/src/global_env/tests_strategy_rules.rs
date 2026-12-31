@@ -113,7 +113,7 @@ fn rules_s10_sword_upgrade_is_directional_and_refine_counts_learned_slots_only_f
         trial
             .step(0, GlobalAction::Refine { hand_index: 0 })
             .unwrap();
-        assert_eq!(trial.seats[0].chance, chance + 3 + n);
+        assert_eq!(trial.seats[0].chance, chance + 5 + n);
     }
 }
 

@@ -492,7 +492,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         // the opponent while ZiShenHuiHe (own turn) is up.
         if actual > 0
             && super::support::is_negative_state_buff_id(status)
-            && self.is_xian_mo_effective(actor_side, 31045, 8)
+            && self.is_xian_mo_effective(actor_side, 31045, 11)
             && self.is_own_turn(actor_side)
             && self.actor(actor_side).turn.own_turn_count > 0
         {

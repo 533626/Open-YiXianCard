@@ -97,7 +97,7 @@ fn daoyun_pairs_in_all_21_offers_and_single_payment_at_the_configured_round() {
         let mut m = matches[row.sect.unwrap() as usize - 1].clone();
         pick_daoyun_strategy(&mut m, id, false);
         let due = row.effect_round.unwrap();
-        assert_eq!(due, if matches!(id, 4022 | 4033) { 13 } else { 14 });
+        assert_eq!(due, if id == 4033 { 12 } else if matches!(id, 4022 | 4024 | 4036) { 13 } else { 14 });
         for round in [4, 15] {
             let mut window = m.clone();
             push_xianmo(&mut window, 3, 4043, 4043);

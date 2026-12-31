@@ -1013,7 +1013,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         }
         if !is_cost && delta > 0 {
             delta = self.xian_mo_31022_gain(actor_side, delta);
-            if self.is_xian_mo_effective(actor_side, 31031, 12) {
+            if self.is_xian_mo_effective(actor_side, 31031, 11) {
                 delta += 2;
             }
         }

@@ -933,7 +933,7 @@ fn select_4045_arms_and_23039_realm_draws() {
     }
     {
         let s = held_state(23039);
-        assert_eq!(t.strategy(23039).unwrap().count_param, Some(2));
+        assert_eq!(t.strategy(23039).unwrap().count_param, Some(3));
         let mut pool = pool_with(vec![
             entry(1000048, Some(1), None, 2, 4),
             entry(1000001, Some(1), None, 1, 4),
@@ -945,8 +945,8 @@ fn select_4045_arms_and_23039_realm_draws() {
             &mut crate::offers::OfferRng::new(1),
         )
         .unwrap();
-        assert_eq!(exp, 3);
-        assert_eq!(hand.len(), 2);
+        assert_eq!(exp, 2);
+        assert_eq!(hand.len(), 3);
         assert!(hand.iter().all(|&c| cards.realm(c) == 2));
         let mut pool2 = pool_with(vec![entry(1000048, Some(1), None, 2, 4)]);
         let mut hand2 = Vec::new();

@@ -421,7 +421,7 @@ fn temporary_semantics_ronghui_reads_physical_had_used_and_completes_before_sett
     let mut first_use = ReplayState::test_from_fixture(&fixture(&[177], 1, &[12], 1, Vec::new()));
     apply_body(&mut first_use, 177, 0, false);
     assert_eq!(first_use.p1.turn.extra_actions, 0);
-    assert!(first_use.p1.deck.slots[0].used);
+    assert!(!first_use.p1.deck.slots[0].used);
 
     let mut repeated = ReplayState::test_from_fixture(&fixture(&[177], 1, &[12], 1, Vec::new()));
     repeated.p1.deck.slots[0].used = true;
@@ -444,7 +444,7 @@ fn temporary_semantics_card_179_splits_physical_effective_and_invocation_identit
     rear_move.p1.deck.slots[0].used = true;
     apply_body(&mut rear_move, 179, 1, false);
     assert_eq!(rear_move.p1.turn.extra_actions, 1);
-    assert!(rear_move.p1.deck.slots[1].used);
+    assert!(!rear_move.p1.deck.slots[1].used);
     assert_eq!(rear_move.p1.deck.slots[1].card.id, 179);
 
     let mut formation = state(&[213, 179], 2);
@@ -452,7 +452,7 @@ fn temporary_semantics_card_179_splits_physical_effective_and_invocation_identit
     apply_body(&mut formation, 179, 1, false);
     assert_eq!(formation.p2.core.hp, 494);
     assert_eq!(formation.p1.core.defense, 9);
-    assert!(formation.p1.deck.slots[1].used);
+    assert!(!formation.p1.deck.slots[1].used);
     assert_eq!(formation.p1.deck.slots[1].card.id, 179);
 }
 

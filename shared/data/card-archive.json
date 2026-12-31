@@ -5952,7 +5952,7 @@
       "realm": "JinDan",
       "realmLabel": "金丹",
       "variantCount": 3,
-      "effectClass": "Card_1000032",
+      "effectClass": null,
       "registered": true,
       "registrationStatus": "verified"
     },

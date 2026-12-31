@@ -17,22 +17,19 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         let base = super::support::normalized_base_id(card);
         if actor.identity.xian_mo_strategies.contains(&31001) {
             if let Some(round) = self.battle_round {
-                if round >= 6 {
+                if round >= 10 {
                     let count = if round >= 99 { 4 } else { 2 };
                     return actor.deck.slots.iter().take(count).enumerate().any(|(index, slot)| {
-                        // A temporary card can occupy its caller's grid during execution.
-                        // Read the outer physical identity even for nested copies.
-                        if self.ranked_server_rules {
-                            if let Some(frame) = self.effect_invocation_stack.iter().find(|frame| {
-                                frame.kind == super::effect_invocation::EffectInvocationKind::Temporary
-                                    && frame.physical.actor_side == side
-                                    && frame.physical.slot == index
-                            }) {
-                                let equipped = &frame.physical.card;
-                                return equipped.card_id != 0
-                                    && equipped.base_id == base
-                                    && super::support::is_sword_identity(actor, equipped.card_id, &equipped.name);
-                            }
+                        // Build 27803900 reads battleCardInfos (outer equipped deck), never temp overrides.
+                        if let Some(frame) = self.effect_invocation_stack.iter().find(|frame| {
+                            frame.kind == super::effect_invocation::EffectInvocationKind::Temporary
+                                && frame.physical.actor_side == side
+                                && frame.physical.slot == index
+                        }) {
+                            let equipped = &frame.physical.card;
+                            return equipped.card_id != 0
+                                && equipped.base_id == base
+                                && super::support::is_sword_identity(actor, equipped.card_id, &equipped.name);
                         }
                         slot.card.id != 0
                             && super::support::normalized_base_id(&slot.card) == base
@@ -249,7 +246,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             );
         }
         if !is_temporary
-            && self.is_xian_mo_effective(actor_side, 31013, 8)
+            && self.is_xian_mo_effective(actor_side, 31013, 9)
             && super::original_config::original_card_realm_level(card.id).is_some_and(|level| level <= 2)
         {
             self.modify_dream_mirage_value(
@@ -267,7 +264,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
         {
             self.actor_mut(actor_side).status.recovery += 1;
         }
-        if self.is_xian_mo_effective(actor_side, 31045, 8) {
+        if self.is_xian_mo_effective(actor_side, 31045, 11) {
             let hp_cost = card.hp_cost.unwrap_or(0);
             if hp_cost > 0 {
                 let damage = hp_cost / 2;
@@ -417,7 +414,7 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
                 self.actor_mut(actor_side).formations.six_yao_formation += count;
             }
         }
-        if self.is_xian_mo_effective(actor_side, 31027, 12) {
+        if self.is_xian_mo_effective(actor_side, 31027, 11) {
             self.upgrade_first_battle_deck_card(actor_side, |card| card.name.contains("混元"));
         }
         if self.is_xian_mo_effective(actor_side, 31029, 11) {

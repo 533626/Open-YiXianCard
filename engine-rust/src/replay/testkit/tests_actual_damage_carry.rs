@@ -89,8 +89,8 @@ fn fen_hua_yin_413_reads_carry_with_residue() {
     state.p1.turn.actual_damage_carry = 2;
     state.test_apply_card_effect(PlayerSide::P1, &card, 0);
 
-    assert_eq!(state.p2.core.max_hp, 30 - 30);
-    assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 10);
+    assert_eq!(state.p2.core.max_hp, 30 - 18);
+    assert_eq!(state.p1.turn.ji_lu_zong_ji_shang_zhi, 6);
     assert_eq!(state.p1.turn.actual_damage_carry, 0);
 }
 

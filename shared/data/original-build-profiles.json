@@ -1,8 +1,8 @@
 {
   "schemaVersion": 3,
   "steamAppId": 1948800,
-  "projectTargetSteamBuild": "27685464",
+  "projectTargetSteamBuild": "27803900",
   "runtimeSupportedSteamBuilds": [
-    "27685464"
+    "27803900"
   ]
 }

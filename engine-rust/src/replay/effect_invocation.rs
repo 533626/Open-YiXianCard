@@ -420,12 +420,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
         debug_assert_eq!(completed.invocation_slot, spec.invocation_slot);
 
         self.actor_mut(actor_side).deck.slots[spec.physical_slot].card = physical_card;
-        self.actor_mut(actor_side).deck.slots[spec.physical_slot].used =
-            if self.ranked_server_rules {
-                physical_was_used
-            } else {
-                true
-            };
+        self.actor_mut(actor_side).deck.slots[spec.physical_slot].used = physical_was_used;
         self.actor_mut(actor_side).fate.rear_move_succeeded = original_rear_move;
         if let Some(snapshot) = parent_window {
             let mut local = completed.local.borrow_mut();

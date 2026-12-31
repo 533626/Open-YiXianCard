@@ -878,7 +878,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                     self.set_active_effect_phase(EffectInvocationPhase::AfterHooks);
                 }
                 AfterCardPhase::OrdinaryOnlyHooks => {
-                    if card.id == 19 && self.is_xian_mo_effective(actor_side, 31009, 8) {
+                    if card.id == 19 && self.is_xian_mo_effective(actor_side, 31009, 7) {
                         let anima = self.actor(actor_side).core.anima.max(0);
                         self.actor_mut(actor_side).sword.sword_energy += anima / 2;
                     }
@@ -1050,7 +1050,7 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 }
                 OrdinaryAfterCardPhase::SwordEnergyAfterCard => {
                     if self.active_mechanisms.has(super::ActiveMechanisms::SWORD_SECT)
-                        || (card.id == 19 && self.is_xian_mo_effective(actor_side, 31009, 8))
+                        || (card.id == 19 && self.is_xian_mo_effective(actor_side, 31009, 7))
                     {
                         self.apply_sword_energy_after_card_hook(actor_side, card);
                     }

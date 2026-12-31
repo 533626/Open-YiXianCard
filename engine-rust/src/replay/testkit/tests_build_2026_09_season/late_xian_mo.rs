@@ -107,7 +107,7 @@ fn xian_mo_31017_internal_injury_gain_grants_opponent_star_power() {
 
 #[test]
 fn xian_mo_31045_negative_gain_deals_raw_delta_to_opponent() {
-    let mut state = xian_mo310_state(31045, 8);
+    let mut state = xian_mo310_state(31045, 11);
     state.test_configure_p1(|p| p.turn.own_turn_count = 1);
     let foe_hp0 = state.actor(PlayerSide::P2).core.hp;
     state.add_actor_negative_status(PlayerSide::P1, 101, 2);
@@ -116,7 +116,7 @@ fn xian_mo_31045_negative_gain_deals_raw_delta_to_opponent() {
 
 #[test]
 fn xian_mo_31045_stays_inactive_before_first_own_turn() {
-    let mut state = xian_mo310_state(31045, 8);
+    let mut state = xian_mo310_state(31045, 11);
     let foe_hp = state.actor(PlayerSide::P2).core.hp;
     state.add_actor_negative_status(PlayerSide::P1, 101, 2);
     assert_eq!(state.actor(PlayerSide::P2).core.hp, foe_hp);
@@ -124,7 +124,7 @@ fn xian_mo_31045_stays_inactive_before_first_own_turn() {
 
 #[test]
 fn xian_mo_31045_external_injury_triggers_through_defense() {
-    let mut state = xian_mo310_state(31045, 8);
+    let mut state = xian_mo310_state(31045, 11);
     state.test_configure_p1(|p| p.turn.own_turn_count = 1);
     state.test_configure_p2(|p| p.core.defense = 3);
     let hp = state.actor(PlayerSide::P2).core.hp;
@@ -138,7 +138,7 @@ fn xian_mo_31045_external_injury_triggers_through_defense() {
 fn xian_mo_31045_min_367_triggers_damage_during_own_turn() {
     // BuffConfig.json (build 27644787): Min (367) has BuffCategory.Negative;
     // BattleCharacter.cs:9682 does not exempt Min from 31045.
-    let mut state = xian_mo310_state(31045, 8);
+    let mut state = xian_mo310_state(31045, 11);
     state.test_configure_p1(|p| p.turn.own_turn_count = 1);
     let hp = state.actor(PlayerSide::P2).core.hp;
     state.add_actor_negative_status(PlayerSide::P1, 367, 2);

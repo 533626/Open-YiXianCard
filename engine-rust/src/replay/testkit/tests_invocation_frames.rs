@@ -314,7 +314,7 @@ fn generic_temporary_effect_runs_pre_body_hooks_and_preserves_had_used_for_rear_
     let rear_move = original_card_definition_by_id(12).expect("missing 飞鸿踏雪");
     let mut first_use = ReplayState::test_from_fixture(&fixture);
     assert!(!first_use.apply_temporary_card_effect(PlayerSide::P1, &rear_move, 0));
-    assert!(first_use.p1.deck.slots[0].used);
+    assert!(!first_use.p1.deck.slots[0].used);
 
     let mut repeated = ReplayState::test_from_fixture(&fixture);
     repeated.p1.deck.slots[0].used = true;

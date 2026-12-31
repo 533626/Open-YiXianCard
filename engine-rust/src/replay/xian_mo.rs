@@ -1011,8 +1011,8 @@ impl<const OBSERVE: bool> super::ReplayState<OBSERVE> {
             self.gain_defense(actor_side, 30);
         }
         if player.xian_mo_strategies.contains(&7149) {
-            // Ranked non-mirrors include opening talent gains before this switch.
-            let physique = if self.ranked_server_rules && !player.is_mirror {
+            // Build 27803900 aligned client & server: non-mirrors read live physique.
+            let physique = if !player.is_mirror {
                 self.actor(actor_side).core.physique
             } else {
                 player.permanent_buff_temp_datas.get("10023").copied().unwrap_or(0)

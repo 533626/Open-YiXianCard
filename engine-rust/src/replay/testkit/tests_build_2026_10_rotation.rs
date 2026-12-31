@@ -1129,6 +1129,7 @@ fn xian_mo_strategy_7138_turn_end_water_defense() {
     let mut battle = fixture(deck(basic_attack()), deck(basic_attack()));
     battle.players.p1.xian_mo_strategies.push(7138);
     let mut state = ReplayState::test_from_fixture(&battle);
+    state.battle_round = Some(11);
     state.p1.elements.water_momentum = 7;
     state.apply_turn_end_phases(PlayerSide::P1);
     assert_eq!(state.p1.core.defense, 3);
@@ -1224,7 +1225,7 @@ fn xian_mo_strategy_7026_grants_two_sharpness_for_water_spirit() {
 #[test]
 fn stance_switch_keeps_attack_but_only_a_completed_body_settles_it() {
     // Original 26965567, ranked round 18 (01a16806), checkpoints 8 and 24.
-    for (character, used, carry, settled) in [(4_000_004, 0, 12, 0), (4_000_005, 1, 0, 12)] {
+    for (character, used, carry, settled) in [(4_000_004, 1, 0, 12), (4_000_005, 1, 0, 12)] {
         let mut battle = fixture(deck(original(10_222)), deck(basic_attack()));
         battle.players.p1.character_id = Some(character);
         let mut state = ReplayState::test_from_fixture(&battle);
@@ -1381,7 +1382,7 @@ fn double_dragon_consumes_repetition_for_31001_frenzy_sword() {
     cards[0] = sword.clone();
     let mut battle = fixture(cards, deck(basic_attack()));
     battle.source = Some(crate::fixture::FixtureSource {
-        round: Some(6),
+        round: Some(10),
         ..Default::default()
     });
     battle.players.p1.xian_mo_strategies = vec![31_001];

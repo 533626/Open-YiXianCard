@@ -394,7 +394,7 @@ fn xian_mo_31001_matches_base_ids_only_from_the_first_two_slots() {
     battle.players.p1.cards[2] = original_card_definition_by_id(1_000_003).unwrap();
     battle.players.p1.hand_cards = vec![1_000_003];
     let mut state = ReplayState::test_from_fixture(&battle);
-    state.battle_round = Some(6);
+    state.battle_round = Some(10);
     for (id, matches) in [(1_020_002, true), (1_000_003, false)] {
         let card = original_card_definition_by_id(id).unwrap();
         assert_eq!(state.xian_mo_31001_is_frenzy_sword(PlayerSide::P1, &card), matches);

@@ -1240,11 +1240,9 @@ impl<const OBSERVE: bool> ReplayState<OBSERVE> {
                 self.apply_configured_defense(actor_side, card);
                 self.apply_damage(actor_side, param0(card), false, false, false);
                 self.gain_agility(actor_side, param1(card));
+                self.actor_mut(actor_side).fate.next_card_temporary_upgrade += param3(card);
                 if !was_used_before_effect {
                     self.actor_mut(actor_side).astrology.star_chess_break += param2(card);
-                }
-                if self.check_rear_move(actor_side, was_used_before_effect) {
-                    self.actor_mut(actor_side).fate.next_card_temporary_upgrade += param3(card);
                 }
                 Some(false)
             }

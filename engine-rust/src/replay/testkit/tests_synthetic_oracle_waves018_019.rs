@@ -98,7 +98,7 @@ fn temporary_semantics_mirage_copy_reads_physical_had_used_and_completes_before_
     let mut first_use = state(&[173, 12], 2, 0);
     apply_body(&mut first_use, 173, 0);
     assert_eq!(first_use.p1.turn.extra_actions, 0);
-    assert!(first_use.p1.deck.slots[0].used);
+    assert!(!first_use.p1.deck.slots[0].used);
     let buffs = first_use.p1.detailed_side_state().machine_buffs;
     assert_eq!(buffs.get(&462), Some(&1));
     assert_eq!(buffs.get(&9900002), Some(&0));
